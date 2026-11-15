@@ -2,33 +2,25 @@ import fs from 'node:fs'
 
 import { markdown } from '@yunyoujun/utils'
 import consola from 'consola'
-import { iconsList } from '../data/iconsList'
-import { generateGithubStatsImg, generateIconList } from './utils'
+import { extraTechIcons, techStackIcons } from '../data/iconsList'
+import { generateSkillIconsImg } from './utils'
 
-const readmeFile = 'README.md'
-let readmeContent = fs.readFileSync(readmeFile, 'utf-8')
-
-iconsList.forEach((item) => {
-  readmeContent = markdown.injectContentBetweenTags(
-    item.namespace,
-    readmeContent,
-    generateIconList(item.icons),
-  )
+const readmeFiles = ['README.md', 'README.zh-CN.md']
+const techStackHtml = generateSkillIconsImg({
+  icons: techStackIcons,
+  perline: techStackIcons.length,
+  height: 24,
+  extraIcons: extraTechIcons,
 })
-consola.success(`Generate ${readmeFile} successfully!`)
 
-readmeContent = markdown.injectContentBetweenTags(
-  'github-stats',
-  readmeContent,
-  generateGithubStatsImg({
-    username: 'YunYouJun',
-    show_icons: true,
-    icon_color: '0078e7',
-    title_color: '0078e7',
-    include_all_commits: true,
-  }),
-)
-consola.success(`Generate github-stats successfully!`)
-
-if (readmeContent)
-  fs.writeFileSync(readmeFile, readmeContent)
+for (const readmeFile of readmeFiles) {
+  let readmeContent = fs.readFileSync(readmeFile, 'utf-8')
+  readmeContent = markdown.injectContentBetweenTags(
+    'tech-stack',
+    readmeContent,
+    techStackHtml,
+  )
+  if (readmeContent)
+    fs.writeFileSync(readmeFile, readmeContent)
+  consola.success(`Generate ${readmeFile} successfully!`)
+}

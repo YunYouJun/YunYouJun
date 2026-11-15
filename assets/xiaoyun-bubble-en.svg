@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 40" width="330" height="40" fill="none">
+  <rect x="1" y="2" width="316" height="36" rx="10" fill="#0078e7" fill-opacity="0.14" stroke="#38bdf8" stroke-opacity="0.4" stroke-width="1.2" />
+  <path d="M317 15 L327 20 L317 25" fill="#0b1b33" stroke="#38bdf8" stroke-opacity="0.4" stroke-width="1.2" stroke-linejoin="round" />
+  <line x1="317" y1="16" x2="317" y2="24" stroke="#0b1b33" stroke-width="2" />
+  <text x="16" y="24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" fill="#e2e8f0">
+    <tspan fill="#7dd3fc" font-weight="600">Xiao Yun</tspan>: "Daydreaming in the cloud ☁️"
+  </text>
+</svg>

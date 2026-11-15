@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 190" width="100%" fill="none">
+  <defs>
+    <linearGradient id="bgLight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f0f8ff" />
+      <stop offset="55%" stop-color="#e0f2fe" />
+      <stop offset="100%" stop-color="#dbeafe" />
+    </linearGradient>
+
+    <radialGradient id="glowSky" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="glowBlueLight" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0078e7" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#0078e7" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="textLightGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="60%" stop-color="#1e3a8a" />
+      <stop offset="100%" stop-color="#0078e7" />
+    </linearGradient>
+
+    <linearGradient id="waveLight1" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.7" />
+      <stop offset="50%" stop-color="#bae6fd" stop-opacity="0.55" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.75" />
+    </linearGradient>
+
+    <linearGradient id="waveLight2" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.28" />
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.6" />
+      <stop offset="100%" stop-color="#7dd3fc" stop-opacity="0.25" />
+    </linearGradient>
+
+    <pattern id="gridLight" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#0078e7" stroke-opacity="0.06" stroke-width="1" />
+    </pattern>
+
+    <clipPath id="cardClipLight">
+      <rect width="900" height="190" rx="14" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#cardClipLight)">
+    <rect width="900" height="190" fill="url(#bgLight)" />
+    <rect width="900" height="190" fill="url(#gridLight)" />
+
+    <circle cx="220" cy="40" r="190" fill="url(#glowSky)">
+      <animate attributeName="cx" values="220;260;220" dur="10s" repeatCount="indefinite" />
+    </circle>
+    <circle cx="710" cy="140" r="200" fill="url(#glowBlueLight)">
+      <animate attributeName="cx" values="710;660;710" dur="12s" repeatCount="indefinite" />
+    </circle>
+
+    <!-- Daytime Fluffy Cloud Waves -->
+    <path d="M0,145 C180,115 320,175 520,140 C700,108 810,160 900,135 L900,190 L0,190 Z" fill="url(#waveLight1)">
+      <animate
+        attributeName="d"
+        dur="9s"
+        repeatCount="indefinite"
+        values="
+          M0,145 C180,115 320,175 520,140 C700,108 810,160 900,135 L900,190 L0,190 Z;
+          M0,135 C200,170 360,115 540,148 C720,178 820,120 900,145 L900,190 L0,190 Z;
+          M0,145 C180,115 320,175 520,140 C700,108 810,160 900,135 L900,190 L0,190 Z
+        "
+      />
+    </path>
+
+    <path d="M0,158 C220,180 420,125 620,158 C760,180 840,142 900,155 L900,190 L0,190 Z" fill="url(#waveLight2)">
+      <animate
+        attributeName="d"
+        dur="11s"
+        repeatCount="indefinite"
+        values="
+          M0,158 C220,180 420,125 620,158 C760,180 840,142 900,155 L900,190 L0,190 Z;
+          M0,150 C200,130 400,178 600,145 C750,122 830,172 900,148 L900,190 L0,190 Z;
+          M0,158 C220,180 420,125 620,158 C760,180 840,142 900,155 L900,190 L0,190 Z
+        "
+      />
+    </path>
+
+    <!-- Soft Floating Cloud Emblem & Sun Sparkle -->
+    <g transform="translate(750, 58)" opacity="0.45">
+      <path d="M44 28 C44 16 54 6 66 6 C76 6 85 13 87 22 C96 23 103 31 103 40 C103 50 95 58 85 58 L36 58 C25 58 16 49 16 38 C16 28 24 20 34 20 C37 20 41 21 44 23" stroke="#0078e7" stroke-width="2.5" fill="#ffffff" fill-opacity="0.55" stroke-linecap="round" />
+    </g>
+    <path d="M808 38 L810 44 L816 46 L810 48 L808 54 L806 48 L800 46 L806 44 Z" fill="#0078e7" opacity="0.5">
+      <animate attributeName="opacity" values="0.2;0.75;0.2" dur="4s" repeatCount="indefinite" />
+    </path>
+
+    <!-- Top Badge -->
+    <g transform="translate(52, 36)">
+      <rect width="196" height="24" rx="12" fill="#ffffff" fill-opacity="0.78" stroke="#0078e7" stroke-opacity="0.28" stroke-width="1" />
+      <circle cx="14" cy="12" r="3.5" fill="#0078e7">
+        <animate attributeName="opacity" values="1;0.35;1" dur="2.4s" repeatCount="indefinite" />
+      </circle>
+      <text x="26" y="16" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600" fill="#0369a1" letter-spacing="0.4">
+        yyj.moe · open source
+      </text>
+    </g>
+
+    <!-- Main Heading & Tagline -->
+    <text x="52" y="106" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="40" font-weight="800" fill="url(#textLightGrad)" letter-spacing="-0.8">
+      YunYouJun
+    </text>
+
+    <text x="54" y="138" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="500" fill="#334155" letter-spacing="0.2">
+      Creative Software Engineer · Native, Web &amp; AI Products
+    </text>
+
+    <rect x="0.5" y="0.5" width="899" height="189" rx="14" stroke="#0078e7" stroke-opacity="0.18" fill="none" />
+  </g>
+</svg>
