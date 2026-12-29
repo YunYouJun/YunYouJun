@@ -12,6 +12,11 @@ on:
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
   workflow_dispatch:
+    inputs:
+      verify_edgeone:
+        description: Verify EdgeOne only (skip GitHub Pages publishing)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -41,12 +46,16 @@ jobs:
       - run: pnpm -C apps/journey lint
       - run: pnpm -C apps/journey test
       - run: pnpm -C apps/journey build
+      - name: Check EdgeOne HTTPS and compare the published files
+        if: inputs.verify_edgeone
+        run: bash apps/journey/scripts/verify-edgeone.sh
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: ${{ !inputs.verify_edgeone }}
         with:
           path: apps/journey/dist
 
   deploy:
-    if: github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/master' && !inputs.verify_edgeone
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15

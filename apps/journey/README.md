@@ -96,7 +96,14 @@ pnpm -C apps/journey preview
 
 Makers 项目 `yunyoujun-journey` 使用全球可用区（含中国大陆）。Git 集成监听 `YunYouJun/YunYouJun` 的 `master` 分支，从仓库根目录读取 [edgeone.json](../../edgeone.json)，安装锁文件中的依赖，只构建和发布 `apps/journey/dist`。带内容哈希的 `assets/` 可以长期缓存。日常发布无需在 GitHub 中配置腾讯云或 Cloudflare 密钥。
 
-Cloudflare 的 `journey` 记录使用「仅 DNS」，目标为 Makers 域名管理中分配的 CNAME。迁移时先在目标平台预览游戏并验证 HTTPS，再更换业务记录。检查自动播放、手记、角色切换和旷野转场，确认 HTTP 跳转保留查询参数。
+Cloudflare 管理 `yunyoujun.cn` 的解析。下面两条 CNAME 都使用「仅 DNS」。
+
+- `journey` 指向 Makers 为正式域名分配的地址，负责网站访问。
+- `_dnsauth.journey` 指向 `journey.yunyoujun.cn.eoacme0.com`，用于 EdgeOne 免费证书的 DNS 委派验证。签发后保留这条记录，供自动续签使用。
+
+重新绑定时，先等 Makers 域名管理显示分配的 CNAME，再申请免费证书。过早申请可能导致 CNAME 无法写入，详见[腾讯云域名接入流程](https://cloud.tencent.com/document/product/1552/140897)。
+
+迁移前先预览游戏，配置好 HTTPS 和 HTTP 跳转。确认[验证脚本](scripts/verify-edgeone.sh)里的 `target` 和控制台分配的 CNAME 一致。在 [Actions](https://github.com/YunYouJun/YunYouJun/actions/workflows/journey.yml) 选择已部署到 Makers 的 `master`，手动勾选 `Verify EdgeOne only`。该模式保留正式域名校验证书，直连新节点逐个比对构建文件和分享入口，并检查跳转是否保留播放参数。它不会更改 DNS 或发布 GitHub Pages。
 
 ### GitHub Pages 备用站
 
