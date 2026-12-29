@@ -11,7 +11,7 @@ const right = { ...idle, right: 1 }
 const forward = { ...idle, forward: 1 }
 
 function travel(game: Journey, fps: number) {
-  for (let frame = 0; frame < fps * 40; frame++) {
+  for (let frame = 0; frame < fps * 55; frame++) {
     if (game.grounded && game.vx === 0 && game.x > start + 1)
       game.jump()
     game.advance(1 / fps, right)
@@ -173,7 +173,7 @@ test('wind works both ways and a return trip cannot collect the same star twice'
   const events: string[] = []
   const game = new Journey(e => events.push(e))
   travel(game, 60)
-  for (let frame = 0; frame < 2400 && game.x > start; frame++) {
+  for (let frame = 0; frame < 3300 && game.x > start; frame++) {
     if (game.grounded && game.vx === 0)
       game.jump()
     game.advance(1 / 60, { ...idle, right: -1 })
@@ -247,4 +247,76 @@ test('all three memories in the meadow can be discovered once and reset', () => 
   assert.deepEqual(events, ['discover', 'discover', 'discover'])
   game.restart()
   assert.equal(game.found.size, 0)
+})
+
+for (const fps of [12, 60, 120]) {
+  test(`walking back restores the side camera and the entire trail at ${fps} fps`, () => {
+    const events: string[] = []
+    const game = new Journey(e => events.push(e))
+    travel(game, fps)
+    game.transform()
+    game.found.add('mill')
+    game.depart()
+    for (let i = 0; i < 6 * fps; i++)
+      game.advance(1 / fps, idle)
+    const cam = new PerspectiveCamera()
+    const rig = new FollowCamera()
+    const reduced = fps === 12
+    // Face back through the entrance after several full orbits, or just use S.
+    if (fps === 120) {
+      game.z = 1.32
+      game.look(5 * Math.PI, 0.19)
+    }
+    rig.update(cam, game, 1.6, 1 / fps, reduced)
+    let previous = cam.position.clone()
+    for (let i = 0; i < 6 * fps; i++) {
+      game.advance(1 / fps, fps === 120 ? forward : { ...idle, forward: -1 }, reduced)
+      rig.update(cam, game, 1.6, 1 / fps, reduced)
+      if (!reduced)
+        assert.ok(previous.distanceTo(cam.position) < 0.9, `camera cut at ${game.turn}`)
+      previous = cam.position.clone()
+    }
+    assert.equal(game.phase, 'trail')
+    assert.equal(game.z, 0)
+    assert.equal(game.turn, 0)
+    near(cam.projectionMatrix.elements[11], 0)
+    assert.ok(!game.atEdge && game.grounded)
+    assert.equal(game.form, 'xiaoyun')
+    assert.ok(game.found.has('mill'))
+    assert.equal(game.bridge, 1)
+    assert.equal(game.posted, true)
+    for (let i = 0; i < 55 * fps && game.x > start; i++)
+      game.advance(1 / fps, { ...idle, right: -1 })
+    assert.ok(game.x <= start, `stuck at ${game.x}`)
+    assert.equal(game.chapter, 0)
+    assert.equal(events.filter(e => e === 'star').length, 3)
+    assert.ok(!events.includes('return'))
+    travel(game, fps)
+    game.depart()
+    for (let i = 0; i < 6 * fps; i++)
+      game.advance(1 / fps, idle)
+    assert.equal(game.phase, 'meadow')
+    assert.ok(game.meadowTime < 1)
+    assert.equal(game.yaw, Math.PI / 2)
+  })
+}
+
+test('walking along the edge of the meadow off the path does not pull the camera back', () => {
+  const game = new Journey()
+  game.toEdge()
+  game.depart()
+  for (let i = 0; i < 60; i++)
+    game.advance(0.1, idle)
+  game.z = 6
+  for (let i = 0; i < 20; i++)
+    game.advance(0.1, { ...idle, forward: -1 })
+  assert.equal(game.phase, 'meadow')
+  assert.equal(game.nearTrail, true)
+  game.returnToTrail()
+  for (let i = 0; i < 48; i++) {
+    game.advance(0.1, idle)
+    if (game.x < 46)
+      assert.ok(Math.abs(game.z) <= 1.1)
+  }
+  assert.equal(game.phase, 'trail')
 })

@@ -48,15 +48,25 @@ export class Journey {
   private accumulated = 0
   private jumpBuffer = 0
   private grace = 0
-  private crossing?: number
+  private crossing: number | undefined
   private checkpoint = start
   private gust = 0
   private turnStart = 0
+  private entrance: { x: number, z: number, facing: number } | undefined
+  private revisiting = false
 
   constructor(private effect: (event: Effect) => void = () => {}) {}
 
   get atEdge() {
     return this.phase === 'trail' && this.x >= stations.threshold - 0.4 && this.grounded
+  }
+
+  get nearTrail() {
+    return this.phase === 'meadow' && this.grounded && Math.hypot(this.x - fieldStart, this.z) <= 9
+  }
+
+  get returning() {
+    return !!this.entrance
   }
 
   get unlocked() {
@@ -99,11 +109,12 @@ export class Journey {
 
   // Shortcuts retain earned stars and discoveries without granting any.
   visit(x: number) {
-    const { collected, found, form } = this
+    const { collected, found, form, furthest } = this
     this.restart()
     this.collected = collected
     this.found = found
-    this.x = this.furthest = x
+    this.x = x
+    this.furthest = Math.max(x, furthest)
     this.posted = x >= stations.envelope
     this.bridge = x >= stations.badge ? 1 : 0
     if (this.unlocked)
@@ -124,8 +135,50 @@ export class Journey {
       return
     this.phase = 'turn'
     this.turnStart = this.x
+    this.meadowTime = 0
+    this.yaw = viewDirection
+    this.pitch = 0.046
     this.vx = this.jumpBuffer = 0
     this.effect('turn')
+  }
+
+  returnToTrail() {
+    if (!this.nearTrail)
+      return
+    this.entrance = { x: this.x, z: this.z, facing: this.facing }
+    this.phase = 'turn'
+    this.vx = this.vz = this.jumpBuffer = 0
+    this.crossing = undefined
+  }
+
+  private rewind(dt: number, reduced: boolean) {
+    const entry = this.entrance!
+    // The button also works from the grassy banks. Walk to the centre
+    // of the path before crossing the lip of the raised 2D platform.
+    const bend = smooth((Math.abs(entry.z) - 1) / 3)
+    const duration = 3.25 + Math.max(0, Math.hypot(entry.x - stations.threshold, entry.z) - 6) * 0.23
+    this.turn = clamp(this.turn - dt / (reduced ? 0.45 : duration))
+    const t = reduced ? Number(this.turn < 0.5) : 1 - this.turn
+    const along = smooth((t - 0.42 * bend) / (1 - 0.42 * bend))
+    const x = entry.x + (stations.threshold - 1.1 - entry.x) * along
+    const z = entry.z * (1 - smooth(t / (1 - bend * 0.37)))
+    this.vx = reduced ? 0 : (x - this.x) / dt
+    this.vz = reduced ? 0 : (z - this.z) / dt
+    this.x = x
+    this.z = z
+    this.y = ground(x, z)
+    const heading = Math.atan2(this.vx, this.vz)
+    const turnToPath = heading - entry.facing
+    this.facing = entry.facing + Math.atan2(Math.sin(turnToPath), Math.cos(turnToPath)) * smooth(t * 6)
+    const align = -trailFacing - this.facing
+    this.facing += Math.atan2(Math.sin(align), Math.cos(align)) * smooth((t - 0.63) / 0.33)
+    if (!this.turn) {
+      this.phase = 'trail'
+      this.revisiting = true
+      this.entrance = undefined
+      this.vx = this.vz = this.z = 0
+      this.facing = -trailFacing
+    }
   }
 
   // A single finger can release the arrow, then tap the story action.
@@ -158,7 +211,10 @@ export class Journey {
       this.accumulated -= step
       this.time += step
       this.recovering = Math.max(0, this.recovering - step)
-      if (this.phase === 'turn') {
+      if (this.returning) {
+        this.rewind(step, reducedMotion)
+      }
+      else if (this.phase === 'turn') {
         this.turn = clamp(this.turn + step / (reducedMotion ? 0.45 : turnDuration))
         const t = reducedMotion ? Number(this.turn >= 0.5) : smooth((this.turn - 0.15) / 0.8)
         const next = this.turnStart + (fieldStart - this.turnStart) * t
@@ -208,6 +264,10 @@ export class Journey {
     // Test the leading toe against each riser. Once airborne the same face
     // can be cleared, without snapping the character to the higher platform.
     const foot = floorAt(next + Math.sign(this.vx) * 0.18, this.bridge)
+    // Backtracking is a reading mode. Hop up the backs of the ledges
+    // without requiring the forward-facing story prompts again.
+    if (this.revisiting && dir < 0 && this.grounded && foot > this.y + 0.065)
+      this.jump()
     if (foot > this.y + 0.065 || next === this.x) {
       this.vx = 0
     }
@@ -263,6 +323,10 @@ export class Journey {
       this.facing = Math.atan2(this.vx, this.vz)
     this.x = clamp(this.x + this.vx * step, 46.1, 105)
     this.z = clamp(this.z + this.vz * step, -39, 39)
+    if (this.nearTrail && this.x <= fieldStart - 2 && Math.abs(this.z) <= 2.25 && forward * s + right * c < -0.1) {
+      this.returnToTrail()
+      return
+    }
     for (const item of landmarks) {
       const dx = this.x - item.x
       const dz = this.z - item.z

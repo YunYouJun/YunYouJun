@@ -378,6 +378,10 @@ dialog label {
   left: 0;
 }
 
+.controls > .backtrack {
+  position: static;
+}
+
 .watch:hover {
   background: #144977;
 }

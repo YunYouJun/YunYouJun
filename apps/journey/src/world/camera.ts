@@ -32,6 +32,7 @@ export class FollowCamera {
   private foot = 0
   private previousX = 0
   private closeUp = 0
+  private direction = 1
   private target = new Vector3()
   yaw = 0
   pitch = 0
@@ -50,7 +51,9 @@ export class FollowCamera {
     const height = lerp(7.75 + portrait * 5 - 0.94 * this.closeUp, 6.55 + portrait * 1.8, r) + 1.25 * crane
     const distance = lerp(10.5, 7.35 - 4.18 * portrait, smooth((t - 0.29) / 0.7))
     this.pitch = lerp(0.081, game.pitch, r) + crane * 0.105
-    this.yaw = game.phase === 'meadow' ? game.yaw : viewDirection * pan
+    // Return via the shortest arc, even after several full orbits.
+    const bearing = game.returning ? Math.atan2(Math.sin(game.yaw), Math.cos(game.yaw)) : viewDirection
+    this.yaw = game.phase === 'meadow' ? game.yaw : bearing * pan
 
     // Follow the trail, not every bob of a jump. Stop looking ahead before
     // the last step so that the orbit starts on the traveller's feet.
@@ -60,7 +63,9 @@ export class FollowCamera {
     if (Number.isFinite(anchor))
       this.foot = snap ? anchor : damp(this.foot, anchor, 8.5, dt)
     this.previousX = game.x
-    const lookAhead = Math.min(3.05, height * aspect * (0.22 - 0.021 * portrait))
+    const direction = game.returning || (game.phase === 'trail' && game.facing < 0) ? -1 : 1
+    this.direction = snap ? direction : damp(this.direction, direction, 3.1, dt)
+    const lookAhead = Math.min(3.05, height * aspect * (0.22 - 0.021 * portrait)) * this.direction
     const trailY = height * (0.259 - 0.033 * portrait)
     const hop = Math.max(0, game.y - this.foot - 1.55)
     this.target.set(
@@ -74,7 +79,7 @@ export class FollowCamera {
       this.target.y + Math.sin(this.pitch) * distance,
       this.target.z + Math.cos(this.yaw) * horizontal,
     )
-    if (game.phase === 'meadow')
+    if (game.phase === 'meadow' || game.returning)
       camera.position.y = Math.max(camera.position.y, ground(camera.position.x, camera.position.z) + 0.75)
     camera.lookAt(this.target)
     camera.far = 30 + 143 * smooth((t - 0.18) / 0.75)

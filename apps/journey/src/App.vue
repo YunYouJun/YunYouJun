@@ -47,6 +47,7 @@ const dialog = ref<HTMLDialogElement>()
 const reduced = ref(matchMedia('(prefers-reduced-motion: reduce)').matches)
 const phase = ref<Phase>('trail')
 const atEdge = ref(game.atEdge)
+const nearTrail = ref(false)
 const chapter = ref(game.chapter)
 const form = ref<Form>(game.form)
 const unlocked = ref(game.unlocked)
@@ -172,13 +173,14 @@ function step(dt: number) {
     reset()
   phase.value = game.phase
   atEdge.value = game.atEdge
+  nearTrail.value = game.nearTrail
   chapter.value = game.chapter
   form.value = game.form
   unlocked.value = game.unlocked
   choice.value = game.choice
-  posted.value = game.posted
+  posted.value = game.posted && game.x >= stations.envelope
   action.value = game.prompt?.action
-  cooked.value = game.furthest >= stations.cook - 2.55
+  cooked.value = game.x >= stations.cook - 2.55
   count.value = game.collected.filter(Boolean).length
   location.value = game.landmark
   recovering.value = game.recovering > 0
@@ -248,6 +250,13 @@ function depart() {
   takeOver()
   reset()
   game.depart()
+  step(0)
+}
+
+function returnToTrail() {
+  takeOver()
+  reset()
+  game.returnToTrail()
   step(0)
 }
 
@@ -418,7 +427,11 @@ onUnmounted(() => {
           <div class="joystick" role="group" aria-label="摇杆" @pointerdown.prevent="down($event, 'stick')">
             <span :style="{ transform: `translate(${stick.x * 80}%,${stick.y * 80}%)` }" />
           </div>
-          <span class="touch-hint">拖动环顾</span>
+          <button v-if="nearTrail" type="button" class="watch backtrack" title="走回山路，切回横版" @mousedown.prevent @click="returnToTrail">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 10l6 6M4 10h10a6 6 0 0 1 0 12" /></svg>
+            回看山路
+          </button>
+          <span v-else class="touch-hint">拖动环顾</span>
           <button type="button" class="touch-jump" @pointerdown.prevent="down($event, 'jump')">
             跳跃
           </button>

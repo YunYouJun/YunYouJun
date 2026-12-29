@@ -75,8 +75,8 @@ function notebook(m: Models, scene: Group, art: Art) {
   const sparkle = Array.from({ length: 8 }, (_, i) =>
     m.ball(desk, i % 2 ? '#ffe179' : '#dbceff', [0, 0, 0], [0.057, 0.105, 0.053], true))
   return (game: Journey, time: number) => {
-    const open = smooth((game.furthest - stations.book + 6.28) / 2.8)
-    const turn = smooth((game.furthest - stations.page) / 1.55)
+    const open = smooth((game.x - stations.book + 6.28) / 2.8)
+    const turn = smooth((game.x - stations.page) / 1.55)
     spine.position.y = 1.23 + 0.082 * Math.sin(time * 2.9)
     spine.rotation.z = 0.073 * Math.sin(time * 1.64)
     paper.forEach((page, i) => page.rotation.y = (i ? -1 : 1) * (0.254 + 0.98 * (1 - open)))
@@ -130,7 +130,7 @@ function kitchen(m: Models, scene: Group, art: Art) {
   m.batch(egg)
   return (game: Journey, t: number) => {
     // Cross each ingredient and it arcs into the pan before the player arrives.
-    const d = stations.cook - game.furthest
+    const d = stations.cook - game.x
     for (const [i, item] of [tomato, egg].entries()) {
       const gap = 5.2 - 2.42 * i
       const f = smooth((gap + 0.72 - d) / (gap * 0.68))

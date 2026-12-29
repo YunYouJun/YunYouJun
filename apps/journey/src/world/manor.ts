@@ -81,7 +81,7 @@ function diary(m: Models, scene: Group) {
   m.batch(book)
   m.batch(cover)
   return (game: Journey, t: number) => {
-    const f = smooth((game.furthest - stations.diary) / 1.12)
+    const f = smooth((game.x - stations.diary) / 1.12)
     // The hinge swings the front cover from the right page to the left.
     cover.position.z = 0.21
     cover.rotation.y = -0.11 - f * (Math.PI - 0.36)
@@ -103,9 +103,9 @@ export function makeManor(m: Models, scene: Group) {
     m.ball(plate, i % 2 ? '#ff4231' : '#fed049', [0.243 * Math.cos(i * 2.4), 0.112, 0.128 * Math.sin(i * 2.4)], [0.105, 0.109, 0.092], true)
   m.batch(plate)
   return (game: Journey, t: number) => {
-    const built = smooth((game.furthest - stations.manor + 1.86) / 2.93)
-    const serving = smooth((game.furthest - stations.manor - 0.04) / 1.35)
-    const read = smooth((game.furthest - stations.diary) / 1.7)
+    const built = smooth((game.x - stations.manor + 1.86) / 2.93)
+    const serving = smooth((game.x - stations.manor - 0.04) / 1.35)
+    const read = smooth((game.x - stations.diary) / 1.7)
     const hop = Math.abs(Math.sin(4.8 * t))
     barn.scale.setScalar(built)
     plate.scale.setScalar(serving)

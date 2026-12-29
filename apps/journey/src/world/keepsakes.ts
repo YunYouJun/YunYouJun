@@ -91,7 +91,7 @@ function torch(m: Models, root: Group) {
     return layer
   })
   return (game: Journey, t: number) => {
-    const pass = (game.furthest - stations.torch) / 1.43
+    const pass = (game.x - stations.torch) / 1.43
     const lit = smooth((pass - 0.8) / 0.46)
     // Relay the light from the airborne traveller's hand to the cauldron.
     for (const [i, mote] of [spark, ...trail].entries()) {

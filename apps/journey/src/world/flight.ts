@@ -42,7 +42,7 @@ function courier(m: Models, root: Group) {
   return (game: Journey, t: number, dt: number) => {
     const up = smooth((game.turn - 0.025) / 0.97)
     const away = Math.min(game.meadowTime, 5)
-    since = game.posted ? Math.min(since + dt, 1) : 0
+    since = game.posted && game.x >= stations.envelope && !game.returning ? Math.min(since + dt, 1) : 0
     const launch = smooth(since)
     const arc = t * 2.6
     const bank = Math.sin(up * Math.PI)
@@ -108,9 +108,9 @@ export function makeFlight(m: Models, root: Group) {
   })
   return (game: Journey, t: number, dt: number, camera: FollowCamera) => {
     send(game, t, dt)
-    const launch = smooth((game.furthest - stations.launch + 0.2) / 6)
+    const launch = smooth((game.x - stations.launch + 0.2) / 6)
     first.visible = launch < 1
-    const approach = smooth((game.furthest - stations.launch + 4) / 3.83)
+    const approach = smooth((game.x - stations.launch + 4) / 3.83)
     first.position.set(stations.launch - 1.28 + 1.87 * approach + 10.1 * launch, 2.43 + 0.082 * Math.cos(t * 3) + launch * 3.6 + Math.sin(launch * Math.PI) * 1.13, -0.36)
     first.scale.setScalar(0.85 - 0.77 * launch)
     first.rotation.set(0.57 + 0.42 * Math.sin(launch * 7), -0.12, 0.29 + 0.3 * Math.cos(4.5 * launch))
