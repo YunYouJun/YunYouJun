@@ -1,19 +1,22 @@
 <script setup lang="ts">
+import type { HairpinChoice } from './game/hairpins'
 import type { Form, Phase } from './game/journey'
 import type { Art } from './world/textures'
 import type { Xiaoyun } from './world/xiaoyun'
 import { TresCanvas } from '@tresjs/core'
 import { NoToneMapping, PCFShadowMap, PerspectiveCamera } from 'three'
 import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import horizon from './art/horizon.webp'
+import lettering from './art/essay.svg'
 import keepsakes from './art/keepsakes.webp'
 import logo from './art/logo.webp'
+import HairpinPicker from './components/HairpinPicker.vue'
 import World from './components/World.vue'
 import Yearbook from './components/Yearbook.vue'
 import { Autoplay } from './game/autoplay'
+import { choices } from './game/hairpins'
 import { useInput } from './game/input'
 import { Journey } from './game/journey'
-import { fieldStart, landmarks, memories, stars, stations } from './game/level'
+import { essay, fieldStart, landmarks, memories, stars, stations } from './game/level'
 import { Sounds } from './game/sound'
 import { loadArt } from './world/textures'
 
@@ -22,12 +25,17 @@ const game = new Journey(event => sounds.play(event))
 const query = new URLSearchParams(window.location.search)
 const preview = query.get('preview')
 let playTurn = preview === 'turn'
-if (playTurn)
-  game.toEdge()
-if (preview === 'year')
-  game.visit(stations.yearbook + 0.47)
-if (preview === 'xiaoyun')
-  game.visit(stations.yun + 1)
+const previewStops = new Map([
+  ['element', stations.element + 1.43],
+  ['forest', stations.forest + 0.55],
+  ['manor', stations.kitchen - 0.98],
+  ['xiaoyun', stations.yun + 1],
+  ['year', stations.yearbook + 0.47],
+  ['turn', stations.threshold],
+])
+const previewX = previewStops.get(preview ?? '')
+if (previewX !== undefined)
+  game.visit(previewX)
 const playback = shallowRef(!preview && query.get('autoplay') === '1' ? new Autoplay(game) : undefined)
 const action = ref(game.prompt?.action)
 const posted = ref(game.posted)
@@ -50,6 +58,8 @@ const atEdge = ref(game.atEdge)
 const nearTrail = ref(false)
 const chapter = ref(game.chapter)
 const form = ref<Form>(game.form)
+const pin = ref(game.pin)
+const pinChoice = ref(game.pinChoice)
 const unlocked = ref(game.unlocked)
 const choice = ref(game.choice)
 const cooked = ref(false)
@@ -68,7 +78,7 @@ const memory = computed(() => {
   if (entry.x === stations.yun && isYun.value)
     return { ...entry, text: '轮到我啦！接下来这段路，换我来跑。' }
   if (entry.x === stations.advStart && choice.value)
-    return { ...entry, text: choice.value === 'sky' ? '我跳了起来，想看看山那边的风。' : '我沿着山路，走到了一台空调前。' }
+    return { ...entry, text: choice.value === 'sky' ? '我跳了起来，想看看山那边的风。' : '我沿着小路走。原来不跳，也能写出另一条故事线。' }
   if (entry.x === stations.cookStart && cooked.value)
     return { ...entry, text: '用现有食材搜一搜，今晚就做番茄炒蛋！' }
   if (entry.x === stations.wechat && posted.value)
@@ -81,7 +91,14 @@ const directions = [
   { label: 'S', action: 'down', name: '向后' },
   { label: 'D', action: 'right', name: '向右' },
 ] as const
-const { read, reset, down, move, up, stick } = useInput(game, () => ready.value && !paused.value && !hidden.value, togglePause, unlock, transform, takeOver)
+const { read, reset, down, move, up, stick } = useInput(game, {
+  active: () => ready.value && !paused.value && !hidden.value,
+  pause: togglePause,
+  unlock,
+  transform,
+  takeOver,
+  cyclePin,
+})
 
 function takeOver() {
   playback.value = undefined
@@ -118,7 +135,7 @@ async function inviteYun(transformOnLoad = false) {
   unavailable.value = false
   try {
     const { loadXiaoyun } = await import('./world/xiaoyun')
-    xiaoyun.value = await loadXiaoyun()
+    xiaoyun.value = await loadXiaoyun(art.value!)
     if (transformOnLoad && game.unlocked && !isYun.value) {
       game.transform()
       form.value = game.form
@@ -152,6 +169,18 @@ function transform() {
   form.value = game.form
 }
 
+function selectPin(choice: HairpinChoice) {
+  if (game.form !== 'xiaoyun' || game.phase === 'turn')
+    return
+  takeOver()
+  game.pinChoice = pinChoice.value = choice
+  pin.value = game.pin
+}
+
+function cyclePin() {
+  selectPin(choices[(choices.indexOf(game.pinChoice) + 1) % choices.length])
+}
+
 // A second finger doesn't dispatch a click when the first is still steering.
 function transformWhileWalking(event: PointerEvent) {
   if (event.pointerType === 'touch' && !event.isPrimary) {
@@ -176,6 +205,8 @@ function step(dt: number) {
   nearTrail.value = game.nearTrail
   chapter.value = game.chapter
   form.value = game.form
+  pin.value = game.pin
+  pinChoice.value = game.pinChoice
   unlocked.value = game.unlocked
   choice.value = game.choice
   posted.value = game.posted && game.x >= stations.envelope
@@ -289,7 +320,7 @@ onUnmounted(() => {
 <template>
   <main
     class="journey" :class="{ ready, turning, meadow, paused }" :data-phase="phase" :data-form="form" :data-mode="playback ? 'watch' : 'play'"
-    aria-label="云游记" @contextmenu.prevent @pointerdown.capture="unlock"
+    :data-pin="isYun ? pin : undefined" aria-label="云游记" @contextmenu.prevent @pointerdown.capture="unlock"
     @pointermove="move" @pointerup="up" @pointercancel="up" @lostpointercapture="up"
   >
     <div v-if="art && !failed" class="scene">
@@ -318,7 +349,7 @@ onUnmounted(() => {
       <div class="landscape" @pointerdown="down($event, 'look')" />
       <header class="narrative" :class="{ ending: meadow, hidden: turning || (meadow && !showTitle) }">
         <h1>
-          <img :src="meadow ? horizon : logo" :alt="meadow ? '人生是旷野' : '云游记'">
+          <img :src="meadow ? lettering : logo" :alt="meadow ? essay : '云游记'">
           <svg class="contrail" viewBox="0 0 216 91" aria-hidden="true">
             <path stroke-width="2.6" stroke-dasharray="8 7" d="M3 82c60 11 97-16 95-32s-32-12-26 4c7 21 57 9 90-16" />
             <path stroke-width="3.2" stroke-linejoin="round" d="M154 21 209 6 188 39 154 21Zm55-15-39 24v11l9-7" />
@@ -366,6 +397,7 @@ onUnmounted(() => {
           <span aria-hidden="true" class="key">F</span>
           {{ unavailable ? '重试加载小云' : !xiaoyun ? '小云赶来中…' : isYun ? '变回云游君' : '变身小云' }}
         </button>
+        <HairpinPicker v-if="isYun && !turning && !playback" :choice="pinChoice" :pin="pin" @change="selectPin" />
       </nav>
 
       <div v-if="location || recovering" class="postcard" role="status">

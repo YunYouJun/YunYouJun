@@ -1,9 +1,11 @@
 import type { Mesh, Object3D } from 'three'
+import type { Art } from './textures'
 import type { Pose } from './traveller'
 import { AnimationMixer, Euler, Group, MathUtils, Quaternion, SkinnedMesh } from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import url from '../art/models/xiaoyun-q5-meshopt.glb?url'
+import { attachHairpins } from './hairpins'
 
 // Q5's local axes follow each bone, including the mirrored limbs. Cache a
 // change of basis from model space instead of adding angles in bone space.
@@ -20,18 +22,15 @@ function joint(model: Object3D, name: string) {
   }
 }
 
-export async function loadXiaoyun() {
+export async function loadXiaoyun(art: Art) {
   const { scene: model, animations } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url)
   const root = new Group()
   root.name = 'XiaoyunQ5'
   root.add(model)
   model.scale.setScalar(1.25)
   model.updateMatrixWorld(true)
-  for (const id of ['Home', 'Original', 'Star']) {
-    const clip = model.getObjectByName(`Clip_${id}`)!
-    clip.visible = id === 'Original'
-    clip.scale.setScalar(1)
-  }
+  const wear = attachHairpins(model, art)
+  wear('element')
   // Small skinned submeshes (lashes, ribbons) can move beyond their rest
   // bounds. The whole avatar is always in view when selected.
   model.traverse((part) => {
@@ -98,7 +97,7 @@ export async function loadXiaoyun() {
       hello.reset().play()
     mixer.update(dt)
   }
-  return { root, pose, greet }
+  return { root, pose, greet, wear }
 }
 
 export type Xiaoyun = Awaited<ReturnType<typeof loadXiaoyun>>

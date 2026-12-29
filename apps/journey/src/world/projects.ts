@@ -1,25 +1,20 @@
-import type { Group, Texture } from 'three'
+import type { Group } from 'three'
 import type { Journey } from '../game/journey'
 import type { Models } from './models'
 import type { Art } from './textures'
-import { CylinderGeometry, MeshBasicMaterial, PlaneGeometry, TorusGeometry } from 'three'
+import { CylinderGeometry, TorusGeometry } from 'three'
 import { smooth, stations } from '../game/level'
 import { makeKeepsakes } from './keepsakes'
 import { makeManor } from './manor'
+import { makeMilestones } from './milestones'
 import { group } from './models'
+import { emblem, makeWorkshop } from './workshop'
 
 const wood = '#92563a'
 const gold = '#f7b747'
 
-function emblem(m: Models, stage: Group, map: Texture, y: number, z: number, size: number) {
-  const material = new MeshBasicMaterial({ map, alphaTest: 0.36, alphaToCoverage: true })
-  const sign = m.mesh(stage, new PlaneGeometry(size, size), material, [0, y, z])
-  sign.castShadow = false
-  return sign
-}
-
 function theatre(m: Models, scene: Group, art: Art) {
-  const stage = group(scene, stations.adv, 0.88, -0.98)
+  const stage = group(scene, stations.adv, 0.24, -0.98)
   for (const k of [-1, 1]) {
     m.box(stage, wood, [k * 1.14, 1.22, 0], [0.12, 2.47, 0.16])
     m.ball(stage, gold, [k * 1.14, 2.66, 0], [0.114, 0.153, 0.114])
@@ -150,6 +145,8 @@ function kitchen(m: Models, scene: Group, art: Art) {
 
 export function makeProjects(m: Models, scene: Group, art: Art) {
   const keepsakes = makeKeepsakes(m, scene, art)
+  const milestones = makeMilestones(m, scene, art)
+  const workshop = makeWorkshop(m, scene, art)
   const manor = makeManor(m, scene)
   const branch = theatre(m, scene, art)
   const write = notebook(m, scene, art)
@@ -160,6 +157,8 @@ export function makeProjects(m: Models, scene: Group, art: Art) {
   m.batch(cloud)
   return (game: Journey, time: number) => {
     keepsakes(game, time)
+    milestones(game, time)
+    workshop(game)
     manor(game, time)
     branch(game, time)
     write(game, time)

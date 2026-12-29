@@ -17,7 +17,16 @@ const bindings = {
 
 type Action = typeof bindings[keyof typeof bindings]
 
-export function useInput(game: Journey, active: () => boolean, pause: () => void, unlock: () => void, transform: () => void, takeOver: () => void) {
+interface Controls {
+  active: () => boolean
+  pause: () => void
+  unlock: () => void
+  transform: () => void
+  takeOver: () => void
+  cyclePin: () => void
+}
+
+export function useInput(game: Journey, { active, pause, unlock, transform, takeOver, cyclePin }: Controls) {
   const held = new Map<string | number, Action>()
   const stick = ref({ x: 0, y: 0 })
   let tap: { action: Action, until: number } | undefined
@@ -71,6 +80,11 @@ export function useInput(game: Journey, active: () => boolean, pause: () => void
     }
     if (!active() || (e.code === 'Space' && e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible')))
       return
+    if (e.code === 'KeyC') {
+      if (!e.repeat)
+        cyclePin()
+      return
+    }
     if (e.code === 'KeyF') {
       if (!e.repeat)
         transform()

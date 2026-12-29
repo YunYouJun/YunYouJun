@@ -2,12 +2,13 @@
 import adv from '../art/adv.svg'
 import cloud from '../art/cloud.svg'
 import cook from '../art/cook.svg'
+import element from '../art/element.svg'
 import together from '../art/together.webp'
 import valaxy from '../art/valaxy.png'
-import { yearbook } from '../game/level'
+import { essay, essayUrl, yearbook } from '../game/level'
 
 defineEmits<{ close: [], visit: [x: number] }>()
-const marks = { adv, valaxy, cook, cloud }
+const marks = { adv, element, valaxy, cook, cloud }
 </script>
 
 <template>
@@ -29,7 +30,8 @@ const marks = { adv, valaxy, cook, cloud }
       </figure>
       <p class="note">
         八年前，我想做个游戏，让纸飞机飞进宇宙。<br>
-        绕了一大圈，今年我把自己写进了游戏里。
+        绕了一大圈，今年我把自己写进了游戏里。<br>
+        <a :href="essayUrl" target="_blank" rel="noopener noreferrer">《{{ essay }}》</a>，写于 2020 年。
       </p>
       <a class="save" :href="together" download="云游记-2026.webp">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 16v4h14v-4M12 3v12m-5-5 5 5 5-5" /></svg>
@@ -148,6 +150,10 @@ figcaption {
   font: 1.12em/1.72 var(--hand);
   color: var(--ink);
   text-wrap: pretty;
+}
+
+.note a {
+  color: var(--blue);
 }
 
 a {
@@ -275,6 +281,20 @@ small {
 
 small a {
   white-space: nowrap;
+}
+
+@media (min-width: 761px) and (min-height: 521px) and (max-height: 670px) {
+  section {
+    padding: 19px 23px;
+  }
+
+  figure {
+    margin-block: 1em;
+  }
+
+  li {
+    padding: 0.62em 0;
+  }
 }
 
 @media (min-width: 640px) and (max-height: 520px) {

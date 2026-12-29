@@ -1,3 +1,5 @@
+import type { HairpinChoice } from './hairpins'
+import { pinAt } from './hairpins'
 import { clamp, fieldStart, floorAt, ground, jumps, landmarks, memories, smooth, stars, start, stations, trailFacing, viewDirection } from './level'
 
 export type Phase = 'trail' | 'turn' | 'meadow'
@@ -40,6 +42,7 @@ export class Journey {
   bridge = 0
   posted = false
   form: Form = 'traveller'
+  pinChoice: HairpinChoice = 'auto'
   choice: 'sky' | 'path' | null = null
   furthest = start
   collected = stars.map(() => false)
@@ -71,6 +74,10 @@ export class Journey {
 
   get unlocked() {
     return this.furthest >= stations.yun
+  }
+
+  get pin() {
+    return this.pinChoice === 'auto' ? pinAt(this.x) : this.pinChoice
   }
 
   get nextJump() {
@@ -109,12 +116,13 @@ export class Journey {
 
   // Shortcuts retain earned stars and discoveries without granting any.
   visit(x: number) {
-    const { collected, found, form, furthest } = this
+    const { collected, found, form, furthest, pinChoice } = this
     this.restart()
     this.collected = collected
     this.found = found
     this.x = x
     this.furthest = Math.max(x, furthest)
+    this.pinChoice = pinChoice
     this.posted = x >= stations.envelope
     this.bridge = x >= stations.badge ? 1 : 0
     if (this.unlocked)
@@ -305,10 +313,14 @@ export class Journey {
         this.effect('star')
       }
     })
-    if (this.grounded && this.x > stations.landing + 0.75)
-      this.checkpoint = this.x > stations.bridgeEnd + 0.85 ? stations.blog + 0.7 : stations.landing + 1.35
-    else if (this.grounded && this.x > stations.fan - 2.7 && this.x < stations.fan)
+    if (this.grounded && this.x > stations.landing + 0.75) {
+      this.checkpoint = this.x > stations.bridgeEnd + 0.85
+        ? stations.starters + 0.7
+        : this.x > stations.forest ? stations.forest + 0.7 : stations.landing + 1.35
+    }
+    else if (this.grounded && this.x > stations.fan - 2.7 && this.x < stations.fan) {
       this.checkpoint = stations.fan - 1.5
+    }
   }
 
   private advanceMeadow({ right, forward, orbit }: Movement) {

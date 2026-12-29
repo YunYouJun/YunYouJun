@@ -170,15 +170,15 @@ svg {
 }
 
 .ending h1 {
-  width: clamp(255px, 31 * var(--u), 780px);
+  width: min(51vw, 46 * var(--u), 1040px);
   margin: 0;
   animation: rise 1.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .ending .contrail {
-  width: 39%;
-  left: 85%;
-  top: 65%;
+  width: 29%;
+  left: 78%;
+  top: 70%;
 }
 
 .hidden,
@@ -736,6 +736,12 @@ dialog input {
     right: calc(100% + 9px);
   }
 
+  .meadow .tools .pin-picker {
+    position: relative;
+    order: -1;
+    top: auto;
+  }
+
   .narrative {
     top: calc(var(--top) + 46px);
     width: calc(100% - var(--left) - var(--right));
@@ -744,6 +750,10 @@ dialog input {
   .narrative h1 {
     width: min(57vw, 255px);
     margin-left: -4%;
+  }
+
+  .journey[data-form='xiaoyun'] .narrative:not(.ending) .contrail {
+    width: 37%;
   }
 
   .memory {
@@ -761,7 +771,7 @@ dialog input {
 
   .ending h1 {
     margin: 0 auto;
-    width: 65vw;
+    width: 79vw;
   }
 
   .narrative.ending {
@@ -769,8 +779,8 @@ dialog input {
   }
 
   .ending .contrail {
-    left: 82%;
-    width: 37%;
+    left: 74%;
+    width: 34%;
   }
 
   .postcard {
@@ -802,7 +812,7 @@ dialog input {
   }
 
   .ending h1 {
-    width: 50vh;
+    width: 82vh;
   }
 
   .round {

@@ -25,28 +25,56 @@ function joystick(m: Models, root: Group) {
 }
 
 function anniversary(m: Models, root: Group) {
-  const medal = group(root, stations.badge + 0.17, 2.39, -0.45)
+  const medal = group(root, stations.badge + 0.17, 2.45, -0.45)
+  const rim = '#ffce61'
   for (const k of [-1, 1]) {
-    m.box(medal, '#16756d', [k * 0.23, -0.525, -0.041], [0.242, 0.556, 0.049]).rotation.z = k * 0.38
-    m.box(medal, '#ebc772', [k * 0.23, -0.525, -0.012], [0.037, 0.549, 0.026]).rotation.z = k * 0.38
+    m.box(medal, '#0e9372', [k * 0.23, -0.588, -0.081], [0.257, 0.582, 0.045]).rotation.z = k * 0.38
+    m.box(medal, rim, [k * 0.23, -0.588, -0.054], [0.042, 0.581, 0.016]).rotation.z = k * 0.38
   }
-  m.mesh(medal, new CylinderGeometry(0.534, 0.534, 0.12, 40), '#1f9c73', [0, 0, 0]).rotation.x = Math.PI / 2
-  m.mesh(medal, new TorusGeometry(0.536, 0.069, 8, 44), '#faca56', [0, 0, 0])
-  m.mesh(medal, new TorusGeometry(0.439, 0.012, 5, 44), '#ffe59a', [0, 0, 0.066])
+  m.mesh(medal, new CylinderGeometry(0.585, 0.585, 0.13, 48), '#006953', [0, 0, 0]).rotation.x = Math.PI / 2
+  m.mesh(medal, new TorusGeometry(0.585, 0.062, 8, 48), rim, [0, 0, 0.022])
+  m.mesh(medal, new TorusGeometry(0.478, 0.012, 5, 44), '#afffbe', [0, 0, 0.069])
+  // An embossed sapling on a green enamel medal, with a tiny anniversary
+  // pendant swinging underneath. The arc of energy travels into the tree.
+  m.ball(medal, '#52b844', [0, -0.256, 0.08], [0.291, 0.102, 0.051])
+  m.beam(medal, '#edffd0', [0, -0.245, 0.108], [0, 0.099, 0.108], 0.04)
+  for (const k of [-1, 1]) {
+    const y = k > 0 ? 0.118 : 0.005
+    m.ball(medal, k > 0 ? '#e1fc68' : '#84ee9e', [k * 0.168, y + 0.075, 0.106], [0.102, 0.217, 0.066]).rotation.z = -k * 0.93
+    m.beam(medal, '#fcffce', [0, y - 0.076, 0.169], [k * 0.244, y + 0.131, 0.16], 0.018)
+  }
+  m.batch(medal)
+  const tag = group(medal, 0.424, -0.398, 0.18)
+  tag.scale.setScalar(0.5)
+  m.mesh(tag, new CylinderGeometry(0.417, 0.417, 0.12, 32), '#ffdf71', [0, 0, 0]).rotation.x = Math.PI / 2
+  m.mesh(tag, new TorusGeometry(0.402, 0.043, 6, 32), '#f5982c', [0, 0, 0.073])
   const five = [[0.17, 0.259], [-0.139, 0.259], [-0.163, 0.017], [0.06, 0.037], [0.174, -0.102], [0.092, -0.251], [-0.069, -0.268], [-0.174, -0.213]]
   const path = new CatmullRomCurve3(five.map(([x, y]) => new Vector3(x, y, 0.098)), false, 'catmullrom', 0.36)
-  m.mesh(medal, new TubeGeometry(path, 36, 0.052, 8), '#fff2a7', [0, 0, 0])
+  m.mesh(tag, new TubeGeometry(path, 36, 0.057, 8), '#994825', [0, 0, 0])
   for (const i of [0, five.length - 1])
-    m.ball(medal, '#fff2a7', [five[i][0], five[i][1], 0.098], [0.05, 0.05, 0.05])
-  for (const k of [-1, 1])
-    m.ball(medal, '#a3e548', [k * 0.108, 0.559, 0.076], [0.081, 0.176, 0.06]).rotation.z = -k * 0.935
-  m.batch(medal)
+    m.ball(tag, '#994825', [five[i][0], five[i][1], 0.098], [0.057, 0.057, 0.057])
+  m.batch(tag)
+  const bubbles = [0, 1, 2].map((i) => {
+    const bubble = group(root)
+    m.ball(bubble, i === 1 ? '#73db85' : '#9de743', [0, 0, 0], [0.161, 0.161, 0.161])
+    m.ball(bubble, '#fcffcf', [-0.059, 0.063, 0.126], [0.038, 0.041, 0.024])
+    m.batch(bubble)
+    return bubble
+  })
   const sparks = Array.from({ length: 12 }, (_, i) => m.ball(root, i % 2 ? '#ffde4d' : '#b8f951', [0, 0, 0], [1, 1, 1], true))
   return (game: Journey, t: number) => {
     const f = smooth(game.bridge)
     medal.rotation.y = Math.sin(t * 1.9) * 0.249 + 2 * Math.PI * f
     medal.position.y = 2.38 + Math.sin(t * 2.54) * 0.084 + f * 0.84
-    medal.scale.setScalar(1 + 0.33 * Math.sin(Math.PI * f) - f * 0.16)
+    medal.scale.setScalar(1.13 + 0.33 * Math.sin(Math.PI * f) - f * 0.19)
+    tag.rotation.z = 0.14 * Math.sin(3.23 * t)
+    bubbles.forEach((bubble, i) => {
+      const rise = smooth((game.x - stations.forest - i * 0.61) / 2.03)
+      const d = 1 - rise
+      bubble.visible = d > 0
+      bubble.position.set(stations.badge - d * (2.3 - 0.57 * i), 2.38 + d * (0.193 * Math.sin(t * 2 + i) - i * 0.326) + 0.65 * Math.sin(rise * Math.PI), -0.43)
+      bubble.scale.setScalar(d * (1.31 - 0.17 * i))
+    })
     sparks.forEach((spark, i) => {
       spark.visible = f > 0 && f < 1
       const a = i * Math.PI / 6

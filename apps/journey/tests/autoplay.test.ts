@@ -18,19 +18,19 @@ for (const fps of [7, 12, 30, 60, 120]) {
       assert.notEqual(event, 'return')
     })
     const guide = new Autoplay(game)
-    for (let frame = 0; frame < fps * 105 && !guide.finished; frame++) {
+    for (let frame = 0; frame < fps * 150 && !guide.finished; frame++) {
       if (game.phase === 'trail')
         chapters.add(game.chapter)
       game.advance(1 / fps, guide.read(game, true))
     }
     assert.ok(guide.finished)
     assert.deepEqual([...chapters], memories.map((_, i) => i))
-    assert.deepEqual(actions, ['放飞纸飞机', 'ADV.JS', '点亮徽章', '翻开博客', '翻开小鸡日记', '点燃火炬', '寄出红包'])
+    assert.deepEqual(actions, ['放飞纸飞机', 'ADV.JS', '弹出通知', '点亮徽章', '切换深色模式', '翻开博客', '翻开小鸡日记', '点燃火炬', '寄出红包'])
     assert.deepEqual(forms, ['xiaoyun', 'traveller'])
     assert.equal(game.choice, 'sky')
     assert.deepEqual(game.collected, [true, true, true])
     assert.equal(game.phase, 'meadow')
-    assert.ok(game.time > 82 && game.time < 96)
+    assert.ok(game.time > 117 && game.time < 143)
   })
 }
 
@@ -38,7 +38,7 @@ test('every uphill step has a story action, and walking alone cannot bypass it',
   const game = new Journey()
   const right = { forward: 0, right: 1, orbit: 0 }
   for (const next of jumps) {
-    for (let frame = 0; frame < 60 * 12; frame++)
+    for (let frame = 0; frame < 60 * 18; frame++)
       game.advance(1 / 60, right)
     assert.equal(game.nextJump, next)
     assert.ok(game.grounded && game.x < next.x && game.x > next.x - 0.24)

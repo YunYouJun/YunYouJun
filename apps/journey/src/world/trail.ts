@@ -153,14 +153,20 @@ function makePlatforms(m: Models, root: Group, art: Art) {
   const fences = [
     [start - 3.9, 0, 7.7],
     [start + 8.56, 0.88, 2.35],
-    [-28.85, 0.88, 1.05],
+    [stations.cooling - 1.2, 0.88, 1.05],
     [stations.landing, 0.24, 2.9],
+    [stations.advStart, 0.24, 1.72],
+    [stations.travel, 0.24, 2.2],
+    [stations.forest, 0.24, 1.5],
+    [stations.dark - 0.08, 0.24, 1.72],
     [stations.blog, 0.24, 2.7],
-    [-2.5, 0.24, 3.5],
-    [6.5, 0.24, 1.8],
-    [16.85, 0.24, 2.4],
-    [25.5, 1.12, 1.6],
-    [29.6, 0.24, 2.6],
+    [stations.cookStart + 0.6, 0.24, 3.5],
+    [stations.manor - 0.1, 0.24, 1.8],
+    [stations.reading - 0.85, 0.24, 2.4],
+    [stations.torch + 0.9, 1.12, 1.6],
+    [stations.wechat + 0.7, 0.24, 2.6],
+    [stations.maintain + 0.1, 0.65, 1.3],
+    [stations.template + 0.2, 0.24, 6.8],
     [39.8, 0, 3.03],
   ]
   for (const [x, y, span] of fences) {
@@ -171,13 +177,22 @@ function makePlatforms(m: Models, root: Group, art: Art) {
   directionSign(m, root, start + 2.72)
   patch.place(5, start - 4.14, -0.64, -1.85, 4.25)
   patch.place(4, start + 10.46, 0.82, -2.01, 3.27, 0, 1, 1.24)
-  patch.place(5, -26.89, 0.07, -2.45, 3.37)
-  patch.place(4, -9.72, -0.31, -2.45, 3.09)
-  patch.place(5, -1.94, 0, -2.43, 3.5)
-  patch.place(5, 6.96, -0.15, -2.43, 3.51)
-  patch.place(4, 18.52, 0, -2.41, 3.85)
-  patch.place(5, 25.47, 0.67, -1.91, 3.73)
-  patch.place(4, 31.25, 0, -2.45, 3.85)
+  patch.place(5, stations.cooling + 0.81, 0.07, -2.45, 3.37)
+  patch.place(4, stations.mirai - 0.63, 0, -2.48, 3.72)
+  patch.place(5, stations.advStart + 0.4, 0, -2.45, 3.49)
+  patch.place(4, stations.element + 0.5, 0, -2.13, 3.31)
+  patch.place(5, stations.travel + 0.78, 0, -2.38, 3.52)
+  patch.place(5, stations.forest - 0.45, 0, -2.37, 3.79)
+  patch.place(4, stations.starters + 1.13, 0, -2.33, 3.4)
+  patch.place(5, stations.dark + 0.33, 0, -2.46, 3.67)
+  patch.place(4, stations.blog + 1.13, -0.31, -2.45, 3.09)
+  patch.place(5, stations.cookStart + 1.16, 0, -2.43, 3.5)
+  patch.place(5, stations.manor + 0.36, -0.15, -2.43, 3.51)
+  patch.place(4, stations.reading + 0.1, 0, -2.41, 3.85)
+  patch.place(5, stations.torch + 0.87, 0.67, -1.91, 3.73)
+  patch.place(4, stations.wechat + 2.35, 0, -2.45, 3.85)
+  patch.place(5, stations.maintain + 0.38, 0.25, -2.44, 3.58)
+  patch.place(4, stations.release - 0.65, 0, -2.46, 3.45)
   patch.place(5, 39.46, -0.11, -2, 3.82)
   const water = new MeshBasicMaterial({ color: '#4baac8', side: DoubleSide })
   for (const [x, length] of [[stations.fan + 2.6, 3.28], [(stations.bridgeStart + stations.bridgeEnd) / 2, 4.74]]) {
