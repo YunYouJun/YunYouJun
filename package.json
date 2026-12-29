@@ -12,6 +12,7 @@
     "build": "npm run generate",
     "dream": "tsx packages/dream/src/index.ts",
     "generate": "tsx scripts/generate.ts",
+    "journey": "pnpm --filter @yunyoujun/journey dev",
     "lint": "eslint .",
     "prepare": "husky install",
     "typecheck": "tsc --noEmit"

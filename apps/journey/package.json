@@ -1,0 +1,27 @@
+{
+  "name": "@yunyoujun/journey",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "assets": "node scripts/xiaoyun/fetch.mjs src/art/models",
+    "export:hero": "tsx scripts/export-hero.mjs",
+    "dev": "pnpm assets && vite",
+    "build": "pnpm assets && vue-tsc --noEmit && vite build",
+    "build:offline": "pnpm assets && node scripts/standalone.mjs",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit",
+    "lint": "eslint .",
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@tresjs/core": "^5.13.0",
+    "three": "^0.188.0",
+    "vue": "^3.5.48"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "vite": "^8.4.6",
+    "vue-tsc": "^3.4.5"
+  }
+}
