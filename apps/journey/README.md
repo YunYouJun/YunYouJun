@@ -96,7 +96,7 @@ pnpm -C apps/journey preview
 
 Makers 项目 `yunyoujun-journey` 使用全球可用区（含中国大陆）。Git 集成监听 `YunYouJun/YunYouJun` 的 `master` 分支，从仓库根目录读取 [edgeone.json](../../edgeone.json)，安装锁文件中的依赖，只构建和发布 `apps/journey/dist`。带内容哈希的 `assets/` 可以长期缓存。日常发布无需在 GitHub 中配置腾讯云或 Cloudflare 密钥。
 
-Cloudflare 管理 `yunyoujun.cn` 的解析。下面两条 CNAME 都使用「仅 DNS」。
+正式域名已开启 HTTP/2 和 IPv6，HTTP 请求以 301 跳转到 HTTPS，并保留路径和查询参数。Cloudflare 管理 `yunyoujun.cn` 的解析。下面两条 CNAME 都使用「仅 DNS」。
 
 - `journey` 指向 Makers 为正式域名分配的地址，负责网站访问。
 - `_dnsauth.journey` 指向 `journey.yunyoujun.cn.eoacme0.com`，用于 EdgeOne 免费证书的 DNS 委派验证。签发后保留这条记录，供自动续签使用。
