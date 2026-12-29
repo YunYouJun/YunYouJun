@@ -1,7 +1,7 @@
 import type { Group } from 'three'
 import type { Journey } from '../game/journey'
-import type { Art } from './art'
 import type { Models } from './models'
+import type { Art } from './textures'
 import { CatmullRomCurve3, CylinderGeometry, MeshBasicMaterial, PlaneGeometry, TorusGeometry, TubeGeometry, Vector3 } from 'three'
 import { smooth, stations } from '../game/level'
 import { group } from './models'

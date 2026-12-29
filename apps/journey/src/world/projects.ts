@@ -1,7 +1,7 @@
 import type { Group, Texture } from 'three'
 import type { Journey } from '../game/journey'
-import type { Art } from './art'
 import type { Models } from './models'
+import type { Art } from './textures'
 import { CylinderGeometry, MeshBasicMaterial, PlaneGeometry, TorusGeometry } from 'three'
 import { smooth, stations } from '../game/level'
 import { makeKeepsakes } from './keepsakes'

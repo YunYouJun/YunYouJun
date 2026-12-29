@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Journey } from '../game/journey'
-import type { Art } from '../world/art'
+import type { Art } from '../world/textures'
 import type { Xiaoyun } from '../world/xiaoyun'
 import { useLoop, useTres } from '@tresjs/core'
 import { DirectionalLight, Fog, Group, HemisphereLight, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry } from 'three'

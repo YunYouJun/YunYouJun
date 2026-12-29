@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Form, Phase } from './game/journey'
-import type { Art } from './world/art'
+import type { Art } from './world/textures'
 import type { Xiaoyun } from './world/xiaoyun'
 import { TresCanvas } from '@tresjs/core'
 import { NoToneMapping, PCFShadowMap, PerspectiveCamera } from 'three'
@@ -15,7 +15,7 @@ import { useInput } from './game/input'
 import { Journey } from './game/journey'
 import { fieldStart, landmarks, memories, stars, stations } from './game/level'
 import { Sounds } from './game/sound'
-import { loadArt } from './world/art'
+import { loadArt } from './world/textures'
 
 const sounds = new Sounds()
 const game = new Journey(event => sounds.play(event))

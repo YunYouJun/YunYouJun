@@ -1,7 +1,7 @@
 import type { Group, Vector3 } from 'three'
 import type { Journey } from '../game/journey'
-import type { Art } from './art'
 import type { Models } from './models'
+import type { Art } from './textures'
 import { Color, CylinderGeometry, Float32BufferAttribute, Mesh, MeshLambertMaterial, PlaneGeometry } from 'three'
 import { clamp, ground, landmarks, smooth } from '../game/level'
 import { Garden } from './art'
@@ -77,6 +77,12 @@ function path(x: number, z: number) {
   return smooth((1.12 - Math.abs(z - centre)) * 2.4) * (1 - smooth((x - 49) / 7))
 }
 
+function surfaceAt(x: number, z: number) {
+  const bank = smooth((46 - x) / 4)
+  const bankY = -2.74 - Math.abs(z) * 0.045 + Math.sin(x * 0.42 - z * 0.32) * 0.34
+  return ground(x, z) * (1 - bank) + bankY * bank - 0.019
+}
+
 function terrain(m: Models, root: Group, art: Art) {
   const mesh = new PlaneGeometry(188, 152, 376, 272)
   mesh.rotateX(-Math.PI / 2)
@@ -92,8 +98,7 @@ function terrain(m: Models, root: Group, art: Art) {
     const x = points.getX(i)
     const z = points.getZ(i)
     const bank = smooth((46 - x) / 4)
-    const bankY = -2.74 - Math.abs(z) * 0.045 + Math.sin(x * 0.42 - z * 0.32) * 0.34
-    points.setY(i, ground(x, z) * (1 - bank) + bankY * bank - 0.019)
+    points.setY(i, surfaceAt(x, z))
     const h = 0.52 + 0.26 * Math.cos(x * 0.41 + z * 0.4) + 0.15 * Math.sin(x * 1.41 - z * 0.86) + 0.16 * (random() - 0.5)
     colour.copy(shady).lerp(light, h).lerp(sand, path(x, z) * (1 - bank)).multiplyScalar(0.91 + 0.13 * random())
     colours.setXYZ(i, colour.r, colour.g, colour.b)
@@ -173,7 +178,7 @@ export function makeMeadow(m: Models, root: Group, art: Art) {
     const y = ground(x, z)
     const r = 0.22 + random() * 0.52
     m.ball(rocks, random() < 0.4 ? '#acaa86' : '#928c73', [x, y - 0.13, z], [r, r * 0.71, r * 0.94], true)
-    garden.place(3, x - 0.5, y, z + 0.33, r * 1.45, -1.57)
+    garden.place(3, x - 0.5, surfaceAt(x - 0.5, z + 0.33) - 0.09, z + 0.33, r * 1.45, -1.57)
   }
   m.batch(rocks)
   for (let i = 0; i < 22000; i++) {
@@ -186,6 +191,16 @@ export function makeMeadow(m: Models, root: Group, art: Art) {
     const kind = random() < 0.25 + colour * 0.12 ? (random() > 0.57 ? 2 : 1) : 0
     const h = (0.14 + 0.27 * random()) * (kind ? 1.08 : 0.86)
     garden.place(kind, x, ground(x, z) - 0.046, z, h, -Math.PI / 2 + (random() - 0.5) * 2.82, 0.69 + random() * 0.41, 1.26)
+  }
+  // Soften the edge of the long, front-facing rows at the foot of the
+  // cliff. The bank is visible only after the camera opens into the field.
+  for (let i = 0; i < 2600; i++) {
+    const x = 46 - 74 * random() ** 1.65
+    const d = random()
+    const z = 3.34 + d ** 2 * 8.5 + 0.41 * Math.sin(x * 1.42)
+    const kind = random() < 0.73 ? 0 : random() < 0.5 ? 1 : 3
+    const h = (0.22 + random() * 0.36) * (1 + 1.24 * (1 - d) ** 2)
+    garden.place(kind, x, surfaceAt(x, z) - h * 0.18, z, h, random() * Math.PI, 0.81 + 0.22 * random())
   }
   const breeze = garden.build(root, art)
   return (t: number, game: Journey, eye: Vector3) => {

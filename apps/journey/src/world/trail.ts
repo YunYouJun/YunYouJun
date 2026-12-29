@@ -1,7 +1,7 @@
 import type { Group } from 'three'
 import type { Journey } from '../game/journey'
-import type { Art } from './art'
 import type { Models } from './models'
+import type { Art } from './textures'
 import {
   AdditiveBlending,
   DodecahedronGeometry,
@@ -85,6 +85,7 @@ function makePlatforms(m: Models, root: Group, art: Art) {
   const wall = new MeshLambertMaterial({ map: art.rock })
   const stones = group(root)
   const cliffDepth = 2.28
+  let fringe = 0
   for (const [left, right, y] of platforms) {
     const span = right - left
     const x = left + span / 2
@@ -101,39 +102,43 @@ function makePlatforms(m: Models, root: Group, art: Art) {
       m.ball(stones, rng() > 0.48 ? '#edcf90' : '#ffe2ac', [u + width / 2, y - 0.029, 0.01], [width * 0.62, 0.057, 0.62], true)
       u += width
     }
-    // Separate near, mid and far foliage gives genuine parallax on the turn.
+    // Never overlap wind-blown cards at identical depth. Repeat a lane only
+    // after walking farther than the widest tuft, including across seams.
     for (let u = left; u < right; u += 0.081 + rng() * 0.051) {
-      patch.place(0, u, y - 0.1 + rng() * 0.085, 1.172, 0.116 + rng() * 0.137, 0, 0.96 + rng() * 0.54, 1.5)
-      patch.place(rng() > 0.89 ? 1 + Math.floor(rng() * 2) : 0, u, y, -0.89, rng() * 0.26 + 0.12)
+      const depth = ((fringe++ * 5) % 13 - 6) * 0.005
+      patch.place(0, u, y - 0.1 + rng() * 0.085, 1.185 + depth, 0.116 + rng() * 0.137, 0, 0.96 + rng() * 0.54, 1.5)
+      patch.place(rng() > 0.89 ? 1 + Math.floor(rng() * 2) : 0, u, y, -0.89 + depth, rng() * 0.26 + 0.12)
       if (rng() < 0.14) {
         const h = 0.24 + rng() * 0.42
-        patch.place(3, u, y - h * 0.82, 1.191, h, 0, 0.81 + rng() * 0.37)
-        patch.place(0, u + 0.1, y - h * 0.96, 1.2, h * 0.49)
+        patch.place(3, u, y - h * 0.82, 1.255 + depth, h, 0, 0.81 + rng() * 0.37)
+        patch.place(0, u + 0.1, y - h * 0.96, 1.325 + depth, h * 0.49)
       }
     }
     for (let u = left; u < right; u += 0.47) {
       patch.place(3, u, y - 0.12, -1.25 - rng() * 0.66, 0.46 + rng() * 0.86, 0, 0.67 + 0.29 * rng())
       if (rng() < 0.4)
-        patch.place(1, u, y - 0.02, -1.23, 0.52 + rng() * 0.21)
+        patch.place(1, u, y - 0.02, -1.15 + 0.06 * Math.sin(u * 4), 0.52 + rng() * 0.21)
     }
   }
   const geometry = new DodecahedronGeometry(1, 1)
   const pos = geometry.attributes.position
   for (let i = 0; i < pos.count; i++)
     geometry.attributes.uv.setXY(i, pos.getX(i) * 0.21, pos.getY(i) * 0.26)
-  const rocks = new InstancedMesh(geometry, wall, 260)
+  const rocks = new InstancedMesh(geometry, wall, Math.ceil((46 - start + 6) / 0.13))
   const transform = new Object3D()
   rocks.receiveShadow = true
   rocks.count = 0
   root.add(rocks)
+  let tuft = 0
   for (let u = start - 6; u < 46; u += 0.13 + rng() * 0.14) {
     if (!Number.isFinite(floorAt(u, 0)))
       continue
+    const spread = ((tuft++ * 23) % 37 - 18) * 0.01
     const r = rng()
     const h = clamp(floorAt(u, 1) - 1.22, 0, 0.28)
-    patch.place(r < 0.61 ? 0 : r < 0.72 ? 1 : r < 0.86 ? 2 : 3, u, h - 1.42, 2.05, 0.54 + rng() * 0.7)
-    patch.place(rng() < 0.72 ? 0 : 3, u, h - 2.41, 3.05, 1.18 + rng() * 0.87, 0, 0.31 + rng() * 0.49)
-    patch.place(rng() < 0.66 ? 0 : 3, u, h - 4.11, 3.66, 2.6 + rng() * 0.42, 0, 0.25 + rng() * 0.24)
+    patch.place(r < 0.61 ? 0 : r < 0.72 ? 1 : r < 0.86 ? 2 : 3, u, h - 1.42, 2.05 + spread, 0.54 + rng() * 0.7)
+    patch.place(rng() < 0.72 ? 0 : 3, u, h - 2.41, 3.05 + spread, 1.18 + rng() * 0.87, 0, 0.31 + rng() * 0.49)
+    patch.place(rng() < 0.66 ? 0 : 3, u, h - 4.11, 3.66 + spread, 2.6 + rng() * 0.42, 0, 0.25 + rng() * 0.24)
     if (rng() < 0.32) {
       transform.position.set(u, h - 1.24, 1.43)
       transform.rotation.z = rng() * 2.1
