@@ -92,9 +92,19 @@ pnpm -C apps/journey preview
 
 《云游记》的正式地址是 [journey.yunyoujun.cn](https://journey.yunyoujun.cn/)。博客可用[封面](public/cover.jpg)配合文首的三个入口。链接里的 `?autoplay=1` 让读者直接观看。
 
-[部署工作流](../../.github/workflows/journey.yml)在 `master` 上的游戏源码、工作流或构建依赖变更时运行。它检查代码、运行测试、校验小云模型并构建应用，仅发布 `apps/journey/dist` 到 GitHub Pages。需要重发时可在 [Actions](https://github.com/YunYouJun/YunYouJun/actions/workflows/journey.yml) 选择 `master` 手动运行。
+### EdgeOne Makers 主站
 
-Pages 使用 GitHub Actions 作为发布来源，在仓库 Settings → Pages 中绑定自定义域名。`journey` 的 DNS 记录为指向 `yunyoujun.github.io` 的 CNAME。日常发布无需修改 DNS 或提供 Cloudflare 密钥。
+Makers 项目 `yunyoujun-journey` 使用全球可用区（含中国大陆）。Git 集成监听 `YunYouJun/YunYouJun` 的 `master` 分支，从仓库根目录读取 [edgeone.json](../../edgeone.json)，安装锁文件中的依赖，只构建和发布 `apps/journey/dist`。带内容哈希的 `assets/` 可以长期缓存。日常发布无需在 GitHub 中配置腾讯云或 Cloudflare 密钥。
+
+Cloudflare 的 `journey` 记录使用「仅 DNS」，目标为 Makers 域名管理中分配的 CNAME。迁移时先在目标平台预览游戏并验证 HTTPS，再更换业务记录。检查自动播放、手记、角色切换和旷野转场，确认 HTTP 跳转保留查询参数。
+
+### GitHub Pages 备用站
+
+[备用入口](https://yunyoujun.github.io/YunYouJun/) · [自动播放](https://yunyoujun.github.io/YunYouJun/?autoplay=1)
+
+[部署工作流](../../.github/workflows/journey.yml)在 `master` 上的游戏源码、工作流或构建依赖变更时运行。它检查代码、运行测试、校验小云模型并构建应用，仅发布 `apps/journey/dist`。需要重发时可在 [Actions](https://github.com/YunYouJun/YunYouJun/actions/workflows/journey.yml) 选择 `master` 手动运行。
+
+备用站使用相对资源路径。GitHub 的 Settings → Pages 保持自定义域名为空，避免备用链接重定向回主站。主站异常时可以直接分享备用入口，两个站点共用正式域名的分享卡片。
 
 ## 离线保存
 
