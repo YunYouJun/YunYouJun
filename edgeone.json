@@ -1,0 +1,14 @@
+{
+  "nodeVersion": "24.18.0",
+  "installCommand": "HUSKY=0 npx --yes pnpm@12.11.2 install --frozen-lockfile",
+  "buildCommand": "npx --yes pnpm@12.11.2 -C apps/journey build",
+  "outputDirectory": "apps/journey/dist",
+  "headers": [
+    {
+      "source": "/assets/*",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    }
+  ]
+}
