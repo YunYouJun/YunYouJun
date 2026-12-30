@@ -3,51 +3,97 @@ import type { Journey } from '../game/journey'
 import type { Models } from './models'
 import type { Art } from './textures'
 import { Color, CylinderGeometry, Float32BufferAttribute, Mesh, MeshLambertMaterial, PlaneGeometry } from 'three'
-import { clamp, ground, landmarks, smooth } from '../game/level'
+import { clamp, cottageBounds, cottageLocal, ground, landmarks, meadowSurfaceAt, smooth } from '../game/level'
 import { Garden } from './art'
+import { makeDivergenceMeter } from './divergenceMeter'
 import { group, randomSource } from './models'
+import { acBody, coupletSet, windowFrame } from './parts'
 import { fence } from './trail'
+import { buildYunPadDiorama } from './workEggs'
+import { makeWorldlines } from './worldlines'
 
 const amber = '#925437'
 const plaster = '#fff3d5'
 
 function cottage(m: Models, root: Group) {
   const house = group(root)
-  house.rotation.y = -1.23
-  m.box(house, '#93897c', [0, 0.04, 0], [4.9, 0.54, 3.72])
-  m.box(house, plaster, [0, 1.42, 0], [4.8, 2.24, 3.6])
+  house.rotation.y = cottageBounds.yaw
+  const roof = group(house)
+  m.box(house, '#93897c', [0, 0.04, 0], [4.9, 0.54, 3.72], 0.06)
+  m.box(house, plaster, [0, 1.42, 0], [4.8, 2.24, 3.6], 0.11)
+  m.box(house, '#b96e44', [0, 0.34, 0], [4.86, 0.14, 3.68], 0.035)
   // A square section rotated by 45 degrees fills the end gables.
   m.box(house, plaster, [0, 2.37, 0], [4.78, 2.534, 2.534]).rotation.x = Math.PI / 4
+  m.box(roof, '#3e6282', [0, 4.28, 0], [5.56, 0.22, 0.3], 0.105)
   for (const k of [-1, 1]) {
-    const side = group(house, 0, 4.25, 0)
+    const side = group(roof, 0, 4.25, 0)
     side.rotation.x = k * Math.PI / 4
     m.box(side, '#3e6282', [0, 0, k * 1.58], [5.45, 0.155, 3.19])
     for (let x = -2.7; x <= 2.72; x += 0.225)
       m.beam(side, '#618cb2', [x, 0.08, 0], [x, 0.08, 3.19 * k], 0.046)
-    m.box(side, amber, [0, -0.134, k * 3.11], [5.45, 0.15, 0.117])
+    m.box(side, amber, [0, -0.134, k * 3.11], [5.45, 0.15, 0.117], 0.035)
     for (const x of [-2.71, 2.71])
-      m.box(side, amber, [x, 0, k * 1.59], [0.12, 0.22, 3.21])
+      m.box(side, amber, [x, 0, k * 1.59], [0.12, 0.22, 3.21], 0.035)
     m.batch(side)
     for (const x of [-2.33, 2.33])
-      m.box(house, amber, [x, 1.36, 1.79 * k], [0.18, 2.23, 0.175])
+      m.box(house, amber, [x, 1.36, 1.79 * k], [0.18, 2.23, 0.175], 0.045)
     for (const wall of [0, Math.PI / 2]) {
       const window = group(house, wall ? k * 2.39 : k * 1.43, 1.42, wall ? 0 : 1.81)
       window.rotation.y = wall * k
-      m.box(window, amber, [0, 0, 0], [0.98, 1.12, 0.13])
-      m.box(window, '#77a8be', [0, 0, 0.072], [0.84, 0.92, 0.047])
-      m.box(window, amber, [0, 0, 0.104], [0.084, 1.04, 0.056])
-      m.box(window, amber, [0, 0, 0.104], [0.92, 0.074, 0.058])
-      m.box(window, '#c07d52', [0, -0.56, 0.094], [1.15, 0.1, 0.24])
+      windowFrame(m, window, {
+        position: [0, 0, 0],
+        width: 0.98,
+        height: 1.12,
+        frame: amber,
+        glass: '#ffdc84',
+        glow: true,
+        sill: '#c07d52',
+      })
       m.batch(window)
     }
   }
+  // Keep the AC on the gable, clear of the roof and the side window.
+  const ac = group(house, 2.551, 2.676, 0)
+  ac.rotation.y = Math.PI / 2
+  ac.scale.setScalar(0.92)
+  acBody(m, ac)
   m.box(house, amber, [0, 1.16, 1.81], [1.05, 1.93, 0.13])
-  m.ball(house, '#eaae58', [0.37, 1.14, 1.914], [0.068, 0.068, 0.069])
-  m.box(house, '#c08e77', [-1.48, 3.78, -0.6], [0.54, 1.73, 0.5])
-  m.box(house, '#77614e', [-1.48, 4.66, -0.6], [0.65, 0.21, 0.64])
+  m.box(house, '#b96e44', [0, 1.148, 1.876], [0.88, 1.74, 0.036], 0.017)
+  m.ball(house, '#eaae58', [0.364, 0.89, 1.914], [0.068, 0.068, 0.069])
+  const entrance = group(house, 0, 0.206, 1.911)
+  entrance.scale.set(1, 0.785, 1)
+  for (const k of [-1, 1])
+    m.box(house, amber, [k * 0.65, 0.949, 1.846], [0.25, 1.33, 0.095])
+  coupletSet(m, entrance, { style: 'festive' })
+
+  // Warm glass is baked into the same vertex colours as the trim so the
+  // alpha-hashed occluder fades the lamp, windows and walls together.
+  m.beam(house, amber, [0.854, 1.926, 1.78], [0.854, 1.926, 2.063], 0.028)
+  m.mesh(house, new CylinderGeometry(0.05, 0.106, 0.104, 12), '#634436', [0.854, 1.86, 2.058])
+  m.ball(house, '#ffe186', [0.854, 1.74, 2.058], [0.087, 0.132, 0.087])
+  m.beam(house, amber, [0.854, 1.622, 2.058], [0.854, 1.66, 2.058], 0.084)
+  for (const k of [-1, 1]) {
+    const x = k * 1.26
+    m.mesh(house, new CylinderGeometry(0.257, 0.18, 0.366, 14), '#c05c36', [x, 0.19, 2.106])
+    m.beam(house, '#f59a64', [x, 0.32, 2.106], [x, 0.394, 2.106], 0.281)
+    for (let i = -2; i <= 2; i++) {
+      const y = 0.574 + 0.08 * Math.cos(i * 2)
+      const z = 2.106 + 0.105 * Math.sin(i * 4)
+      m.ball(house, i % 2 ? '#619848' : '#8abd42', [x + i * 0.091, y - 0.074, z], [0.117, 0.207, 0.096]).rotation.z = -i * 0.38
+      m.ball(house, i % 2 ? '#ff7464' : '#ffdf67', [x + i * 0.13, y + 0.08, z + 0.052], [0.08, 0.083, 0.074])
+    }
+  }
+  m.box(house, '#945339', [0, 0.269, 2.086], [1.08, 0.028, 0.374], 0.013)
+  m.box(house, '#df9c5c', [0, 0.285, 2.086], [1, 0.009, 0.31])
+  for (const k of [-1, 1])
+    m.box(house, '#934c34', [k * 0.409, 0.291, 2.086], [0.03, 0.008, 0.31])
+  m.box(roof, '#c08e77', [-1.48, 3.78, -0.6], [0.54, 1.73, 0.5], 0.05)
+  m.box(roof, '#77614e', [-1.48, 4.66, -0.6], [0.65, 0.21, 0.64], 0.05)
   for (const i of [0, 1])
-    m.box(house, '#c0ac91', [0, 0.068 + i * 0.12, 2.38 - i * 0.32], [1.36, 0.13, 0.46])
+    m.box(house, '#c0ac91', [0, 0.068 + i * 0.12, 2.36 - i * 0.3], [1.36, 0.13, 0.46], 0.035)
+  m.batch(roof)
   m.batch(house)
+  return roof
 }
 
 function windmill(m: Models, root: Group) {
@@ -57,7 +103,7 @@ function windmill(m: Models, root: Group) {
   m.box(root, amber, [0, 0.96, 1.58], [0.96, 2.07, 0.26])
   m.beam(root, '#a87356', [0, 5.43, 0.33], [0, 5.43, 2.02], 0.15)
   const sails = group(root, 0, 5.43, 2.16)
-  m.ball(sails, amber, [0, 0, 0], [0.32, 0.32, 0.25], true)
+  m.ball(sails, amber, [0, 0, 0], [0.32, 0.32, 0.25])
   for (let i = 0; i < 4; i++) {
     const blade = group(sails)
     blade.rotation.z = Math.PI * i / 2
@@ -77,12 +123,6 @@ function path(x: number, z: number) {
   return smooth((1.12 - Math.abs(z - centre)) * 2.4) * (1 - smooth((x - 49) / 7))
 }
 
-function surfaceAt(x: number, z: number) {
-  const bank = smooth((46 - x) / 4)
-  const bankY = -2.74 - Math.abs(z) * 0.045 + Math.sin(x * 0.42 - z * 0.32) * 0.34
-  return ground(x, z) * (1 - bank) + bankY * bank - 0.019
-}
-
 function terrain(m: Models, root: Group, art: Art) {
   const mesh = new PlaneGeometry(188, 152, 376, 272)
   mesh.rotateX(-Math.PI / 2)
@@ -98,7 +138,7 @@ function terrain(m: Models, root: Group, art: Art) {
     const x = points.getX(i)
     const z = points.getZ(i)
     const bank = smooth((46 - x) / 4)
-    points.setY(i, surfaceAt(x, z))
+    points.setY(i, meadowSurfaceAt(x, z))
     const h = 0.52 + 0.26 * Math.cos(x * 0.41 + z * 0.4) + 0.15 * Math.sin(x * 1.41 - z * 0.86) + 0.16 * (random() - 0.5)
     colour.copy(shady).lerp(light, h).lerp(sand, path(x, z) * (1 - bank)).multiplyScalar(0.91 + 0.13 * random())
     colours.setXYZ(i, colour.r, colour.g, colour.b)
@@ -116,13 +156,56 @@ function terrain(m: Models, root: Group, art: Art) {
   m.mesh(root, mesh, material, [0, 0, 0]).castShadow = false
 }
 
-// Fade only scenery that crosses the segment from the camera to the player.
-function occluder(building: Group, radius: number) {
+// Separating axes of a segment and a rectangle: the two wall normals
+// and the perpendicular to the sightline. Preserve both finite endpoints.
+function clearance(x: number, z: number, dx: number, dz: number, w: number, d: number) {
+  const side = Math.abs(x * dz - z * dx) - w * Math.abs(dz) - d * Math.abs(dx)
+  return Math.max(
+    Math.abs(x + dx / 2) - Math.abs(dx / 2) - w,
+    Math.abs(z + dz / 2) - Math.abs(dz / 2) - d,
+    side / Math.max(0.001, Math.hypot(dx, dz)),
+  )
+}
+
+function fadeSurface(building: Group) {
   const surface = new MeshLambertMaterial({ vertexColors: true, alphaHash: true })
   building.traverse((part) => {
     if (part instanceof Mesh)
       part.material = surface
   })
+  return surface
+}
+
+function cottageOccluder(building: Group, eaves: Group) {
+  const surface = fadeSurface(building)
+  const roof = fadeSurface(eaves)
+  return (game: Journey, eye: Vector3) => {
+    const head = cottageLocal(game.x, game.z)
+    const camera = cottageLocal(eye.x, eye.z)
+    const dx = camera.x - head.x
+    const dz = camera.z - head.z
+    const len = Math.hypot(dx, dz)
+    const step = len > 0.001 ? Math.min(0.14, 0.36 / len) : 0
+    const sx = head.x + dx * step
+    const sz = head.z + dz * step
+    const rx = dx * (1 - step)
+    const rz = dz * (1 - step)
+    // Start the sightline just ahead of the hero toward the camera so a
+    // house standing cleanly behind the player never dithers into speckles.
+    const { halfWidth, halfDepth, scale } = cottageBounds
+    const above = smooth((Math.min(eye.y, game.y + 1.18) - building.position.y - 4.77 * scale) / 0.4)
+    const wallGap = clearance(sx, sz, rx, rz, 2.46 * scale, 1.95 * scale)
+    const roofGap = clearance(sx, sz, rx, rz, halfWidth, halfDepth)
+    const wallAlpha = Math.max(above, smooth((wallGap - 0.14) / 0.24))
+    const roofAlpha = Math.max(above, smooth((roofGap - 0.02) / 0.14))
+    surface.opacity = wallAlpha >= 0.95 ? 1 : wallAlpha
+    roof.opacity = roofAlpha >= 0.95 ? 1 : roofAlpha
+    building.visible = Math.max(surface.opacity, roof.opacity) > 0.01
+  }
+}
+
+function occluder(building: Group, radius: number) {
+  const surface = fadeSurface(building)
   return (game: Journey, eye: Vector3) => {
     const dx = eye.x - game.x
     const dz = eye.z - game.z
@@ -142,12 +225,16 @@ export function makeMeadow(m: Models, root: Group, art: Art) {
   const rocks = group(root)
   const [home, mill, peach] = landmarks
   const farm = group(root, home.x, ground(home.x, home.z), home.z)
-  farm.scale.setScalar(0.83)
-  cottage(m, farm)
+  farm.scale.setScalar(cottageBounds.scale)
+  const roof = cottage(m, farm)
+  const padRoot = group(root, 68.2, ground(68.2, 8.2), 8.2)
+  padRoot.rotation.y = cottageBounds.yaw
+  padRoot.scale.setScalar(1.12)
+  const animateYardPad = buildYunPadDiorama(m, padRoot)
   const tower = group(root, mill.x, ground(mill.x, mill.z), mill.z)
   tower.scale.setScalar(0.74)
   const sails = windmill(m, tower)
-  const showHome = occluder(farm, 3.26)
+  const showHome = cottageOccluder(farm, roof)
   const showMill = occluder(tower, 1.88)
 
   function tree(x: number, z: number, size: number, flower = false) {
@@ -178,7 +265,7 @@ export function makeMeadow(m: Models, root: Group, art: Art) {
     const y = ground(x, z)
     const r = 0.22 + random() * 0.52
     m.ball(rocks, random() < 0.4 ? '#acaa86' : '#928c73', [x, y - 0.13, z], [r, r * 0.71, r * 0.94], true)
-    garden.place(3, x - 0.5, surfaceAt(x - 0.5, z + 0.33) - 0.09, z + 0.33, r * 1.45, -1.57)
+    garden.place(3, x - 0.5, meadowSurfaceAt(x - 0.5, z + 0.33) - 0.09, z + 0.33, r * 1.45, -1.57)
   }
   m.batch(rocks)
   for (let i = 0; i < 22000; i++) {
@@ -200,13 +287,18 @@ export function makeMeadow(m: Models, root: Group, art: Art) {
     const z = 3.34 + d ** 2 * 8.5 + 0.41 * Math.sin(x * 1.42)
     const kind = random() < 0.73 ? 0 : random() < 0.5 ? 1 : 3
     const h = (0.22 + random() * 0.36) * (1 + 1.24 * (1 - d) ** 2)
-    garden.place(kind, x, surfaceAt(x, z) - h * 0.18, z, h, random() * Math.PI, 0.81 + 0.22 * random())
+    garden.place(kind, x, meadowSurfaceAt(x, z) - h * 0.18, z, h, random() * Math.PI, 0.81 + 0.22 * random())
   }
   const breeze = garden.build(root, art)
-  return (t: number, game: Journey, eye: Vector3) => {
+  const updateWorldlines = makeWorldlines(m, root)
+  const updateDivergenceMeter = makeDivergenceMeter(m, root)
+  return (t: number, game: Journey, eye: Vector3, reveal = smooth(game.turn / 0.69), reduced = false) => {
+    animateYardPad(0, t, game)
     showHome(game, eye)
     showMill(game, eye)
     breeze(t)
     sails.rotation.z = 0.7 - t * 0.38
+    updateWorldlines(t, game, reveal, reduced)
+    updateDivergenceMeter(t, game, reveal, reduced)
   }
 }

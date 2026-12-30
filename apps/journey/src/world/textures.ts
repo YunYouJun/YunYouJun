@@ -1,29 +1,37 @@
 import { DataTexture, MirroredRepeatWrapping, RepeatWrapping, SRGBColorSpace, TextureLoader } from 'three'
 import adv from '../art/adv.svg'
+import cocImg from '../art/coc.webp'
 import cook from '../art/cook.svg'
+import cspImg from '../art/csp.png'
+import elementUiSvg from '../art/element-ui.svg'
 import element from '../art/element.svg'
+import fantasyStarImg from '../art/fantasy-star.png'
 import flora from '../art/flora.webp'
 import grass from '../art/grass.webp'
 import keepsakes from '../art/keepsakes.webp'
+import overwatchSvg from '../art/overwatch.svg'
+import pixiSvg from '../art/pixi.svg'
 import plane from '../art/plane.svg'
+import saiImg from '../art/sai.png'
 import stone from '../art/stone.webp'
 import together from '../art/together.webp'
 import trees from '../art/trees.webp'
 import valaxy from '../art/valaxy.png'
-import valley from '../art/valley.webp'
 import { smooth } from '../game/level'
 
-export async function loadArt() {
+export async function loadArt(onProgress?: (loaded: number, total: number) => void) {
   const loader = new TextureLoader()
-  const [sky, rock, plants, woods, items, turf, novel, blog, food, photo, ep, paper] = await Promise.all(
-    [valley, stone, flora, trees, keepsakes, grass, adv, valaxy, cook, together, element, plane].map(async (url) => {
+  const urls = [stone, flora, trees, keepsakes, grass, adv, valaxy, cook, together, element, plane, fantasyStarImg, elementUiSvg, pixiSvg, cocImg, cspImg, overwatchSvg, saiImg]
+  let loaded = 0
+  const [rock, plants, woods, items, turf, novel, blog, food, photo, ep, paper, fantasyStar, elementUi, pixiLogo, cocLogo, cspLogo, overwatchLogo, saiLogo] = await Promise.all(
+    urls.map(async (url) => {
       const texture = await loader.loadAsync(url)
       texture.colorSpace = SRGBColorSpace
       texture.anisotropy = 4
+      onProgress?.(++loaded, urls.length)
       return texture
     }),
   )
-  sky.wrapS = sky.wrapT = MirroredRepeatWrapping
   turf.wrapS = turf.wrapT = MirroredRepeatWrapping
   turf.repeat.set(40.1, 32.4)
   rock.wrapS = rock.wrapT = RepeatWrapping
@@ -34,7 +42,7 @@ export async function loadArt() {
   }
   const soft = new DataTexture(pixels, 64, 64)
   soft.needsUpdate = true
-  return { sky, rock, plants, woods, items, soft, turf, novel, blog, food, photo, ep, paper }
+  return { rock, plants, woods, items, soft, turf, novel, blog, food, photo, ep, paper, fantasyStar, elementUi, pixiLogo, cocLogo, cspLogo, overwatchLogo, saiLogo }
 }
 
 export type Art = Awaited<ReturnType<typeof loadArt>>

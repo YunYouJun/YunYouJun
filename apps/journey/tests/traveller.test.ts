@@ -6,8 +6,10 @@ import { join } from 'node:path'
 import process from 'node:process'
 // eslint-disable-next-line test/no-import-node-test -- Same built-in runner as the simulation tests.
 import { test } from 'node:test'
-import { AnimationMixer, Box3, Mesh } from 'three'
+import { AnimationMixer, Box3, Group, Mesh, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { Models } from '../src/world/models'
+import { buildTraveller } from '../src/world/traveller'
 
 test('the standalone GLB retains its joint animation and grey scarf without any external files', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'journey-model-'))
@@ -58,4 +60,39 @@ test('the standalone GLB retains its joint animation and grey scarf without any 
   assert.ok(bounds().min.y > 0.55)
   mixer.stopAllAction()
   assert.ok(Math.abs(bounds().min.y) < 0.01)
+})
+
+test('the animated scarf clears the backpack, grip and open zip throughout a wave', () => {
+  const { root, pose } = buildTraveller(new Models(), new Group())
+  const tail = root.getObjectByName('Scarf')
+  const bag = root.getObjectByName('Backpack')
+  assert.ok(bag)
+  assert.ok(tail instanceof Mesh && tail.morphTargetInfluences)
+  // Padded envelopes in coat coordinates include piping, tape thickness
+  // and ink outlines. Follow the actual pack transform for each pose.
+  const shell = new Box3(new Vector3(-0.24, 0.53, -0.46), new Vector3(0.24, 1.1, -0.14))
+  const handle = new Box3(new Vector3(-0.19, 1, -0.41), new Vector3(0.19, 1.17, -0.29))
+  const pocket = new Box3(new Vector3(-0.19, 0.7, -0.51), new Vector3(0.19, 0.86, -0.43))
+  const straps = new Box3(new Vector3(-0.232, 0.72, -0.21), new Vector3(0.232, 1.15, 0.19))
+  const origin = new Vector3(0, 0.814, -0.298)
+  const point = new Vector3()
+  for (const [run, flight] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+    for (const turn of [0, 0.5, 1]) {
+      for (const bagOpen of [0, 0.5, 1]) {
+        for (let frame = 0; frame < 16; frame++) {
+          const time = frame * 1.2 / 16
+          pose({ time, stride: time * Math.PI / 0.3, run, flight, turn, bagOpen, tilt: 0, look: 0 })
+          root.updateMatrixWorld()
+          const toBag = bag.matrixWorld.clone().invert().multiply(tail.matrixWorld)
+          for (let i = 0; i < tail.geometry.attributes.position.count; i++) {
+            tail.getVertexPosition(i, point).applyMatrix4(toBag).add(origin)
+            assert.ok(shell.distanceToPoint(point) > 0.03)
+            assert.ok(handle.distanceToPoint(point) > 0.03)
+            assert.ok(pocket.distanceToPoint(point) > 0.03)
+            assert.ok(straps.distanceToPoint(point) > 0.03)
+          }
+        }
+      }
+    }
+  }
 })

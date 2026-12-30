@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import type { Hairpin, HairpinChoice } from '../game/hairpins'
 import adv from '../art/adv.svg'
-import cook from '../art/cook.svg'
+import cook from '../art/cook-pin.svg'
 import element from '../art/element.svg'
-import plane from '../art/plane.svg'
+import plane from '../art/plane-pin.svg'
 import valaxy from '../art/valaxy.png'
 import { choices, hairpins } from '../game/hairpins'
 
 defineProps<{ choice: HairpinChoice, pin: Hairpin }>()
 const emit = defineEmits<{ change: [choice: HairpinChoice] }>()
 const marks: Partial<Record<Hairpin, string>> = { element, adv, cook, valaxy, plane, original: element }
-const glyphs: Partial<Record<Hairpin, string>> = { star: '★', home: '⌂', none: '∅', heart: '♥', letter: '✉' }
+const glyphs: Partial<Record<Hairpin, string>> = { cloud: '☁', star: '★', home: '⌂', none: '∅', heart: '♥', letter: '✉' }
 
 function change(event: Event) {
   const select = event.target as HTMLSelectElement
@@ -37,9 +37,7 @@ function change(event: Event) {
 
 <style scoped>
 .pin-picker {
-  position: absolute;
-  top: calc(100% + 4.45em);
-  right: 0;
+  position: relative;
   display: flex;
   align-items: center;
   font-size: clamp(14px, 1.16 * var(--u), 24px);
@@ -72,7 +70,7 @@ function change(event: Event) {
 }
 
 .icon > img {
-  border-radius: 40%;
+  width: 100%;
 }
 
 .auto::after {
@@ -103,7 +101,9 @@ select {
 
 @media (max-width: 700px) and (orientation: portrait) {
   .pin-picker {
-    top: calc(100% + 8px);
+    font-size: 12px;
+    padding: 0.22em;
+    gap: 0.14em;
   }
   .label {
     display: none;

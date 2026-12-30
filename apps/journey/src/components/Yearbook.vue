@@ -5,10 +5,12 @@ import cook from '../art/cook.svg'
 import element from '../art/element.svg'
 import together from '../art/together.webp'
 import valaxy from '../art/valaxy.png'
-import { essay, essayUrl, yearbook } from '../game/level'
+import { essay, essayUrl, storyTitle, storyUrl, yearbook } from '../game/level'
+import UnfinishedSeal from './UnfinishedSeal.vue'
 
 defineEmits<{ close: [], visit: [x: number] }>()
 const marks = { adv, element, valaxy, cook, cloud }
+const offline = window.location.protocol === 'file:'
 </script>
 
 <template>
@@ -23,15 +25,16 @@ const marks = { adv, element, valaxy, cook, cloud }
         <em>2026</em> 年终手记
       </h2>
       <figure>
-        <img :src="together" alt="云游君和小云站在开满野花的山坡上，一起挥手">
+        <img :src="together" alt="云游君、小云和普通小狗站在开满野花的山坡上，一起挥手">
         <figcaption>
-          云游君和小云，摄于《云游记》
+          云游君、小云和普通小狗，摄于《云游记》
         </figcaption>
       </figure>
       <p class="note">
         八年前，我想做个游戏，让纸飞机飞进宇宙。<br>
         绕了一大圈，今年我把自己写进了游戏里。<br>
-        <a :href="essayUrl" target="_blank" rel="noopener noreferrer">《{{ essay }}》</a>，写于 2020 年。
+        <a :href="storyUrl" target="_blank" rel="noopener noreferrer">《{{ storyTitle }}》</a> · <a :href="essayUrl" target="_blank" rel="noopener noreferrer">《{{ essay }}》</a><br>
+        感谢此间登场的变量与关键人物，你们。
       </p>
       <a class="save" :href="together" download="云游记-2026.webp">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 16v4h14v-4M12 3v12m-5-5 5 5 5-5" /></svg>
@@ -56,7 +59,21 @@ const marks = { adv, element, valaxy, cook, cloud }
           <p>{{ entry.text }}</p>
         </li>
       </ol>
-      <small>小云原设 Ai_Floverse · YunYouJun · Q5 3D 改编 · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a></small>
+      <div class="colophon">
+        <div class="colophon-main">
+          <p class="colophon-signature">
+            「希望能创作出可以成为他人回忆的事物。」
+          </p>
+          <p class="colophon-motto">
+            向右，然后向前 · 非确定无限状态机
+          </p>
+          <p v-if="offline" class="colophon-offline">
+            这一年，已另存为。
+          </p>
+          <small>小云设计 云游君 · Q5 3D 改编 · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a></small>
+        </div>
+        <UnfinishedSeal variant="paper" size="sm" />
+      </div>
     </section>
   </article>
 </template>
@@ -281,6 +298,43 @@ small {
 
 small a {
   white-space: nowrap;
+}
+
+.colophon {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 0.55em;
+  border-top: 1px dashed #c7d0d3;
+}
+
+.colophon-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18em;
+}
+
+.colophon-signature {
+  margin: 0 0 0.14em;
+  font-family: var(--hand);
+  font-size: 1.02em;
+  color: var(--blue);
+}
+
+.colophon-motto {
+  margin: 0;
+  font-family: var(--hand);
+  font-size: 0.96em;
+  letter-spacing: 0.08em;
+  color: #36566f;
+}
+
+.colophon-offline {
+  margin: 0;
+  font-size: 0.8em;
+  letter-spacing: 0.06em;
+  color: #5b788e;
 }
 
 @media (min-width: 761px) and (min-height: 521px) and (max-height: 670px) {

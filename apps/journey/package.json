@@ -3,7 +3,7 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "assets": "node scripts/xiaoyun/fetch.mjs src/art/models",
+    "assets": "node scripts/assets.mjs",
     "export:hero": "tsx scripts/export-hero.mjs",
     "dev": "pnpm assets && vite",
     "build": "pnpm assets && vue-tsc --noEmit && vite build",
@@ -14,11 +14,12 @@
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
-    "@tresjs/core": "^5.13.0",
+    "@advjs/runtime": "^0.2.1",
     "three": "^0.188.0",
     "vue": "^3.5.48"
   },
   "devDependencies": {
+    "@advjs/core": "^0.2.1",
     "@types/three": "^0.188.0",
     "@vitejs/plugin-vue": "^6.1.2",
     "vite": "^8.4.6",

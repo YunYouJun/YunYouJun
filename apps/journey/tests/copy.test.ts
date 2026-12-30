@@ -1,0 +1,78 @@
+import { strict as assert } from 'node:assert'
+import { readFile } from 'node:fs/promises'
+// eslint-disable-next-line test/no-import-node-test -- Match the journey test runner.
+import { test } from 'node:test'
+import { birthMemories, decisionStayedText, easterEggs, landmarks, memories, narrativeCopy, resolveMemory, seaMemories } from '../src/game/copy'
+import { landmarkSpots, propsX, stations } from '../src/game/layout'
+
+const indexFor = (x: number) => memories.findIndex(entry => entry.x === x)
+
+const baseState = {
+  chapter: 0,
+  isYun: false,
+  atEdge: false,
+  meadow: false,
+  inSea: false,
+  seaNotice: false,
+  stayed: false,
+  choice: null as 'sky' | 'path' | null,
+  cooked: false,
+  posted: false,
+}
+
+test('resolveMemory preserves edge, sea, decision, and dynamic branch precedence', () => {
+  assert.deepEqual(
+    resolveMemory({ ...baseState, atEdge: true, inSea: true }),
+    { title: narrativeCopy.edge.title, text: narrativeCopy.edge.traveller },
+  )
+  assert.deepEqual(
+    resolveMemory({ ...baseState, atEdge: true, isYun: true }),
+    { title: narrativeCopy.edge.title, text: narrativeCopy.edge.xiaoyun },
+  )
+
+  assert.equal(resolveMemory({ ...baseState, seaNotice: true }), seaMemories.traveller)
+  assert.equal(resolveMemory({ ...baseState, seaNotice: true, isYun: true }), seaMemories.xiaoyun)
+  assert.notEqual(resolveMemory({ ...baseState, meadow: true, seaNotice: true }), seaMemories.traveller)
+  assert.equal(resolveMemory({ ...baseState, onBirthIsland: true }), birthMemories.traveller)
+  assert.equal(resolveMemory({ ...baseState, onBirthIsland: true, isYun: true }), birthMemories.xiaoyun)
+  assert.notEqual(resolveMemory({ ...baseState, meadow: true, onBirthIsland: true }), birthMemories.traveller)
+
+  const decision = indexFor(stations.decision)
+  assert.equal(resolveMemory({ ...baseState, chapter: decision, stayed: true }).text, decisionStayedText)
+  assert.match(resolveMemory({ ...baseState, chapter: decision, stayed: true, isYun: true }).title, /小云的批注/)
+
+  const adv = indexFor(stations.advStart)
+  assert.equal(resolveMemory({ ...baseState, chapter: adv, choice: 'sky' }).text, narrativeCopy.advChoice.sky)
+  assert.equal(resolveMemory({ ...baseState, chapter: adv, choice: 'path' }).text, narrativeCopy.advChoice.path)
+  assert.equal(resolveMemory({ ...baseState, chapter: adv, choice: null }).text, memories[adv].text)
+
+  const cook = indexFor(stations.cookStart)
+  assert.equal(resolveMemory({ ...baseState, chapter: cook, cooked: true }).text, narrativeCopy.cooked)
+  assert.equal(resolveMemory({ ...baseState, chapter: cook, cooked: false }).text, memories[cook].text)
+
+  const wechat = indexFor(stations.wechat)
+  assert.equal(resolveMemory({ ...baseState, chapter: wechat, posted: true }).text, narrativeCopy.posted)
+  assert.equal(resolveMemory({ ...baseState, chapter: wechat, posted: false }).text, memories[wechat].text)
+})
+
+test('layout keeps geometry pure, house-first, and free of circular imports from copy', async () => {
+  assert.equal(landmarks.length, landmarkSpots.length)
+  assert.equal(landmarks[0].id, 'house')
+  assert.equal(landmarks[0].x, landmarkSpots[0].x)
+  assert.equal(landmarks[0].z, landmarkSpots[0].z)
+  assert.equal(landmarks[0].radius, landmarkSpots[0].radius)
+
+  const layoutSource = await readFile(new URL('../src/game/layout.ts', import.meta.url), 'utf8')
+  assert.equal(layoutSource.includes('./copy'), false)
+  assert.equal(layoutSource.includes('./level'), false)
+  assert.equal(/[\u4E00-\u9FFF]/u.test(layoutSource), false)
+})
+
+test('Cook stall precedes the press newspaper without duplicating interview copy', () => {
+  const cook = indexFor(stations.cookStart)
+  assert.ok(stations.cookStart < stations.cook)
+  assert.ok(stations.cook < propsX.newspaper)
+  assert.ok(propsX.newspaper < stations.thesis)
+  assert.equal(memories[cook].text.includes('人民日报'), false)
+  assert.equal(Boolean(easterEggs.newspaper?.text.includes('人民日报')), true)
+})

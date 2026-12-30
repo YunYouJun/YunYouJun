@@ -20,22 +20,29 @@ type Action = typeof bindings[keyof typeof bindings]
 interface Controls {
   active: () => boolean
   pause: () => void
+  toggleBag: () => void
+  pickBag: (x: number, y: number) => void
   unlock: () => void
   transform: () => void
+  toggleCloudForm: () => void
   takeOver: () => void
   cyclePin: () => void
+  interact: () => void
+  toggleRide: () => void
 }
 
-export function useInput(game: Journey, { active, pause, unlock, transform, takeOver, cyclePin }: Controls) {
+export function useInput(game: Journey, { active, pause, toggleBag, pickBag, unlock, transform, toggleCloudForm, takeOver, cyclePin, interact, toggleRide }: Controls) {
   const held = new Map<string | number, Action>()
   const stick = ref({ x: 0, y: 0 })
   let tap: { action: Action, until: number } | undefined
   let centre: { x: number, y: number, radius: number, id: number } | undefined
+  let press: PointerEvent | undefined
   let drag: { x: number, y: number, id: number } | undefined
 
   function reset() {
     held.clear()
     tap = undefined
+    press = undefined
     centre = drag = undefined
     stick.value = { x: 0, y: 0 }
   }
@@ -64,7 +71,7 @@ export function useInput(game: Journey, { active, pause, unlock, transform, take
     }
     if (action === 'jump' || (action === 'up' && game.phase === 'trail'))
       game.pressJump()
-    if (action === 'left' || action === 'right' || (game.phase === 'meadow' && action !== 'jump'))
+    if (action === 'left' || action === 'right' || ((game.phase === 'meadow' || game.phase === 'home') && action !== 'jump'))
       tap = { action, until: game.time + 0.11 }
     held.set(id, action)
   }
@@ -72,10 +79,14 @@ export function useInput(game: Journey, { active, pause, unlock, transform, take
   function keydown(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey)
       return
-    if (e.code === 'Escape') {
+    if (e.code === 'Escape' || e.code === 'KeyB') {
       e.preventDefault()
-      if (!e.repeat)
-        pause()
+      if (!e.repeat) {
+        if (e.code === 'KeyB')
+          toggleBag()
+        else
+          pause()
+      }
       return
     }
     if (!active() || (e.code === 'Space' && e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible')))
@@ -88,6 +99,24 @@ export function useInput(game: Journey, { active, pause, unlock, transform, take
     if (e.code === 'KeyF') {
       if (!e.repeat)
         transform()
+      return
+    }
+    if (e.code === 'KeyV') {
+      if (!e.repeat)
+        toggleCloudForm()
+      return
+    }
+    if (e.code === 'KeyR') {
+      if (!e.repeat)
+        toggleRide()
+      return
+    }
+    if (e.code === 'KeyE' && game.interactable) {
+      if (!e.repeat) {
+        e.preventDefault()
+        unlock()
+        interact()
+      }
       return
     }
     const action = bindings[e.code as keyof typeof bindings]
@@ -109,7 +138,7 @@ export function useInput(game: Journey, { active, pause, unlock, transform, take
       return
     const target = e.currentTarget as HTMLElement
     target.setPointerCapture(e.pointerId)
-    if (action === 'stick' || (action === 'look' && game.phase === 'meadow'))
+    if (action === 'stick' || (action === 'look' && (game.phase === 'meadow' || game.phase === 'home')))
       takeOver()
     if (action === 'stick') {
       const box = target.getBoundingClientRect()
@@ -117,7 +146,9 @@ export function useInput(game: Journey, { active, pause, unlock, transform, take
       move(e)
     }
     else if (action === 'look') {
-      if (game.phase === 'meadow')
+      if (e.isPrimary && game.form === 'traveller')
+        press = e
+      if (game.phase === 'meadow' || game.phase === 'home')
         drag = { x: e.clientX, y: e.clientY, id: e.pointerId }
     }
     else {
@@ -125,7 +156,13 @@ export function useInput(game: Journey, { active, pause, unlock, transform, take
     }
   }
 
+  function moved(e: PointerEvent) {
+    return press && Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) >= 8
+  }
+
   function move(e: PointerEvent) {
+    if (press?.pointerId === e.pointerId && moved(e))
+      press = undefined
     if (centre?.id === e.pointerId) {
       const x = e.clientX - centre.x
       const y = e.clientY - centre.y
@@ -140,6 +177,13 @@ export function useInput(game: Journey, { active, pause, unlock, transform, take
   }
 
   function up(e: PointerEvent) {
+    if (press?.pointerId === e.pointerId) {
+      if (e.type === 'pointerup' && active() && !moved(e) && e.timeStamp - press.timeStamp < 350) {
+        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+        pickBag((e.clientX - rect.left) * 2 / rect.width - 1, 1 - (e.clientY - rect.top) * 2 / rect.height)
+      }
+      press = undefined
+    }
     held.delete(e.pointerId)
     if (centre?.id === e.pointerId) {
       centre = undefined

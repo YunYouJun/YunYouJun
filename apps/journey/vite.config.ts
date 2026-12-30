@@ -1,10 +1,18 @@
-import templateCompilerOptions from '@tresjs/core/template-compiler-options'
+import { advScriptPlugin } from '@advjs/core/vite'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
+import { journeyTheatreSource } from './src/story/compile'
 
 export default defineConfig({
   base: './',
-  plugins: [vue(templateCompilerOptions)],
+  plugins: [
+    advScriptPlugin({
+      resolveSource({ path, code }) {
+        return path.endsWith('/theatre.adv.md') ? journeyTheatreSource(code) : null
+      },
+    }),
+    vue(),
+  ],
   build: {
     rolldownOptions: {
       output: {

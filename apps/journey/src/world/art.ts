@@ -1,6 +1,7 @@
-import type { Group, Material, Object3D, Texture } from 'three'
+import type { Group, Material, Object3D, PerspectiveCamera, Texture } from 'three'
 import type { Journey } from '../game/journey'
 import type { FollowCamera } from './camera'
+import type { PaletteUniforms } from './palette'
 import type { Art } from './textures'
 import {
   Color,
@@ -11,11 +12,15 @@ import {
   PlaneGeometry,
   ShaderMaterial,
   SkinnedMesh,
+  SphereGeometry,
   Sprite,
   Object3D as Transform,
   Vector2,
 } from 'three'
-import { clamp } from '../game/level'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { smooth, start } from '../game/level'
+import { randomSource } from './models'
+import { paintShader } from './palette'
 
 export function disposeWorld(root: Group, art: Art) {
   const materials = new Set<Material>()
@@ -45,6 +50,9 @@ function tile(index: number, count: number, bottom = 0, top = 1) {
 }
 
 export function pickup(art: Art, parent: Object3D, index: number, size: number) {
+  // The star, its halo and its orbiting flecks share this parent.
+  if (index === 0)
+    parent.userData.keepColor = true
   const obj = new Mesh(tile(index, 3), new MeshBasicMaterial({
     map: art.items,
     side: DoubleSide,
@@ -57,47 +65,304 @@ export function pickup(art: Art, parent: Object3D, index: number, size: number) 
   return obj
 }
 
-export function backdrop(parent: Group, art: Art) {
-  // Only the distant sky and valley are painted. Rotate the panorama behind
-  // the geometry, keeping the skyline in step with the actual camera pitch.
-  const offset = new Vector2()
-  const size = new Vector2()
-  const sky = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
-    uniforms: { sky: { value: art.sky }, scaleUV: { value: size }, origin: { value: offset } },
+const skyPaint = `
+  ${paintShader}
+  vec3 washSky(vec3 color, vec3 p) {
+    if (uReveal <= 0.0 || uBurst >= 1.0) return color;
+    float light = dot(color, vec3(0.299, 0.587, 0.114));
+    vec3 silver = vec3(0.055, 0.062, 0.078) + 0.89 * light;
+    float mask = paintMask(p);
+    // Leave headroom for the sun and the already white cloud crests.
+    return mix(mix(silver, color, mask), wetPaint(silver, color, mask), 0.36);
+  }
+`
+
+function cloudPuffs(parent: Group, uniforms: PaletteUniforms, night: { value: number }) {
+  // One scalloped silhouette, with the smaller lobes tucked under the crown.
+  const lobes = [
+    [0, 0, 1.22, 1],
+    [-1.14, -0.24, 0.92, 0.73],
+    [1.02, -0.17, 0.84, 0.64],
+    [-1.98, -0.49, 0.78, 0.38],
+    [1.79, -0.44, 0.93, 0.41],
+  ].map(([x, y, w, h]) => new SphereGeometry(1, 14, 9).scale(w, h, h).translate(x, y, 0))
+  const geometry = mergeGeometries(lobes)
+  lobes.forEach(lobe => lobe.dispose())
+  const fade = { value: 1 }
+  const puffs = new InstancedMesh(geometry, new ShaderMaterial({
+    uniforms: { ...uniforms, fade, night },
+    transparent: true,
     depthWrite: false,
-    depthTest: false,
     vertexShader: `
-      varying vec2 tex;
-      uniform vec2 scaleUV, origin;
-      void main(){
-        tex = (uv - .5) * scaleUV + origin;
-        gl_Position = vec4(position.xy, .999, 1.);
+      uniform float uTime;
+      varying vec3 point;
+      varying float sunlight;
+      varying float facing;
+      void main() {
+        vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
+        world.x += 0.72 * sin(uTime * 0.13 + instanceMatrix[3].x);
+        world.y += 0.09 * sin(uTime * 0.24 + instanceMatrix[3].z);
+        point = world.xyz;
+        vec3 scale = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+        facing = (normalMatrix * normalize(normal / scale)).z;
+        sunlight = smoothstep(-0.7, 0.9, position.y + normal.x * 0.19);
+        gl_Position = projectionMatrix * viewMatrix * world;
       }
     `,
     fragmentShader: `
-      varying vec2 tex;
-      uniform sampler2D sky;
-      void main(){
-        vec2 pano = tex;
-        // Break the symmetry of repeating cloud banks on a full orbit.
-        float secondHalf = smoothstep(.96, 1.35, mod(tex.x, 2.));
-        pano.y += .045 * secondHalf * sin(tex.x * 9.425) * smoothstep(.44, .8, tex.y);
-        vec3 pigment = texture2D(sky, pano).rgb;
-        gl_FragColor = vec4(mix(pigment, vec3(.38,.61,.92), .074), 1.);
+      ${skyPaint}
+      uniform float fade;
+      uniform float night;
+      varying vec3 point;
+      varying float sunlight;
+      varying float facing;
+      void main() {
+        vec3 dayTint = mix(vec3(0.49, 0.73, 0.94), vec3(1.0, 0.985, 0.94), sunlight);
+        vec3 nightTint = mix(vec3(0.08, 0.16, 0.34), vec3(0.46, 0.62, 0.88), sunlight);
+        vec3 tint = mix(dayTint, nightTint, night);
+        gl_FragColor = vec4(tint, fade * smoothstep(0.0, 0.72, facing));
         #include <colorspace_fragment>
+        gl_FragColor.rgb = washSky(gl_FragColor.rgb, vec3(point.xy, 0.0));
+      }
+    `,
+  }), 18)
+  const transform = new Transform()
+  const random = randomSource(811)
+  for (let i = 0; i < puffs.count; i++) {
+    transform.position.set(start - 7 + (i + random()) * (41 - (start - 7)) / puffs.count, -2.3 + 2.3 * random(), -8 - 7 * random())
+    transform.scale.set(1.4 + random() * 0.8, 0.72 + random() * 0.61, 1.32)
+    transform.updateMatrix()
+    puffs.setMatrixAt(i, transform.matrix)
+  }
+  puffs.castShadow = puffs.receiveShadow = false
+  puffs.renderOrder = -999
+  parent.add(puffs)
+  return (reveal: number) => {
+    fade.value = 0.42 * (1 - smooth(reveal / 0.55))
+    puffs.visible = fade.value > 0
+  }
+}
+
+export function backdrop(parent: Group, _art: Art, uniforms: PaletteUniforms) {
+  const night = { value: 0 }
+  const drift = cloudPuffs(parent, uniforms, night)
+  const lens = new Vector2()
+  const framing = new Vector2()
+  const clock = { value: 0 }
+  const sky = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
+    uniforms: {
+      ...uniforms,
+      lens: { value: lens },
+      framing: { value: framing },
+      crest: { value: new Color('#fffdf8') },
+      shadowBlue: { value: new Color('#a8d0f2') },
+      mist: { value: new Color('#cbe7f6') },
+      clock,
+      night,
+    },
+    depthWrite: false,
+    depthTest: false,
+    vertexShader: `
+      varying vec3 ray;
+      varying vec3 sheet;
+      uniform vec2 lens, framing;
+      void main() {
+        // The sky always has perspective, even while the trail is parallel.
+        ray = (vec4(position.xy * lens, -1.0, 0.0) * viewMatrix).xyz;
+        sheet = vec3(cameraPosition.x + position.x * framing.x, position.y * framing.y, 0.0);
+        gl_Position = vec4(position.xy, 0.999, 1.0);
+      }
+    `,
+    fragmentShader: `
+      ${skyPaint}
+      varying vec3 ray;
+      varying vec3 sheet;
+      uniform vec3 crest, shadowBlue, mist;
+      uniform float clock;
+      uniform float night;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(234.34, 435.345));
+        p += dot(p, p + 34.23);
+        return fract(p.x * p.y);
+      }
+
+      vec3 starColorFor(float seed) {
+        vec3 warmGold = vec3(1.0, 0.90, 0.72);
+        vec3 pureWhite = vec3(0.95, 0.97, 1.0);
+        vec3 iceBlue = vec3(0.72, 0.90, 1.0);
+        vec3 softViolet = vec3(0.84, 0.80, 1.0);
+        if (seed < 0.30) return warmGold;
+        if (seed < 0.66) return pureWhite;
+        if (seed < 0.88) return iceBlue;
+        return softViolet;
+      }
+
+      vec3 starLayer(vec2 uv, float density, float threshold, float size, float twinkleSpeed, float clockVal, float sparkleCross) {
+        vec2 grid = uv * density;
+        vec2 cell = floor(grid);
+        vec2 f = fract(grid) - 0.5;
+        float rnd = hash21(cell);
+        float present = step(threshold, rnd);
+        vec2 jitter = (vec2(hash21(cell + 19.7), hash21(cell + 71.3)) - 0.5) * 0.66;
+        vec2 d = f - jitter;
+        float dist = length(d);
+        float twinkle = 0.60 + 0.40 * sin(clockVal * (twinkleSpeed + rnd * 1.9) + rnd * 51.0);
+        float core = smoothstep(size, size * 0.14, dist);
+        float halo = smoothstep(size * 2.4, 0.0, dist) * 0.34;
+        float crossX = exp(-abs(d.x) / (size * 0.22)) * exp(-abs(d.y) / (size * 1.55));
+        float crossY = exp(-abs(d.y) / (size * 0.22)) * exp(-abs(d.x) / (size * 1.55));
+        float spike = sparkleCross * (crossX + crossY) * 0.42;
+        float brightness = present * twinkle * (core + halo + spike);
+        return starColorFor(hash21(cell + 113.5)) * brightness;
+      }
+
+      vec3 starTrailPass(float r, float theta, float ringScale, float densityCutoff, float speedBase, float clockVal, float lineWidth) {
+        float rGrid = r * ringScale;
+        float rIdx = floor(rGrid);
+        float rLocal = fract(rGrid) - 0.5;
+        float rRnd = hash21(vec2(rIdx, ringScale * 0.37));
+        float enabled = step(densityCutoff, rRnd);
+        float rPhase = hash21(vec2(rIdx + 17.3, ringScale)) * 6.2831853;
+        float rSpeed = hash21(vec2(rIdx + 41.1, ringScale * 1.3));
+        float rLen = hash21(vec2(rIdx + 83.9, ringScale * 0.71));
+        float headAngle = rPhase + clockVal * (speedBase + 0.09 * rSpeed);
+        float delta = mod(headAngle - theta + 6.2831853, 6.2831853);
+        float arcLen = 0.42 + 0.88 * rLen;
+        float along = step(delta, arcLen) * pow(max(0.0, 1.0 - smoothstep(0.0, arcLen, delta)), 1.6);
+        float lineMask = smoothstep(lineWidth, lineWidth * 0.14, abs(rLocal));
+        float headTip = smoothstep(0.085, 0.0, delta) * smoothstep(lineWidth * 1.9, 0.0, abs(rLocal));
+        vec3 hue = starColorFor(hash21(vec2(rIdx + 129.4, ringScale)));
+        return hue * enabled * (along * lineMask * 0.68 + headTip * 0.92);
+      }
+
+      // Overlap round lobes on a circular horizon. Integer frequencies make
+      // both the silhouette and its shading continuous across the azimuth seam.
+      float bank(float angle, float layer) {
+        float n = 45.0 + 9.0 * layer;
+        float x = angle * n + layer * 2.4 + clock * (0.004 + 0.002 * layer);
+        float top = -1.0;
+        for (int i = -1; i <= 1; i++) {
+          float cell = floor(x) + float(i);
+          float a = 6.2831853 * cell / n;
+          float height = 0.067 + 0.027 * sin(7.0 * a) + 0.021 * cos(17.0 * a + layer);
+          float dx = (x - cell - 0.5) * 1.53;
+          float arc = height - 0.086 * dx * dx;
+          // Two smaller scallops soften the shoulders of each billow.
+          float shoulder = abs(dx) - 0.57;
+          arc = max(arc, height * 0.69 - 0.16 * shoulder * shoulder);
+          float blend = max(0.0, 0.015 - abs(top - arc));
+          top = max(top, arc) + blend * blend / 0.06;
+        }
+        return top + 0.024 * sin(x * 0.6981317 + layer);
+      }
+
+      void main() {
+        vec3 dir = normalize(ray);
+        float h = dir.y;
+        float angle = atan(dir.x, -dir.z) / 6.2831853 + cameraPosition.x * 0.00045;
+        vec3 daySky = mix(mist, vec3(0.043, 0.35, 0.86), smoothstep(-0.14, 0.37, h));
+        vec3 nightSky = mix(vec3(0.032, 0.102, 0.258), vec3(0.006, 0.022, 0.084), smoothstep(-0.14, 0.44, h));
+        vec3 color = mix(daySky, nightSky, night);
+        float sun = max(0.0, dot(dir, normalize(vec3(0.42, 0.20, -1.0))));
+        color = mix(color, vec3(1.0, 0.93, 0.75), (1.0 - night) * (0.4 * pow(sun, 23.0) + 0.55 * pow(sun, 450.0)));
+        if (night > 0.01) {
+          float horizonFade = smoothstep(0.0, 0.14, h);
+          vec2 starUv = vec2(angle * 6.2831853, h);
+
+          // Whisper of a diagonal Milky Way band to lift the deep-blue sky.
+          float bandCoord = (dir.x * 0.62 + dir.y * 0.78 - 0.14);
+          float milkyWave = 0.06 * sin(angle * 18.8495 + 1.2) + 0.03 * cos(angle * 37.699);
+          float milkyBand = exp(-pow((bandCoord + milkyWave) / 0.19, 2.0)) * smoothstep(0.02, 0.22, h);
+          color += vec3(0.09, 0.17, 0.38) * milkyBand * 0.36 * night;
+
+          // Three jittered star layers (hero sparkles, mid twinklers, fine stardust).
+          vec3 heroStars = starLayer(starUv, 19.0, 0.84, 0.105, 1.4, clock, 1.0);
+          vec3 midStars = starLayer(starUv + vec2(3.7, 1.9), 42.0, 0.76, 0.115, 2.2, clock, 0.32);
+          vec3 fineDust = starLayer(starUv + vec2(9.2, 5.4), 86.0, 0.72, 0.13, 3.0, clock, 0.0) * (0.55 + 0.65 * milkyBand);
+          color += (heroStars * 1.18 + midStars * 0.82 + fineDust * 0.48) * horizonFade * night;
+
+          // Rotating concentric star trails around an upper-left celestial pole.
+          vec3 poleDir = normalize(vec3(-0.22, 0.23, -1.0));
+          float poleDot = dot(dir, poleDir);
+          if (poleDot > 0.05 && h > 0.0) {
+            vec3 poleRight = normalize(cross(vec3(0.0, 1.0, 0.0), poleDir));
+            vec3 poleUp = cross(poleDir, poleRight);
+            vec2 pUv = vec2(dot(dir, poleRight), dot(dir, poleUp));
+            float r = length(pUv);
+            float theta = atan(pUv.y, pUv.x);
+            float trailMask = smoothstep(0.025, 0.085, r) * smoothstep(0.92, 0.45, r) * smoothstep(0.02, 0.14, h);
+            vec3 trailsBold = starTrailPass(r, theta, 28.0, 0.54, 0.16, clock, 0.12);
+            vec3 trailsFine = starTrailPass(r, theta, 48.0, 0.56, 0.12, clock, 0.105);
+            color += (trailsBold * 0.90 + trailsFine * 0.58) * trailMask * night;
+          }
+
+          // Subtle periodic shooting star across the upper sky (paused when clock == 0).
+          if (clock > 0.01 && h > 0.06) {
+            float cycle = floor(clock / 6.2);
+            float localT = mod(clock, 6.2);
+            float meteorOn = step(localT, 1.05);
+            float prog = localT / 1.05;
+            float seed = hash21(vec2(cycle, 7.3));
+            vec2 startPt = vec2(-0.35 + seed * 0.72, 0.34 + hash21(vec2(cycle, 13.1)) * 0.16);
+            vec2 vel = normalize(vec2(0.86, -0.44)) * 0.42;
+            vec2 meteorPos = startPt + vel * prog;
+            vec2 q = vec2(dir.x, dir.y) - meteorPos;
+            vec2 tailDir = -normalize(vel);
+            float alongTail = dot(q, tailDir);
+            float perp = length(q - tailDir * alongTail);
+            float tailLen = 0.18;
+            float fadeLife = smoothstep(0.0, 0.12, prog) * (1.0 - smoothstep(0.72, 1.0, prog));
+            float tailMask = step(0.0, alongTail) * step(alongTail, tailLen) * (1.0 - alongTail / tailLen);
+            float streak = tailMask * smoothstep(0.0085, 0.001, perp);
+            float head = smoothstep(0.014, 0.002, length(q));
+            color += vec3(0.95, 0.98, 1.0) * (streak * 0.75 + head * 1.35) * meteorOn * fadeLife * step(0.0, -dir.z) * night;
+          }
+
+          vec3 moonDir = normalize(vec3(0.26, 0.22, -1.0));
+          vec3 moonRight = normalize(cross(vec3(0.0, 1.0, 0.0), moonDir));
+          vec3 moonUp = cross(moonDir, moonRight);
+          vec2 moonUv = vec2(dot(dir, moonRight), dot(dir, moonUp));
+          float moonDot = dot(dir, moonDir);
+          float moonHalo = pow(max(0.0, moonDot), 48.0) * 0.44 + pow(max(0.0, moonDot), 14.0) * 0.1;
+          float disc = smoothstep(0.042, 0.036, length(moonUv)) * step(0.0, moonDot);
+          float bite = smoothstep(0.035, 0.029, length(moonUv - vec2(0.016, 0.012))) * step(0.0, moonDot);
+          color += vec3(0.68, 0.84, 1.0) * moonHalo * night;
+          color = mix(color, vec3(1.0, 0.97, 0.84), clamp(disc - bite, 0.0, 1.0) * night * 0.98);
+        }
+        float wisps = sin(h * 95.0 + 2.3 * sin(angle * 31.41593 + clock * 0.042))
+                    + sin(h * 147.0 + 1.7 * cos(angle * 56.54867));
+        vec3 cloudCrest = mix(crest, vec3(0.46, 0.60, 0.86), night);
+        vec3 cloudShadow = mix(shadowBlue, vec3(0.075, 0.145, 0.34), night);
+        vec3 cloudMist = mix(mist, vec3(0.055, 0.125, 0.28), night);
+        color = mix(color, cloudCrest, (0.073 - 0.03 * night) * smoothstep(0.6, 2.0, wisps) * smoothstep(0.02, 0.2, h));
+        for (int i = 0; i < 4; i++) {
+          float layer = float(i);
+          float depth = bank(angle, layer) - 0.036 - 0.072 * layer - h;
+          vec3 cloud = mix(cloudCrest, cloudShadow, smoothstep(0.0, 0.089, depth));
+          cloud = mix(cloud, cloudMist, 0.28 - layer * 0.085);
+          color = mix(color, cloud, smoothstep(-0.005, 0.008, depth));
+        }
+        color = mix(cloudMist, color, smoothstep(-0.35, -0.18, h));
+        gl_FragColor = vec4(color, 1.0);
+        #include <colorspace_fragment>
+        // Unfold the parallel sky into the valley, from the horizon up.
+        vec3 farPoint = cameraPosition + ray * (11.0 + 21.0 * smoothstep(-0.15, 0.4, h));
+        vec3 p = mix(sheet, farPoint, smoothstep(0.0, 0.58, uBurst));
+        gl_FragColor.rgb = washSky(gl_FragColor.rgb, p);
       }
     `,
   }))
   sky.frustumCulled = false
   sky.renderOrder = -1000
   parent.add(sky)
-  return (game: Journey, camera: FollowCamera, aspect: number) => {
-    const width = clamp(0.53 * aspect, 0.385, 1.22)
-    size.set(width, 1.062)
-    offset.set(
-      0.437 + Math.min(game.x, 45) * 0.0012 + camera.yaw * 2 / Math.PI,
-      0.421 - (camera.pitch - 0.08) * 0.82 + 0.01 * game.y,
-    )
+  return (_game: Journey, camera: FollowCamera, aspect: number, view: PerspectiveCamera, time: number, nightValue = 0) => {
+    const tanHalfFov = Math.tan(view.fov * Math.PI / 360)
+    lens.set(aspect * tanHalfFov, tanHalfFov)
+    framing.set(1 / view.projectionMatrix.elements[0], 1 / view.projectionMatrix.elements[5])
+    clock.value = time
+    night.value = nightValue
+    drift(camera.reveal)
   }
 }
 

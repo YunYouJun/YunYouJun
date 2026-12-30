@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { Journey } from '../src/game/journey'
-import { fieldStart, floorAt, ground, landmarks, memories, stars, start, stations, yearbook } from '../src/game/level'
+import { fieldStart, floorAt, ground, landmarks, memories, propsX, stars, start, stations, yearbook } from '../src/game/level'
 import { FollowCamera, projectCamera } from '../src/world/camera'
 
 const idle = { right: 0, forward: 0, orbit: 0 }
@@ -12,6 +12,8 @@ const forward = { ...idle, forward: 1 }
 
 function travel(game: Journey, fps: number) {
   for (let frame = 0; frame < fps * 55; frame++) {
+    if (!game.fanActive && game.interactable?.id === 'electricFan')
+      game.interact()
     if (game.grounded && game.vx === 0 && game.x > start + 1)
       game.jump()
     game.advance(1 / fps, right)
@@ -32,7 +34,7 @@ for (const fps of [12, 30, 60, 120]) {
     assert.equal(game.bridge, 1)
     assert.equal(game.posted, true)
     assert.deepEqual(game.collected, [true, true, true])
-    assert.deepEqual(effects.filter(e => !['jump', 'land'].includes(e)), ['star', 'wind', 'grow', 'star', 'letter', 'star'])
+    assert.deepEqual(effects.filter(e => !['jump', 'land', 'coin', 'poke', 'change'].includes(e)), ['star', 'wind', 'grow', 'star', 'letter', 'star'])
     game.advance(0.15, right)
     assert.equal(game.phase, 'trail')
     game.depart()
@@ -67,8 +69,7 @@ test('a fall recovers at the checkpoint while a jump cannot be repeated in air',
   game.x = stations.fan + 2
   for (let i = 0; i < 80; i++)
     game.advance(1 / 60, idle)
-  assert.equal(game.x, start)
-  assert.ok(game.grounded && game.recovering > 0)
+  assert.ok(game.grounded && game.recovering > 0 && game.fanHint > 0)
 })
 
 test('camera preview and restart are reversible and do not grant stars', () => {
@@ -319,4 +320,41 @@ test('walking along the edge of the meadow off the path does not pull the camera
       assert.ok(Math.abs(game.z) <= 1.1)
   }
   assert.equal(game.phase, 'trail')
+})
+
+test('egg toast tracks countdown progress, pauses while hovered, and dismisses cleanly', () => {
+  const game = new Journey()
+  game.depart()
+  game.x = propsX.webResume
+  game.y = floorAt(game.x, game.bridge, game.riverFrozen)
+  assert.equal(game.interactable?.id, 'webResume')
+
+  game.interact()
+  assert.match(game.egg?.title ?? '', /Web Resume/)
+  assert.equal(game.eggDuration, 5)
+  assert.equal(game.eggProgress, 1)
+
+  for (let i = 0; i < 10; i++)
+    game.advance(0.1, idle)
+  assert.ok(Math.abs(game.eggTimer - 4) < 0.05)
+  assert.ok(Math.abs(game.eggProgress - 0.8) < 0.01)
+
+  const pausedAt = game.eggTimer
+  game.eggPaused = true
+  for (let i = 0; i < 60; i++)
+    game.advance(0.1, idle)
+  assert.match(game.egg?.title ?? '', /Web Resume/)
+  assert.equal(game.eggTimer, pausedAt)
+
+  game.eggPaused = false
+  for (let i = 0; i < 10; i++)
+    game.advance(0.1, idle)
+  assert.ok(Math.abs(game.eggTimer - 3) < 0.05)
+
+  game.dismissEgg()
+  assert.equal(game.egg, undefined)
+  assert.equal(game.eggTimer, 0)
+  assert.equal(game.eggDuration, 0)
+  assert.equal(game.eggProgress, 0)
+  assert.equal(game.eggPaused, false)
 })

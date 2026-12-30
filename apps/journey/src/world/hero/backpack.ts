@@ -3,7 +3,7 @@ import type { Models } from '../models'
 import { BoxGeometry, CatmullRomCurve3, Color, Float32BufferAttribute, MathUtils, Vector3 } from 'three'
 import { group, randomSource } from '../models'
 import { paint } from './ink'
-import { surface } from './shape'
+import { sheet, surface } from './shape'
 
 type XYZ = [number, number, number]
 const charcoal = '#393b41'
@@ -86,10 +86,26 @@ export function backpack(m: Models, body: Group) {
   piping(0.005, 0.011, 0.002, '#aaaba8')
   piping(-0.089, 0.011, 0, '#5d6067')
 
+  // Recess the teeth between the two folded edges of the outer pocket.
+  const seam = 0.02
+  const edge = [cloudGrey, '#adadaa', graphite, '#2e3138', '#2e3138', graphite, cloudGrey]
+  m.mesh(bag, sheet(32, edge.length - 1, (u, v, p, c) => {
+    const x = (u - 0.5) * 0.37
+    p.set(x, seam + (0.5 - v) * 0.017, -0.148 + x * x * 0.12)
+    c.set(edge[Math.round(v * (edge.length - 1))])
+  }), '#fff', [0, 0, 0])
+  for (let i = -22; i <= 22; i++) {
+    const x = i * 0.008
+    m.box(bag, i % 2 ? graphite : pewter, [x, seam - 0.001, -0.149 + x * x * 0.12], [0.004, 0.002, 0.001])
+  }
+
   // Top grip and its two folded grey fabric anchors.
   tape(m, bag, [[-0.156, 0.214, -0.051], [-0.137, 0.292, -0.051], [-0.081, 0.331, -0.068], [0.092, 0.331, -0.068], [0.14, 0.291, -0.051], [0.16, 0.213, -0.051]], 0.034, 0.012, charcoal, true)
   for (const k of [-1, 1]) {
     m.box(bag, pewter, [k * 0.145, 0.256, -0.056], [0.061, 0.055, 0.081], 0.013).rotation.z = -0.27 * k
+
+    m.box(bag, '#2e3138', [k * 0.018, 0.272, 0.022], [0.03, 0.018, 0.031], 0.006)
+    m.box(bag, charcoal, [k * 0.024, 0.272, -0.02], [0.019, 0.01, 0.071], 0.004).rotation.y = -k * 0.16
 
     // Shoulder straps curve in from the back, then flatten against the coat.
     const x = 0.179 * k
@@ -103,4 +119,46 @@ export function backpack(m: Models, body: Group) {
     m.box(bag, steel, [k * 0.249, y - 0.027, 0.021], [0.006, 0.02, 0.011])
   }
   paint(m, bag, { line: 0.0032, ink: '#282d40', light: 0.82 })
+
+  const slider = group(bag, 0.135, seam, -0.155)
+  slider.name = 'PocketSlider'
+  m.box(slider, '#292c32', [0, 0, 0], [0.028, 0.018, 0.015], 0.005)
+  m.box(slider, steel, [0, 0, -0.009], [0.013, 0.008, 0.008], 0.003)
+  paint(m, slider, { line: 0.001 })
+  const pull = group(slider, 0, 0, -0.013)
+  pull.name = 'PocketPull'
+  m.box(pull, '#25272e', [0, -0.024, 0], [0.013, 0.048, 0.007], 0.003)
+  m.box(pull, pewter, [0, -0.009, -0.004], [0.005, 0.01, 0.002])
+  paint(m, pull, { line: 0.001 })
+
+  // The open section grows from the left stop to just behind the slider.
+  // A single folded sheet runs from the dark lining over the lip to the shell.
+  const pocket = group(bag, 0.135, seam - 0.002, -0.15)
+  pocket.name = 'PocketMouth'
+  const folds = [
+    [0, 0, '#23242a'],
+    [0.012, 0.004, '#39383b'],
+    [0.026, 0.014, '#ffe4b5'],
+    [0.034, 0.023, '#504944'],
+    [0.039, 0.033, '#292a30'],
+    [0.044, 0.036, '#b7b6b3'],
+    [0.053, 0.035, cloudGrey],
+    [0.107, -0.012, pewter],
+  ] as const
+  m.mesh(pocket, sheet(32, folds.length - 1, (u, v, p, c) => {
+    const [drop, depth, colour] = folds[Math.round(v * (folds.length - 1))]
+    const arc = Math.sin(u * Math.PI)
+    p.set((u - 1) * 0.29, -drop * arc, -depth * arc)
+    c.set(colour).multiplyScalar(0.4 + 0.6 * arc)
+  }), '#fff', [0, 0, 0])
+  paint(m, pocket, { line: 0, light: 0 })
+
+  function zip(open: number, time: number) {
+    slider.position.x = 0.135 - 0.29 * open
+    pull.rotation.z = 0.23 + Math.sin(open * Math.PI) * (0.38 + 0.19 * sin(time * 24 + open * 10))
+    pocket.visible = open > 0
+    pocket.scale.setScalar(open)
+  }
+  zip(0, 0)
+  return zip
 }

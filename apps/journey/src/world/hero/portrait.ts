@@ -1,6 +1,5 @@
-import type { Group } from 'three'
 import type { Models } from '../models'
-import { Color, MathUtils } from 'three'
+import { Color, Group, MathUtils } from 'three'
 import { group } from '../models'
 import { hair } from './hair'
 import { paint } from './ink'
@@ -125,11 +124,41 @@ function features(m: Models, head: Group) {
   return eyes
 }
 
+export function buildGradCap(m: Models, scale = 1) {
+  const cap = group(new Group())
+  cap.name = 'GradCap'
+  cap.scale.setScalar(scale)
+  const navy = '#1f2b3d'
+  const trim = '#4ca6ff'
+  const gold = '#ffd55a'
+  m.box(cap, navy, [0, 0.05, 0], [0.46, 0.12, 0.46], 0.038)
+  m.box(cap, trim, [0, 0.008, 0], [0.478, 0.028, 0.478], 0.012)
+  const board = group(cap, 0, 0.118, 0)
+  board.rotation.y = Math.PI / 4
+  m.box(board, navy, [0, 0, 0], [0.66, 0.038, 0.66], 0.014)
+  m.box(board, trim, [0, 0.021, 0], [0.59, 0.01, 0.59], 0.004)
+  m.ball(cap, gold, [0, 0.148, 0], [0.036, 0.022, 0.036])
+  const tassel = group(cap, 0, 0.145, 0)
+  tassel.name = 'GradTassel'
+  m.beam(tassel, gold, [0, 0, 0], [0.26, -0.02, 0.22], 0.012)
+  m.beam(tassel, gold, [0.26, -0.02, 0.22], [0.268, -0.2, 0.22], 0.014)
+  m.ball(tassel, gold, [0.268, -0.225, 0.22], [0.032, 0.054, 0.032])
+  m.batch(cap)
+  m.batch(board)
+  m.batch(tassel)
+  return { cap, tassel }
+}
+
 export function portrait(m: Models, body: Group) {
   const head = group(body, 0, headHeight, 0.016)
   head.name = 'Head'
   face(m, head)
   const eyes = features(m, head)
   hair(m, head)
-  return { head, eyes }
+  const gradCap = buildGradCap(m, 1)
+  gradCap.cap.position.set(0, 0.415, -0.005)
+  gradCap.cap.rotation.set(-0.04, 0, -0.06)
+  gradCap.cap.visible = false
+  head.add(gradCap.cap)
+  return { head, eyes, gradCap }
 }

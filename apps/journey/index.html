@@ -3,11 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#3688df" />
+    <meta name="theme-color" content="#f7f6f2" />
     <link rel="canonical" href="https://journey.yunyoujun.cn/" />
-    <meta name="description" content="人生不是一场马拉松。随云游君从 2018 年走到 2026 年，或用两分十秒看完旅程。" />
-    <meta property="og:title" content="云游记 · 我把八年的故事做成了一款游戏" />
-    <meta property="og:description" content="人生不是一场马拉松。一起玩，或用两分十秒看完八年的故事。" />
+    <meta name="description" content="向右，然后向前。云游君的非确定无限状态机，人生不是一场马拉松。" />
+    <meta property="og:title" content="云游记 · 向右，然后向前" />
+    <meta property="og:description" content="人生不是一场马拉松。一段无法读档的非确定无限状态机。" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://journey.yunyoujun.cn/" />
     <meta property="og:image" content="https://journey.yunyoujun.cn/cover.jpg?v=2026" />
@@ -16,10 +16,49 @@
     <meta property="og:image:alt" content="《云游记》2026 年终手记。云游君和小云在开满野花的山坡上挥手。" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="./src/art/plane.svg" type="image/svg+xml" />
-    <title>云游记 · 云游君</title>
+    <title>云游记 · 向右，然后向前</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #f7f6f2;
+      }
+
+      .boot-paper {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: linear-gradient(#faf9f5 0 54%, #f4f2eb 54% 100%);
+        color: #5c6d78;
+        font-family: Georgia, 'Songti SC', 'STSong', serif;
+      }
+
+      .boot-epigraph {
+        margin-bottom: 14px;
+        font-size: 13px;
+        letter-spacing: 0.16em;
+        opacity: 0.82;
+      }
+
+      .boot-horizon {
+        width: min(92vw, 680px);
+        height: 4px;
+        overflow: visible;
+      }
+    </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div class="boot-paper" aria-hidden="true">
+        <span class="boot-epigraph">All at sea.</span>
+        <svg class="boot-horizon" viewBox="0 0 640 4" fill="none">
+          <line x1="0" y1="2" x2="640" y2="2" stroke="#8a9ba6" stroke-width="1.2" stroke-opacity="0.7" />
+        </svg>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

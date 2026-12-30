@@ -6,21 +6,22 @@ import {
   AdditiveBlending,
   DodecahedronGeometry,
   DoubleSide,
-  ExtrudeGeometry,
   InstancedMesh,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
   Object3D,
-  Shape,
+  PlaneGeometry,
   Sprite,
   SpriteMaterial,
   TorusGeometry,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { clamp, floorAt, platforms, smooth, stars, start, stations } from '../game/level'
+import { birthIsland, clamp, floorAt, gradHollow, platforms, propsX, seaEdge, smooth, stars, start, stations } from '../game/level'
 import { Garden, pickup } from './art'
+import { inTrailRange } from './cull'
 import { group, randomSource } from './models'
+import { acBody, electricFanUnit, roundedArrow } from './parts'
 import { makeProjects } from './projects'
 
 const wood = '#895338'
@@ -28,6 +29,240 @@ const plank = '#b27850'
 const rope = '#f1c891'
 const earth = '#847040'
 const leaf = '#80b431'
+
+type TrailZone = 'coastal' | 'campus' | 'city' | 'home'
+
+const trailFocusX: number[] = [
+  ...Object.values(propsX),
+  stations.exam,
+  stations.decision,
+  stations.plane,
+  stations.launch,
+  stations.joystick,
+  stations.theme,
+  stations.graduate,
+  stations.mirai,
+  stations.adv,
+  stations.element,
+  stations.forest,
+  stations.dark,
+  stations.toggle,
+  stations.blog,
+  stations.cook,
+  stations.thesis,
+  stations.manor,
+  stations.kitchen,
+  stations.yun,
+  stations.torch,
+  stations.wechat,
+  stations.envelope,
+  stations.maintain,
+  stations.template,
+  stations.release,
+  stations.fridge,
+  stations.yearbook,
+  (gradHollow.left + gradHollow.right) / 2,
+  start + 2.72,
+  start + 3.85,
+  gradHollow.right + 0.15,
+  stations.manor + 0.42,
+  stations.wechat - 0.9,
+]
+
+function propClearance(x: number) {
+  let min = Infinity
+  for (const p of trailFocusX) {
+    const d = Math.abs(x - p)
+    if (d < min)
+      min = d
+  }
+  return min
+}
+
+function clusterWave(x: number) {
+  return 0.5 + 0.5 * Math.sin(x * 0.46 + Math.sin(x * 0.19) * 1.5)
+}
+
+function zoneAt(x: number): TrailZone {
+  if (x < stations.exam - 0.8)
+    return 'coastal'
+  if (x < stations.landing)
+    return 'campus'
+  if (x < stations.scooter)
+    return 'city'
+  return 'home'
+}
+
+function buildZonedDecor(m: Models, root: Group, art: Art) {
+  const rng = randomSource(2027)
+  const staticDecor = group(root)
+  const bollards: { lens: MeshBasicMaterial, glow: SpriteMaterial, phase: number }[] = []
+  let lastBollardX = -Infinity
+
+  for (const [left, right, y] of platforms) {
+    if (left === gradHollow.left && right === gradHollow.right)
+      continue
+    if (left === birthIsland.left)
+      continue
+    for (let u = left + 0.65; u < right - 0.65; u += 1.65 + rng() * 0.95) {
+      const clearance = propClearance(u)
+      if (clearance < 0.88)
+        continue
+      const zone = zoneAt(u)
+      const z = -0.92 - rng() * 0.14
+      const roll = rng()
+
+      if (zone === 'coastal') {
+        if (roll < 0.5) {
+          // Smooth coastal pebble cluster.
+          const shades = ['#d8d0c3', '#c2bbb0', '#e7decb']
+          for (let i = 0; i < 3; i++) {
+            const r = 0.055 + rng() * 0.05
+            m.ball(staticDecor, shades[i % shades.length], [u + (i - 1) * 0.095, y + r * 0.48, z + (i % 2) * 0.045], [r * 1.25, r * 0.62, r], true)
+          }
+        }
+        else if (roll < 0.78) {
+          // Short weathered mooring bollard with hemp rope wrap.
+          m.box(staticDecor, '#9d7a5b', [u, y + 0.16, z - 0.04], [0.11, 0.34, 0.11], 0.032)
+          m.box(staticDecor, rope, [u, y + 0.21, z - 0.04], [0.128, 0.045, 0.128], 0.016)
+          m.box(staticDecor, rope, [u, y + 0.155, z - 0.04], [0.128, 0.035, 0.128], 0.014)
+        }
+        else {
+          // Tiny pastel shell / starfish on the front verge.
+          const color = rng() > 0.5 ? '#f6cfb4' : '#f2b5a2'
+          m.ball(staticDecor, color, [u, y + 0.028, 0.76], [0.068, 0.032, 0.058], true)
+          m.ball(staticDecor, '#fff4ea', [u + 0.11, y + 0.022, 0.78], [0.048, 0.024, 0.042], true)
+        }
+      }
+      else if (zone === 'campus') {
+        if (roll < 0.42) {
+          // Moss-capped smooth stone.
+          const w = 0.14 + rng() * 0.06
+          m.ball(staticDecor, '#9aa4ad', [u, y + 0.065, z], [w, 0.09, w * 0.8], true)
+          m.ball(staticDecor, '#7db356', [u + 0.02, y + 0.12, z], [w * 0.65, 0.045, w * 0.52], true)
+        }
+        else if (roll < 0.78) {
+          // Delicate daisy / dandelion tuft.
+          for (let i = 0; i < 3; i++) {
+            const dx = (i - 1) * 0.075 + (rng() - 0.5) * 0.02
+            const h = 0.18 + rng() * 0.09
+            m.beam(staticDecor, '#6ba353', [u + dx, y, z], [u + dx + (i - 1) * 0.025, y + h, z], 0.008)
+            m.ball(staticDecor, '#fffdf5', [u + dx + (i - 1) * 0.025, y + h + 0.015, z], [0.032, 0.024, 0.028], true)
+            if (i === 1)
+              m.ball(staticDecor, '#ffe072', [u + dx, y + h + 0.024, z + 0.02], [0.015, 0.014, 0.014], true)
+          }
+        }
+        else {
+          // Scattered golden fallen leaves.
+          for (let i = 0; i < 3; i++)
+            m.ball(staticDecor, i % 2 ? '#e9b24c' : '#f2c45a', [u + (i - 1) * 0.13, y + 0.008, 0.72 + (i % 2) * 0.09], [0.048, 0.009, 0.032], true)
+        }
+      }
+      else if (zone === 'city') {
+        if (clearance > 1.15 && u - lastBollardX > 7.4) {
+          // Low warm garden lawn bollard.
+          lastBollardX = u
+          const postX = u
+          const postZ = -0.94
+          m.box(staticDecor, '#344254', [postX, y + 0.145, postZ], [0.072, 0.29, 0.072], 0.014)
+          m.box(staticDecor, '#263140', [postX, y + 0.34, postZ], [0.115, 0.034, 0.115], 0.012)
+          const lens = new MeshBasicMaterial({ color: '#fff2c4' })
+          const lamp = m.box(root, lens, [postX, y + 0.295, postZ], [0.056, 0.072, 0.056], 0.01)
+          lamp.castShadow = false
+          lamp.userData.keepColor = true
+          const glowMat = new SpriteMaterial({
+            map: art.soft,
+            color: '#ffd479',
+            transparent: true,
+            opacity: 0.14,
+            blending: AdditiveBlending,
+            depthWrite: false,
+          })
+          const glow = new Sprite(glowMat)
+          glow.position.set(postX, y + 0.295, postZ + 0.08)
+          glow.scale.set(0.68, 0.68, 1)
+          glow.renderOrder = 2
+          glow.userData.keepColor = true
+          root.add(glow)
+          bollards.push({ lens, glow: glowMat, phase: u * 0.37 })
+        }
+        else if (roll < 0.68) {
+          // Neat trimmed low boxwood hedge with stone planter kerb.
+          const width = 0.62 + rng() * 0.24
+          m.box(staticDecor, '#dad7ce', [u, y + 0.045, z], [width, 0.09, 0.26], 0.018)
+          const count = width > 0.72 ? 3 : 2
+          for (let i = 0; i < count; i++) {
+            const dx = (i - (count - 1) / 2) * 0.22
+            const r = 0.13 + (i % 2) * 0.025
+            m.ball(staticDecor, i % 2 ? '#6eb063' : '#5d9e58', [u + dx, y + 0.165, z], [r * 1.18, r * 0.85, r * 0.9], true)
+          }
+        }
+        else {
+          // Flat light stepping pebble accent.
+          m.ball(staticDecor, '#cfc9be', [u, y + 0.016, 0.74], [0.11, 0.02, 0.08], true)
+          m.ball(staticDecor, '#dedad2', [u + 0.18, y + 0.014, 0.79], [0.072, 0.018, 0.056], true)
+        }
+      }
+      else {
+        if (clearance > 1.2 && u - lastBollardX > 4.2) {
+          // Warm low path lantern welcoming the player toward the meadow.
+          lastBollardX = u
+          const postZ = -0.92
+          m.box(staticDecor, '#8a5d3b', [u, y + 0.14, postZ], [0.078, 0.28, 0.078], 0.018)
+          m.box(staticDecor, '#694329', [u, y + 0.34, postZ], [0.135, 0.036, 0.135], 0.014)
+          const lens = new MeshBasicMaterial({ color: '#ffefc2' })
+          const lamp = m.box(root, lens, [u, y + 0.295, postZ], [0.068, 0.078, 0.068], 0.014)
+          lamp.castShadow = false
+          lamp.userData.keepColor = true
+          const glowMat = new SpriteMaterial({
+            map: art.soft,
+            color: '#ffd27a',
+            transparent: true,
+            opacity: 0.2,
+            blending: AdditiveBlending,
+            depthWrite: false,
+          })
+          const glow = new Sprite(glowMat)
+          glow.position.set(u, y + 0.295, postZ + 0.09)
+          glow.scale.set(0.76, 0.76, 1)
+          glow.renderOrder = 2
+          glow.userData.keepColor = true
+          root.add(glow)
+          bollards.push({ lens, glow: glowMat, phase: u * 0.43 })
+        }
+        else if (roll < 0.55) {
+          // Honey-wood garden border pegs + smooth pebble.
+          for (let i = 0; i < 2; i++)
+            m.box(staticDecor, '#c68c58', [u + i * 0.15, y + 0.105, z], [0.068, 0.21, 0.068], 0.022)
+          m.ball(staticDecor, '#e0d8c8', [u + 0.28, y + 0.032, z + 0.04], [0.068, 0.042, 0.056], true)
+        }
+        else {
+          // Cheerful white & buttercup daisy cluster.
+          for (let i = 0; i < 3; i++) {
+            const dx = (i - 1) * 0.09
+            const h = 0.14 + rng() * 0.06
+            m.beam(staticDecor, '#6faa52', [u + dx, y, z], [u + dx, y + h, z], 0.008)
+            m.ball(staticDecor, i === 1 ? '#ffe682' : '#fffdf6', [u + dx, y + h + 0.014, z], [0.034, 0.026, 0.03], true)
+          }
+        }
+      }
+    }
+  }
+  const batched = m.batch(staticDecor)
+  if (batched)
+    batched.castShadow = false
+
+  let nightBlend = 0
+  return (game: Journey, t: number, dt: number) => {
+    const target = game.nightMode ? 1 : 0
+    nightBlend = dt > 0 ? nightBlend + (target - nightBlend) * Math.min(1, dt * 4) : target
+    for (const { lens, glow, phase } of bollards) {
+      const shimmer = 0.04 * Math.sin(t * 2.2 + phase)
+      glow.opacity = 0.12 + 0.62 * nightBlend + shimmer * (0.4 + nightBlend)
+      lens.color.setRGB(1, 0.92 + 0.05 * nightBlend, 0.72 + 0.12 * (1 - nightBlend))
+    }
+  }
+}
 
 export function fence(m: Models, parent: Group, length: number, interval = 1.42) {
   const count = Math.ceil(length / interval)
@@ -52,30 +287,30 @@ function directionSign(m: Models, root: Group, x: number) {
   sign.rotation.z = -0.045
   sign.scale.setScalar(1.12)
   m.box(sign, wood, [-0.08, 0.51, 0], [0.124, 1.02, 0.14], 0.019)
-  for (const board of [true, false]) {
-    const shape = new Shape()
-    if (board) {
-      shape.moveTo(-0.43, 0.21)
-      shape.lineTo(0.205, 0.21)
-      shape.lineTo(0.44, -0.01)
-      shape.lineTo(0.2, -0.21)
-      shape.lineTo(-0.43, -0.21)
-    }
-    else {
-      shape.moveTo(-0.263, 0.046)
-      shape.lineTo(0.055, 0.046)
-      shape.lineTo(0.055, 0.132)
-      shape.lineTo(0.215, 0)
-      shape.lineTo(0.055, -0.132)
-      shape.lineTo(0.055, -0.046)
-      shape.lineTo(-0.263, -0.046)
-    }
-    shape.closePath()
-    const geo = new ExtrudeGeometry(shape, { depth: board ? 0.09 : 0.01, bevelSize: 0.012, bevelThickness: 0.01, bevelSegments: 1 })
-    m.mesh(sign, geo, board ? plank : '#fff5cc', [0, 0.69, board ? 0.08 : 0.18])
-  }
+  const plankGeo = roundedArrow({
+    left: -0.43,
+    neck: 0.2,
+    tip: 0.44,
+    shaft: 0.21,
+    head: 0.21,
+    depth: 0.11,
+    radius: 0.032,
+    bevel: 0.014,
+  })
+  const inlayGeo = roundedArrow({
+    left: -0.25,
+    neck: 0.04,
+    tip: 0.24,
+    shaft: 0.048,
+    head: 0.132,
+    depth: 0.024,
+    radius: 0.018,
+    bevel: 0.007,
+  })
+  m.mesh(sign, plankGeo, plank, [0, 0.69, 0.05])
+  m.mesh(sign, inlayGeo, '#fff5cc', [0, 0.69, 0.152])
   for (const y of [0.56, 0.82])
-    m.ball(sign, '#54382e', [-0.1, y, 0.178], [0.021, 0.021, 0.017], true)
+    m.ball(sign, '#54382e', [-0.1, y, 0.162], [0.021, 0.021, 0.014])
   m.batch(sign)
 }
 
@@ -87,37 +322,45 @@ function makePlatforms(m: Models, root: Group, art: Art) {
   const cliffDepth = 2.28
   let fringe = 0
   for (const [left, right, y] of platforms) {
+    const isHollow = left === gradHollow.left && right === gradHollow.right
+    const surfaceY = isHollow ? y - 0.24 : y
     const span = right - left
     const x = left + span / 2
-    const height = y + 4
+    const height = surfaceY + 4
     const geometry = new RoundedBoxGeometry(span, height, cliffDepth, 2, 0.105)
     const uv = geometry.attributes.uv
     for (let i = 0; i < uv.count; i++)
       uv.setXY(i, uv.getX(i) * span / 2.45, uv.getY(i) * height / 2.45 + 0.17)
-    m.mesh(root, geometry, wall, [x, y - height / 2 - 0.069, 0])
-    m.box(stones, leaf, [x, y - 0.087, 0], [span, 0.159, cliffDepth + 0.046], 0.074)
-    m.box(stones, '#c4b965', [x, y - 0.024, 0], [span, 0.037, 1.19])
+    m.mesh(root, geometry, wall, [x, surfaceY - height / 2 - 0.069, 0])
+    m.box(stones, leaf, [x, surfaceY - 0.087, 0], [span, 0.159, cliffDepth + 0.046], 0.074)
+    m.box(stones, '#c4b965', [x, surfaceY - 0.024, 0], [span, 0.037, 1.19])
     for (let u = left; u < right - 0.035;) {
       const width = Math.min(0.36 + rng() * 0.42, right - u)
-      m.ball(stones, rng() > 0.48 ? '#edcf90' : '#ffe2ac', [u + width / 2, y - 0.029, 0.01], [width * 0.62, 0.057, 0.62], true)
+      m.ball(stones, rng() > 0.48 ? '#edcf90' : '#ffe2ac', [u + width / 2, surfaceY - 0.029, 0.01], [width * 0.62, 0.057, 0.62], true)
       u += width
     }
     // Never overlap wind-blown cards at identical depth. Repeat a lane only
     // after walking farther than the widest tuft, including across seams.
-    for (let u = left; u < right; u += 0.081 + rng() * 0.051) {
+    for (let u = left; u < right; u += 0.145 + rng() * 0.095) {
       const depth = ((fringe++ * 5) % 13 - 6) * 0.005
-      patch.place(0, u, y - 0.1 + rng() * 0.085, 1.185 + depth, 0.116 + rng() * 0.137, 0, 0.96 + rng() * 0.54, 1.5)
-      patch.place(rng() > 0.89 ? 1 + Math.floor(rng() * 2) : 0, u, y, -0.89 + depth, rng() * 0.26 + 0.12)
-      if (rng() < 0.14) {
-        const h = 0.24 + rng() * 0.42
-        patch.place(3, u, y - h * 0.82, 1.255 + depth, h, 0, 0.81 + rng() * 0.37)
-        patch.place(0, u + 0.1, y - h * 0.96, 1.325 + depth, h * 0.49)
+      const zone = zoneAt(u)
+      const wave = clusterWave(u)
+      patch.place(0, u, surfaceY - 0.1 + rng() * 0.085, 1.185 + depth, 0.1 + rng() * 0.1, 0, (0.94 + rng() * 0.44) * 0.86, 1.5)
+      if (!isHollow && propClearance(u) >= 0.68 && wave >= (zone === 'city' ? 0.52 : 0.34))
+        patch.place(rng() > 0.88 ? 1 + Math.floor(rng() * 2) : 0, u, surfaceY, -0.89 + depth, rng() * 0.14 + 0.09)
+      if (rng() < 0.09) {
+        const h = 0.22 + rng() * 0.34
+        patch.place(3, u, surfaceY - h * 0.82, 1.255 + depth, h, 0, (0.8 + rng() * 0.32) * 0.86)
+        patch.place(0, u + 0.1, surfaceY - h * 0.96, 1.325 + depth, h * 0.46, 0, 0.86)
       }
     }
-    for (let u = left; u < right; u += 0.47) {
-      patch.place(3, u, y - 0.12, -1.25 - rng() * 0.66, 0.46 + rng() * 0.86, 0, 0.67 + 0.29 * rng())
-      if (rng() < 0.4)
-        patch.place(1, u, y - 0.02, -1.15 + 0.06 * Math.sin(u * 4), 0.52 + rng() * 0.21)
+    for (let u = left; u < right; u += 0.82) {
+      const zone = zoneAt(u)
+      if (isHollow || propClearance(u) < 1.05 || clusterWave(u) < (zone === 'city' ? 0.72 : 0.48))
+        continue
+      patch.place(3, u, surfaceY - 0.1, -1.25 - rng() * 0.62, 0.36 + rng() * 0.42, 0, 0.62 + 0.24 * rng())
+      if (rng() < 0.24)
+        patch.place(1, u, surfaceY - 0.02, -1.15 + 0.06 * Math.sin(u * 4), 0.38 + rng() * 0.18)
     }
   }
   const geometry = new DodecahedronGeometry(1, 1)
@@ -130,16 +373,22 @@ function makePlatforms(m: Models, root: Group, art: Art) {
   rocks.count = 0
   root.add(rocks)
   let tuft = 0
-  for (let u = start - 6; u < 46; u += 0.13 + rng() * 0.14) {
+  for (let u = start - 6; u < 46; u += 0.24 + rng() * 0.18) {
     if (!Number.isFinite(floorAt(u, 0)))
       continue
     const spread = ((tuft++ * 23) % 37 - 18) * 0.01
     const r = rng()
+    const zone = zoneAt(u)
+    const wave = clusterWave(u)
+    const heightScale = zone === 'city' ? 0.78 : 1
     const h = clamp(floorAt(u, 1) - 1.22, 0, 0.28)
-    patch.place(r < 0.61 ? 0 : r < 0.72 ? 1 : r < 0.86 ? 2 : 3, u, h - 1.42, 2.05 + spread, 0.54 + rng() * 0.7)
-    patch.place(rng() < 0.72 ? 0 : 3, u, h - 2.41, 3.05 + spread, 1.18 + rng() * 0.87, 0, 0.31 + rng() * 0.49)
-    patch.place(rng() < 0.66 ? 0 : 3, u, h - 4.11, 3.66 + spread, 2.6 + rng() * 0.42, 0, 0.25 + rng() * 0.24)
-    if (rng() < 0.32) {
+    if (wave >= (zone === 'city' ? 0.42 : 0.26))
+      patch.place(r < 0.61 ? 0 : r < 0.72 ? 1 : r < 0.86 ? 2 : 3, u, h - 1.42, 2.05 + spread, (0.48 + rng() * 0.56) * heightScale)
+    if (wave >= 0.32 || rng() < 0.35)
+      patch.place(rng() < 0.72 ? 0 : 3, u, h - 2.41, 3.05 + spread, (1.02 + rng() * 0.72) * heightScale, 0, 0.3 + rng() * 0.42)
+    if (wave >= 0.28 || rng() < 0.42)
+      patch.place(rng() < 0.66 ? 0 : 3, u, h - 4.11, 3.66 + spread, (2.25 + rng() * 0.38) * heightScale, 0, 0.24 + rng() * 0.22)
+    if (rng() < 0.28) {
       transform.position.set(u, h - 1.24, 1.43)
       transform.rotation.z = rng() * 2.1
       transform.scale.set(0.43 + rng() * 0.42, 0.64 + rng() * 0.4, 0.46)
@@ -147,27 +396,31 @@ function makePlatforms(m: Models, root: Group, art: Art) {
       rocks.setMatrixAt(rocks.count++, transform.matrix)
     }
   }
-  m.box(stones, earth, [19 + start / 2, -2.89, 1.43], [53 - start, 2.35, 1.48])
+  const earthLeft = seaEdge + 0.1
+  const earthSpan = 46 - earthLeft
+  m.box(stones, earth, [earthLeft + earthSpan / 2, -2.89, 1.43], [earthSpan, 2.35, 1.48])
+  const islandSpan = birthIsland.right - birthIsland.left
+  m.box(stones, earth, [birthIsland.left + islandSpan / 2, -2.89, 1.43], [islandSpan, 2.35, 1.48])
   m.batch(stones)
   const rails = group(root)
   const fences = [
-    [start - 3.9, 0, 7.7],
-    [start + 8.56, 0.88, 2.35],
+    [seaEdge + 0.45, 0, 7.0],
+    [stations.launch + 4.56, 0.88, 2.35],
     [stations.cooling - 1.2, 0.88, 1.05],
-    [stations.landing, 0.24, 2.9],
+    [stations.landing + 2.45, 0.24, 1.05],
     [stations.advStart, 0.24, 1.72],
     [stations.travel, 0.24, 2.2],
     [stations.forest, 0.24, 1.5],
     [stations.dark - 0.08, 0.24, 1.72],
     [stations.blog, 0.24, 2.7],
     [stations.cookStart + 0.6, 0.24, 3.5],
-    [stations.manor - 0.1, 0.24, 1.8],
+    [stations.manor + 0.04, 0.24, 0.58],
     [stations.reading - 0.85, 0.24, 2.4],
     [stations.torch + 0.9, 1.12, 1.6],
-    [stations.wechat + 0.7, 0.24, 2.6],
-    [stations.maintain + 0.1, 0.65, 1.3],
-    [stations.template + 0.2, 0.24, 6.8],
-    [39.8, 0, 3.03],
+    [stations.wechat + 0.5, 0.24, 1.9],
+    [stations.maintain + 0.1, 0.65, 1.0],
+    [stations.template + 0.2, 0.36, 5.2],
+    [41.4, 0, 2.2],
   ]
   for (const [x, y, span] of fences) {
     const section = group(rails, x, y, -0.9)
@@ -175,83 +428,152 @@ function makePlatforms(m: Models, root: Group, art: Art) {
     m.batch(section)
   }
   directionSign(m, root, start + 2.72)
-  patch.place(5, start - 4.14, -0.64, -1.85, 4.25)
-  patch.place(4, start + 10.46, 0.82, -2.01, 3.27, 0, 1, 1.24)
-  patch.place(5, stations.cooling + 0.81, 0.07, -2.45, 3.37)
-  patch.place(4, stations.mirai - 0.63, 0, -2.48, 3.72)
-  patch.place(5, stations.advStart + 0.4, 0, -2.45, 3.49)
+  patch.place(5, seaEdge + 1.05, -0.64, -1.85, 4.25)
+  patch.place(5, stations.cooling + 0.15, 0.07, -2.45, 3.35)
   patch.place(4, stations.element + 0.5, 0, -2.13, 3.31)
-  patch.place(5, stations.travel + 0.78, 0, -2.38, 3.52)
   patch.place(5, stations.forest - 0.45, 0, -2.37, 3.79)
-  patch.place(4, stations.starters + 1.13, 0, -2.33, 3.4)
   patch.place(5, stations.dark + 0.33, 0, -2.46, 3.67)
-  patch.place(4, stations.blog + 1.13, -0.31, -2.45, 3.09)
   patch.place(5, stations.cookStart + 1.16, 0, -2.43, 3.5)
-  patch.place(5, stations.manor + 0.36, -0.15, -2.43, 3.51)
-  patch.place(4, stations.reading + 0.1, 0, -2.41, 3.85)
-  patch.place(5, stations.torch + 0.87, 0.67, -1.91, 3.73)
-  patch.place(4, stations.wechat + 2.35, 0, -2.45, 3.85)
-  patch.place(5, stations.maintain + 0.38, 0.25, -2.44, 3.58)
-  patch.place(4, stations.release - 0.65, 0, -2.46, 3.45)
-  patch.place(5, 39.46, -0.11, -2, 3.82)
+  patch.place(5, 43.2, -0.11, -2.1, 3.75)
+  const highlights = group(root)
   const water = new MeshBasicMaterial({ color: '#4baac8', side: DoubleSide })
   for (const [x, length] of [[stations.fan + 2.6, 3.28], [(stations.bridgeStart + stations.bridgeEnd) / 2, 4.74]]) {
     m.box(root, water, [x, -1.22, 0], [length, 0.18, 4.4])
     for (let i = 0; i < 15; i++)
-      m.box(root, '#b2f9ff', [x + (rng() - 0.5) * length, -1.118, rng() * 4 - 2], [rng() * 0.35, 0.024, 0.074])
+      m.box(highlights, '#b2f9ff', [x + (rng() - 0.5) * length, -1.118, rng() * 4 - 2], [rng() * 0.35, 0.024, 0.074])
   }
+  m.batch(highlights)!.castShadow = false
   return patch.build(root, art)
 }
 
 function fan(m: Models, root: Group) {
-  const unit = group(root, stations.fan - 0.45, 0.4, -1)
+  const holder = group(root)
+  // Right bank: Air conditioner lowers temp to 16°C and freezes river #1 into a walkable ice bridge.
+  const unit = group(holder, propsX.ac, 0.24, -1.08)
+  unit.rotation.y = -0.18
+  unit.scale.setScalar(0.88)
   for (const x of [-0.67, 0.67])
-    m.box(unit, wood, [x, 0.53, 0], [0.084, 1.25, 0.12])
-  m.box(unit, '#f5faff', [0, 1.14, 0], [1.92, 0.62, 0.35], 0.082)
-  m.box(unit, '#243b4c', [0, 0.93, 0.17], [1.7, 0.098, 0.063], 0.026)
-  m.box(unit, '#afd5e5', [0, 0.92, 0.208], [1.68, 0.044, 0.066]).rotation.x = -0.29
-  m.ball(unit, '#16ddb4', [0.796, 1.162, 0.178], [0.021, 0.021, 0.008])
-  m.box(unit, '#2391c5', [-0.79, 1.266, 0.176], [0.135, 0.202, 0.015])
-  m.box(unit, '#f7d757', [-0.79, 1.211, 0.187], [0.135, 0.058, 0.012])
-  // Tiny seven-segment display on the real model.
-  for (const [j, segments] of ['abdeg', 'acdefg'].entries()) {
-    const x = 0.492 + j * 0.118
-    for (const [i, key] of [...'abcdefg'].entries()) {
-      if (!segments.includes(key))
-        continue
-      const xx = [0, 1, 1, 0, -1, -1, 0][i]
-      const yy = [2, 1, -1, -2, -1, 1, 0][i]
-      m.box(unit, '#2b858e', [x + xx * 0.04, 1.22 + yy * 0.04, 0.18], xx ? [0.012, 0.07, 0.008] : [0.08, 0.012, 0.008])
-    }
-  }
+    m.box(unit, wood, [x, 1.05, 0], [0.084, 2.1, 0.12])
   m.batch(unit)
+  const vane = acBody(m, group(unit, 0, 2.1), { movable: true })
+
+  // Left bank: Electric fan blows the player rightward across the river chasm.
+  const spin = electricFanUnit(m, group(holder, propsX.electricFan, 0.38, -0.6))
   const rings = Array.from({ length: 5 }, () => {
     const effect = new Mesh(new TorusGeometry(0.63, 0.01, 4, 36, Math.PI * 1.63), new MeshBasicMaterial({
       color: '#daffff',
       transparent: true,
       depthWrite: false,
     }))
-    root.add(effect)
+    holder.add(effect)
     return effect
   })
-  return (t: number) => {
+
+  // Frost sheen over river water + sculpted translucent ice bridge slabs growing right -> left.
+  const riverLeft = stations.fan + 1
+  const riverRight = stations.landing
+  const riverSpan = riverRight - riverLeft
+  const frostSheenMat = new MeshBasicMaterial({
+    color: '#c8f6ff',
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  })
+  const frostSheen = m.box(holder, frostSheenMat, [(riverLeft + riverRight) / 2, -1.11, 0], [riverSpan + 0.08, 0.028, 4.35])
+  frostSheen.castShadow = false
+
+  const iceMat = new MeshLambertMaterial({
+    color: '#b6f1ff',
+    emissive: '#38bdf8',
+    emissiveIntensity: 0.24,
+    transparent: true,
+    opacity: 0.86,
+  })
+  const trimMat = new MeshBasicMaterial({ color: '#eefcff', transparent: true, opacity: 0.9 })
+  const slabCount = 12
+  const slabW = riverSpan / slabCount
+  const slabs = Array.from({ length: slabCount }, (_, i) => {
+    const x = riverRight - (i + 0.5) * slabW
+    const y = floorAt(x, 0, true)
+    const slab = group(holder, x, y, 0)
+    const deck = m.box(slab, iceMat, [0, -0.09, 0], [slabW * 1.02, 0.18, 1.92], 0.036)
+    deck.castShadow = false
+    const cap = m.box(slab, trimMat, [0, -0.006, 0], [slabW * 0.94, 0.025, 1.72], 0.01)
+    cap.castShadow = false
+    for (const z of [-0.72, 0.08, 0.72]) {
+      const len = 0.22 + ((i * 7 + (z > 0 ? 3 : 1)) % 5) * 0.09
+      const icicle = m.mesh(slab, new RoundedBoxGeometry(0.09, len, 0.09, 1, 0.02), iceMat, [((i % 2) - 0.5) * 0.06, -0.18 - len * 0.45, z])
+      icicle.castShadow = false
+    }
+    return slab
+  })
+
+  // Chilly frost mist rings blowing leftward from the AC onto the river.
+  const frostRings = Array.from({ length: 4 }, () => {
+    const mist = new Mesh(new TorusGeometry(0.46, 0.018, 5, 24, Math.PI * 1.45), new MeshBasicMaterial({
+      color: '#d8fbff',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    }))
+    mist.userData.keepColor = true
+    holder.add(mist)
+    return mist
+  })
+
+  let gust = 0
+  return (game: Journey, t: number, dt: number) => {
+    const visible = inTrailRange(game.x, -72, 24)
+    holder.visible = visible
+    if (!visible && game.time > 0)
+      return
+    spin(game.pulse('electricFan', 1.2), game.fanSpeed, t, dt)
+    const pulse = game.pulse('fan', 1.2)
+    gust = t ? (gust + dt * pulse * 1.34) % 1 : 0
+    const shake = pulse * Math.sin((1 - pulse) * Math.PI * 12)
+    vane(shake, game.riverFrozen)
     rings.forEach((mesh, i) => {
-      const f = (t * 0.72 + i / rings.length) % 1
-      mesh.rotation.set(Math.PI * 0.44, -0.18, f * Math.PI * 2 + i)
-      mesh.position.set(stations.fan + 0.8 * f, 0.46 + f * 2.67, 0)
-      mesh.scale.setScalar(0.58 + 0.73 * f)
-      mesh.material.opacity = 0.8 * Math.sin(f * Math.PI)
+      mesh.visible = game.fanActive && !game.riverFrozen
+      if (!mesh.visible)
+        return
+      const f = (t * (0.62 + 0.18 * game.fanSpeed) + gust + i / rings.length) % 1
+      mesh.rotation.set(Math.PI * 0.46, Math.PI * 0.36, f * Math.PI * 2 + i)
+      mesh.position.set(propsX.electricFan + 0.4 + f * 3.8, 1.15 + f * 1.45, -0.35 * (1 - f))
+      mesh.scale.setScalar((0.46 + 0.78 * f) * (1 + 0.35 * pulse + 0.12 * game.fanSpeed))
+      mesh.material.opacity = (0.68 + 0.12 * game.fanSpeed) * Math.sin(f * Math.PI)
+    })
+
+    const ice = game.iceProgress
+    frostSheen.visible = ice > 0.01
+    frostSheenMat.opacity = ice * 0.78
+    slabs.forEach((slab, i) => {
+      const k = smooth((ice * (slabCount + 2) - i) / 3)
+      slab.visible = k > 0.01
+      slab.scale.set(k, Math.max(0.15, k), 0.7 + 0.3 * k)
+    })
+
+    frostRings.forEach((mist, i) => {
+      mist.visible = game.riverFrozen || pulse > 0.05
+      if (!mist.visible)
+        return
+      const f = (t * 0.72 + i / frostRings.length) % 1
+      mist.position.set(propsX.ac - 0.55 - f * 3.6, 1.85 - f * 1.42, -0.92 + f * 0.85)
+      mist.rotation.set(0.35, -0.5, f * 3.2 + i)
+      mist.scale.setScalar(0.55 + f * 0.9)
+      mist.material.opacity = (game.riverFrozen ? 0.56 : 0.7 * pulse) * Math.sin(f * Math.PI)
     })
   }
 }
 
 function bridge(m: Models, root: Group) {
+  const holder = group(root)
   const count = 14
   const { bridgeStart, bridgeEnd } = stations
   const width = (bridgeEnd - bridgeStart) / count
+  const midX = (bridgeStart + bridgeEnd) / 2
   const planks = Array.from({ length: count }, (_, i) => {
     const x = bridgeStart + (i + 0.5) * width
-    const step = group(root, x, floorAt(x, 1), 0)
+    const step = group(holder, x, floorAt(x, 1), 0)
     m.box(step, i % 2 ? plank : '#e2a85c', [0, -0.081, 0], [width * 0.96, 0.15, 1.69], 0.035)
     m.box(step, '#785328', [0, -0.173, 0], [width * 1.09, 0.095, 1.21])
     for (const z of [-0.71, 0.71]) {
@@ -261,7 +583,12 @@ function bridge(m: Models, root: Group) {
     m.batch(step)
     return step
   })
-  return (amount: number) => {
+  return (game: Journey) => {
+    const visible = inTrailRange(game.x, midX, 24)
+    holder.visible = visible
+    if (!visible && game.time > 0)
+      return
+    const amount = game.bridge
     planks.forEach((obj, i) => {
       const k = smooth((amount * (count + 2) - i) / 3)
       obj.visible = k > 0
@@ -273,18 +600,45 @@ function bridge(m: Models, root: Group) {
 
 export function makeTrail(m: Models, root: Group, art: Art) {
   const garden = makePlatforms(m, root, art)
+  const updateDecor = buildZonedDecor(m, root, art)
   const projects = makeProjects(m, root, art)
+  const contacts = [
+    [propsX.hamster, -0.8, 1.58],
+    [propsX.electricFan, -0.56, 1.48],
+    [stations.kitchen - 0.44, -0.68, 1.12],
+    [stations.kitchen + 0.53, -0.69, 1.22],
+    [propsX.couplets - 0.74, -0.83, 0.94],
+    [propsX.couplets + 0.74, -0.83, 0.94],
+  ]
+  const shade = new InstancedMesh(new PlaneGeometry(), new MeshBasicMaterial({
+    map: art.soft,
+    color: '#32212a',
+    opacity: 0.59,
+    transparent: true,
+    depthWrite: false,
+  }), contacts.length)
+  const decal = new Object3D()
+  decal.rotation.x = -Math.PI / 2
+  contacts.forEach(([x, z, width], i) => {
+    decal.position.set(x, floorAt(x, 1) + 0.032, z)
+    decal.scale.set(width, 0.91, 1)
+    decal.updateMatrix()
+    shade.setMatrixAt(i, decal.matrix)
+  })
+  root.add(shade)
   const blow = fan(m, root)
   const grow = bridge(m, root)
   const sapling = new Garden()
   sapling.place(5, 0, 0, 0, 3.73)
   const tree = group(root, stations.badge + 0.98, 0.84, -1.81)
   const rustle = sapling.build(tree, art)
-  const mailbox = group(root, stations.envelope, 0.99, -0.93)
-  m.box(mailbox, wood, [0, 0.53, 0], [0.1, 0.99, 0.1])
-  m.box(mailbox, '#da3824', [0, 0.97, 0], [0.72, 0.46, 0.4], 0.105)
-  m.box(mailbox, '#942b23', [0, 0.991, 0.199], [0.47, 0.069, 0.022])
-  m.box(mailbox, '#ffbd4c', [0, 0.941, 0.218], [0.49, 0.04, 0.045])
+  const post = group(root, stations.envelope, 0.99, -0.93)
+  m.box(post, wood, [0, 0.53, 0], [0.1, 0.99, 0.1])
+  m.batch(post)
+  const mailbox = group(post, 0, 0.74)
+  m.box(mailbox, '#da3824', [0, 0.23, 0], [0.72, 0.46, 0.4], 0.105)
+  m.box(mailbox, '#942b23', [0, 0.251, 0.199], [0.47, 0.069, 0.022])
+  m.box(mailbox, '#ffbd4c', [0, 0.201, 0.218], [0.49, 0.04, 0.045])
   m.batch(mailbox)
   const gifts = [
     ...stars.map(s => ({ ...s, kind: 0 })),
@@ -307,22 +661,34 @@ export function makeTrail(m: Models, root: Group, art: Art) {
       diamond.position.set(Math.cos(j * 2.4) * 0.48, Math.sin(j * 2.4) * 0.4, 0.08)
       return diamond
     })
-    return { item, glow, flecks, y, kind, since: 0 }
+    return { item, glow, flecks, x, y, kind, since: 0 }
   })
   return (game: Journey, t: number, dt: number) => {
     garden(t)
+    updateDecor(game, t, dt)
     projects(game, t)
-    rustle(t)
-    blow(t)
-    grow(game.bridge)
-    tree.scale.setScalar(smooth(game.bridge))
-    tree.visible = game.bridge > 0
+    const treeVis = inTrailRange(game.x, tree.position.x)
+    tree.visible = treeVis && game.bridge > 0
+    if (tree.visible || game.time === 0) {
+      rustle(t)
+      tree.scale.setScalar(smooth(game.bridge))
+    }
+    blow(game, t, dt)
+    const postVis = inTrailRange(game.x, post.position.x)
+    post.visible = postVis
+    if (postVis || game.time === 0) {
+      const pulse = game.pulse('mailbox', 0.9)
+      mailbox.rotation.z = 0.32 * pulse * Math.sin((1 - pulse) * Math.PI * 6)
+    }
+    grow(game)
     gifts.forEach((gift, i) => {
-      const { item, glow, flecks, y, kind } = gift
+      const { item, glow, flecks, x, y, kind } = gift
       const taken = kind === 0 ? game.collected[i] : game.posted
       gift.since = taken ? clamp(gift.since + dt * 2.5) : 0
       const a = gift.since
-      item.visible = a < 1
+      item.visible = a < 1 && inTrailRange(game.x, x)
+      if (!item.visible)
+        return
       item.position.y = y + 0.088 * Math.sin(2.65 * t + i) + a * 0.62
       item.scale.setScalar(1 - a * a)
       item.rotation.y = 0.33 * Math.sin(2.1 * t) + a * Math.PI

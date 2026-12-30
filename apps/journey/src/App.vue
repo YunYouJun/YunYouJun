@@ -1,22 +1,33 @@
 <script setup lang="ts">
+import type { Component } from 'vue'
 import type { HairpinChoice } from './game/hairpins'
+import type { IntroPhase } from './game/intro'
 import type { Form, Phase } from './game/journey'
+import type { VitalMoment, WorldlineEdgeId } from './game/level'
+import type { TheatreContext, TheatreCue, TheatreStageState } from './story/theatre'
 import type { Art } from './world/textures'
 import type { Xiaoyun } from './world/xiaoyun'
-import { TresCanvas } from '@tresjs/core'
-import { NoToneMapping, PCFShadowMap, PerspectiveCamera } from 'three'
-import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, ref, shallowRef, watchEffect } from 'vue'
 import lettering from './art/essay.svg'
 import keepsakes from './art/keepsakes.webp'
-import logo from './art/logo.webp'
+import Backpack from './components/Backpack.vue'
 import HairpinPicker from './components/HairpinPicker.vue'
+import IntroLoading from './components/IntroLoading.vue'
+import PauseMenu from './components/PauseMenu.vue'
+import PrizePop from './components/PrizePop.vue'
+import TitleCalligraphy from './components/TitleCalligraphy.vue'
+import UnfinishedSeal from './components/UnfinishedSeal.vue'
+import VitalsToast from './components/VitalsToast.vue'
 import World from './components/World.vue'
 import Yearbook from './components/Yearbook.vue'
 import { Autoplay } from './game/autoplay'
+import { titleProgressAt, titleVisibilityAt } from './game/calligraphy'
+import { disposeFanVoice, finishMicRecording, playSynthAh, setFanVoiceSpeed, startMicRecording } from './game/fanVoice'
 import { choices } from './game/hairpins'
 import { useInput } from './game/input'
+import { computeFoldProgress, computeRevealDelayMs, introLeaveDurationMs, resolveIntroMode } from './game/intro'
 import { Journey } from './game/journey'
-import { essay, fieldStart, landmarks, memories, stars, stations } from './game/level'
+import { cities, cityIndexAt, essay, fieldStart, gradHollow, homeVideoUrl, landmarks, memories, narrativeCopy, propsX, resolveMemory, stars, stations, storyStops, vitalDuration, worldlineCopy } from './game/level'
 import { Sounds } from './game/sound'
 import { loadArt } from './world/textures'
 
@@ -26,34 +37,150 @@ const query = new URLSearchParams(window.location.search)
 const preview = query.get('preview')
 let playTurn = preview === 'turn'
 const previewStops = new Map([
+  ['doraemon', propsX.doraemon + 0.65],
+  ['birth1997', propsX.birth1997],
+  ['erhu', propsX.erhu],
+  ['univ', propsX.fantasyStar],
+  ['clash', propsX.clash - 0.5],
+  ['ow', propsX.overwatch],
+  ['decision', stations.decision + 0.5],
+  ['hamster', stations.hamster + 0.55],
+  ['tatami', propsX.tatami - 0.65],
+  ['elementpr', propsX.elementPr - 0.1],
+  ['gap', gradHollow.left - 0.35],
+  ['fan', storyStops.fan],
+  ['lab', stations.landing + 0.5],
+  ['river', stations.landing + 0.5],
+  ['sponsors', propsX.sponsors],
+  ['mirai', stations.mirai + 0.55],
+  ['adv', stations.adv - 1.1],
   ['element', stations.element + 1.43],
+  ['resume', propsX.webResume],
+  ['rhino', propsX.rhinoBird - 0.65],
+  ['offer', propsX.offerChoice],
   ['forest', stations.forest + 0.55],
+  ['dark', stations.toggle + 1.0],
+  ['night', stations.toggle + 1.0],
+  ['newspaper', propsX.newspaper - 0.8],
+  ['thesis', stations.thesis + 1.2],
+  ['hangzhou', stations.manor - 0.45],
   ['manor', stations.kitchen - 0.98],
   ['xiaoyun', stations.yun + 1],
+  ['littlecloud', propsX.littleCloud - 0.3],
+  ['pixi', propsX.pixi],
+  ['antprops', propsX.spine - 0.2],
+  ['saier', propsX.saier],
+  ['asianar', stations.torch + 1.1],
+  ['couplets', storyStops.couplets],
+  ['wechatprops', propsX.wxIcons],
+  ['eva', stations.maintain + 1.1],
+  ['valley', propsX.hospital - 0.8],
+  ['hospital', storyStops.hospital],
+  ['scooter', storyStops.scooter],
+  ['ride', storyStops.scooter],
+  ['puppy', propsX.puppy - 0.5],
+  ['yunpad', propsX.yunPad],
+  ['bbq', propsX.bbq],
   ['year', stations.yearbook + 0.47],
   ['turn', stations.threshold],
+  ['home', stations.threshold],
 ])
 const previewX = previewStops.get(preview ?? '')
-if (previewX !== undefined)
+if (preview === 'meadow') {
+  game.toMeadow(true)
+}
+else if (preview === 'inside') {
+  game.toMeadow(false)
+  game.enterHome(true)
+}
+else if (previewX !== undefined) {
   game.visit(previewX)
+  if (preview === 'ride')
+    game.mount(true)
+}
+if (query.get('night') === '1')
+  game.toggleNight(true)
+if (query.get('freeze') === '1') {
+  game.riverFrozen = true
+  game.acTemp = 16
+  game.iceProgress = 1
+}
+if (query.get('cloud') === '1') {
+  game.cloudObtained = true
+  game.furthest = Math.max(game.furthest, stations.yun)
+  game.form = 'cloud'
+}
+if (query.get('puppy') === '1') {
+  game.puppyAdopted = true
+  game.puppyFollowing = true
+}
 const playback = shallowRef(!preview && query.get('autoplay') === '1' ? new Autoplay(game) : undefined)
 const action = ref(game.prompt?.action)
+const interactable = shallowRef(game.interactable)
 const posted = ref(game.posted)
-const camera = new PerspectiveCamera(44, 1, 0.05, 175)
 const art = shallowRef<Art>()
 const xiaoyun = shallowRef<Xiaoyun>()
 const unavailable = ref(false)
+const world = shallowRef<InstanceType<typeof World>>()
 const bookOpen = ref(false)
-const ready = ref(false)
+const bagOpen = ref(false)
+const bagReady = ref(false)
+const theatreOpen = ref(false)
+const theatreStatus = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
+const theatreComponent = shallowRef<Component>()
+const interactBtn = ref<HTMLButtonElement>()
+const titleRef = ref<InstanceType<typeof TitleCalligraphy>>()
+const worldReady = ref(false)
+const ready = worldReady
 const failed = ref(false)
+const offline = window.location.protocol === 'file:'
+const reduced = ref(matchMedia('(prefers-reduced-motion: reduce)').matches)
+const introMode = resolveIntroMode({
+  preview: Boolean(preview),
+  autoplay: Boolean(playback.value),
+  reduced: reduced.value,
+})
+const introPhase = ref<IntroPhase>('paper')
+const entered = computed(() => introPhase.value === 'entered')
+const textureLoaded = ref(0)
+const textureTotal = ref(18)
+const elapsedMs = ref(0)
+const fold = ref(0)
+const targetRect = shallowRef<{ left: number, top: number, width: number, height: number } | null>(null)
+const introStartAt = performance.now()
+let introRaf = 0
+let holdTimer = 0
+let leaveTimer = 0
+let unmounted = false
 // Hands-free links open silently. Audio can be enabled at any time.
 sounds.muted = Boolean(playback.value)
 const muted = ref(sounds.muted)
+const musicMuted = shallowRef(sounds.musicMuted)
+watchEffect(() => sounds.setMusicMuted(musicMuted.value))
 const paused = ref(false)
 const hidden = ref(document.hidden)
 const dialog = ref<HTMLDialogElement>()
-const reduced = ref(matchMedia('(prefers-reduced-motion: reduce)').matches)
-const phase = ref<Phase>('trail')
+const completedKey = 'yunyoujun:journey:completed:v1'
+function readCompleted() {
+  try {
+    return window.localStorage.getItem(completedKey) === '1'
+  }
+  catch {
+    return false
+  }
+}
+function markCompleted() {
+  try {
+    window.localStorage.setItem(completedKey, '1')
+  }
+  catch {}
+}
+const hasCompleted = ref(readCompleted())
+let usedShortcut = Boolean(preview)
+const colorReveal = ref(true)
+const phase = ref<Phase>(game.phase)
+const airborne = ref(false)
+let takeoffFloor = game.floor
 const atEdge = ref(game.atEdge)
 const nearTrail = ref(false)
 const chapter = ref(game.chapter)
@@ -61,30 +188,159 @@ const form = ref<Form>(game.form)
 const pin = ref(game.pin)
 const pinChoice = ref(game.pinChoice)
 const unlocked = ref(game.unlocked)
+const cloudObtained = ref(game.cloudObtained)
+const scooterUnlocked = ref(game.scooterUnlocked)
+const riding = ref(game.riding)
 const choice = ref(game.choice)
+const stayed = ref(game.stayed)
+const refused = ref(false)
+const refusedTick = ref(0)
+const inSea = ref(game.inSea)
+const onBirthIsland = ref(game.onBirthIsland)
+const seaNotice = ref(game.seaNotice > 0)
+const activeCity = ref(cityIndexAt(game.phase, game.x))
+const reachedCity = ref(cityIndexAt(game.phase, game.furthest))
+const furthest = ref(game.furthest)
+const titleSnap = ref(Boolean(preview))
+const titleReplaySeq = ref(0)
+const titleResetSeq = ref(0)
+const titleProgress = computed(() => titleProgressAt(furthest.value, phase.value))
+const titleVisibility = ref(titleVisibilityAt(game.x, game.phase))
+const cityBanner = shallowRef<{ name: string, years: string } | null>(null)
+let cityBannerTimer = 0
+let lastCityIndex = activeCity.value
+const nightMode = ref(game.nightMode)
+const nightUnlocked = ref(game.furthest >= stations.toggle)
+const openSourceBonusPrizes = [
+  { amount: 8000, tag: '开源之夏' },
+  { amount: 10000, tag: 'GLCC' },
+] as const
+const prizeAmount = ref(game.prizeAmount)
+const prizeLabel = ref(game.prizeLabel)
+const prizeTimer = ref(game.prizeTimer)
+const prizeSeq = ref(game.prizeSeq)
+const fanActive = ref(game.fanActive)
+const fanHint = ref(game.fanHint > 0)
+const fanTalking = ref(false)
+const fanAhVisible = ref(false)
+let fanRecordStartedAt = 0
+let fanUsingMic = false
 const cooked = ref(false)
 const count = ref(0)
 const location = shallowRef(game.landmark)
+const eggRingCircumference = 2 * Math.PI * 15
+const egg = shallowRef(game.egg)
+const eggProgress = shallowRef(game.eggProgress)
+const eggPaused = shallowRef(false)
+let eggHovered = false
+let eggFocused = false
+
+function syncEggPause() {
+  const pausedNow = Boolean(game.eggId) && (eggHovered || eggFocused)
+  game.eggPaused = pausedNow
+  eggPaused.value = pausedNow
+}
+
+function clearEggPause() {
+  eggHovered = false
+  eggFocused = false
+  syncEggPause()
+}
+
+function dismissEgg() {
+  eggHovered = false
+  eggFocused = false
+  game.dismissEgg()
+  egg.value = undefined
+  eggProgress.value = 0
+  eggPaused.value = false
+}
+
+function onEggPointerEnter(event: PointerEvent) {
+  if (event.pointerType === 'touch')
+    return
+  eggHovered = true
+  syncEggPause()
+}
+
+function onEggPointerLeave(event: PointerEvent) {
+  if (event.pointerType === 'touch')
+    return
+  eggHovered = false
+  syncEggPause()
+}
+
+function onEggFocusIn() {
+  eggFocused = true
+  syncEggPause()
+}
+
+function onEggFocusOut(event: FocusEvent) {
+  const container = event.currentTarget as HTMLElement | null
+  if (container?.contains(event.relatedTarget as Node | null))
+    return
+  eggFocused = false
+  syncEggPause()
+}
+const boundaryNotice = ref<WorldlineEdgeId | null>(game.boundaryNotice)
+const vital = shallowRef(game.vital)
+const vitalTimer = ref(game.vitalTimer)
+const trailVital = shallowRef<VitalMoment | null>(game.vital && game.vital.id !== 'home' ? game.vital : null)
+const trailVitalTimer = ref(game.vitalTimer)
 const recovering = ref(false)
 const found = ref(0)
 const showTitle = ref(false)
+const theatreContext = computed<TheatreContext>(() => ({
+  routeChoice: choice.value ?? '',
+  form: form.value === 'xiaoyun' ? 'xiaoyun' : 'traveller',
+  pinChoice: pinChoice.value,
+  hasXiaoyun: unlocked.value && Boolean(xiaoyun.value),
+  stars: count.value,
+}))
 const meadow = computed(() => phase.value === 'meadow')
+const inHome = computed(() => phase.value === 'home')
+const openWorld = computed(() => meadow.value || inHome.value)
 const turning = computed(() => phase.value === 'turn')
+const theatreVisible = computed(() => theatreOpen.value && !paused.value && !hidden.value && !turning.value)
 const isYun = computed(() => form.value === 'xiaoyun')
-const memory = computed(() => {
-  if (atEdge.value)
-    return { title: '小云', text: isYun.value ? '接下来，我想自己选方向。' : '一路都在向右走。要不要试试往前？' }
-  const entry = memories[chapter.value]
-  if (entry.x === stations.yun && isYun.value)
-    return { ...entry, text: '轮到我啦！接下来这段路，换我来跑。' }
-  if (entry.x === stations.advStart && choice.value)
-    return { ...entry, text: choice.value === 'sky' ? '我跳了起来，想看看山那边的风。' : '我沿着小路走。原来不跳，也能写出另一条故事线。' }
-  if (entry.x === stations.cookStart && cooked.value)
-    return { ...entry, text: '用现有食材搜一搜，今晚就做番茄炒蛋！' }
-  if (entry.x === stations.wechat && posted.value)
-    return { ...entry, text: '我把做过的红包封面，折成了最初的那架纸飞机。' }
-  return entry
-})
+const isCloud = computed(() => form.value === 'cloud')
+const boundaryNote = computed(() =>
+  boundaryNotice.value ? worldlineCopy[boundaryNotice.value][form.value] : undefined,
+)
+const showBottomDock = computed(() => Boolean(
+  egg.value
+  || (meadow.value && !location.value && boundaryNote.value)
+  || (!playback.value && !atEdge.value && interactable.value),
+))
+const showDecision = computed(() =>
+  !meadow.value
+  && !turning.value
+  && !atEdge.value
+  && !isYun.value
+  && memories[chapter.value].x === stations.decision
+  && !stayed.value,
+)
+const activeVital = computed(() =>
+  meadow.value
+    ? (vital.value?.id === 'home' ? vital.value : null)
+    : (!atEdge.value ? trailVital.value : null),
+)
+const activeVitalTimer = computed(() =>
+  meadow.value ? vitalTimer.value : trailVitalTimer.value,
+)
+const memory = computed(() => resolveMemory({
+  chapter: chapter.value,
+  isYun: isYun.value,
+  atEdge: atEdge.value,
+  meadow: meadow.value,
+  onBirthIsland: onBirthIsland.value,
+  inSea: inSea.value,
+  seaNotice: seaNotice.value,
+  stayed: stayed.value,
+  choice: choice.value,
+  cooked: cooked.value,
+  posted: posted.value,
+}))
 const directions = [
   { label: 'W', action: 'up', name: '向前' },
   { label: 'A', action: 'left', name: '向左' },
@@ -92,12 +348,17 @@ const directions = [
   { label: 'D', action: 'right', name: '向右' },
 ] as const
 const { read, reset, down, move, up, stick } = useInput(game, {
-  active: () => ready.value && !paused.value && !hidden.value,
+  active: () => entered.value && !paused.value && !hidden.value && !theatreOpen.value,
   pause: togglePause,
+  toggleBag,
+  pickBag: (x, y) => world.value?.pickBag(x, y),
   unlock,
   transform,
+  toggleCloudForm,
   takeOver,
   cyclePin,
+  interact,
+  toggleRide,
 })
 
 function takeOver() {
@@ -105,13 +366,29 @@ function takeOver() {
   playTurn = false
 }
 
+function syncTrailVital() {
+  if (game.vital && game.vital.id !== 'home') {
+    trailVital.value = game.vital
+    trailVitalTimer.value = game.vitalTimer
+  }
+  else if (trailVital.value) {
+    if (game.phase !== 'trail' || memories[game.chapter].x !== trailVital.value.x || game.time === 0)
+      trailVital.value = null
+    else
+      trailVitalTimer.value = vitalDuration(trailVital.value)
+  }
+}
+
 function watch(fromStart: boolean) {
   reset()
   takeOver()
   if (fromStart) {
     sounds.stop()
+    trailVital.value = null
     game.restart()
     step(0)
+    titleSnap.value = false
+    titleResetSeq.value++
   }
   playback.value = new Autoplay(game)
   if (paused.value)
@@ -119,15 +396,89 @@ function watch(fromStart: boolean) {
   unlock()
 }
 
+function stopIntroTimers() {
+  if (introRaf) {
+    cancelAnimationFrame(introRaf)
+    introRaf = 0
+  }
+  if (holdTimer) {
+    window.clearTimeout(holdTimer)
+    holdTimer = 0
+  }
+  if (leaveTimer) {
+    window.clearTimeout(leaveTimer)
+    leaveTimer = 0
+  }
+}
+
+function tickIntro(now: number) {
+  introRaf = 0
+  if (unmounted || entered.value || failed.value)
+    return
+  const elapsed = Math.max(0, now - introStartAt)
+  elapsedMs.value = elapsed
+  const ratio = textureTotal.value > 0 ? textureLoaded.value / textureTotal.value : 0
+  fold.value = computeFoldProgress(ratio, elapsed, worldReady.value, introMode)
+  if (!worldReady.value && textureLoaded.value > 0 && introPhase.value === 'paper')
+    introPhase.value = 'folding'
+  if (introPhase.value !== 'leaving')
+    introRaf = requestAnimationFrame(tickIntro)
+}
+
+function setThemeColor(color: string) {
+  const meta = document.querySelector('meta[name="theme-color"]')
+  if (meta)
+    meta.setAttribute('content', color)
+}
+
+function finishEnter() {
+  if (unmounted || failed.value || entered.value)
+    return
+  stopIntroTimers()
+  introPhase.value = 'entered'
+  setThemeColor(nightMode.value ? '#07122c' : '#3688df')
+  if (preview === 'year')
+    openBook()
+}
+
+async function beginLeave() {
+  if (unmounted || failed.value || entered.value)
+    return
+  fold.value = 1
+  const duration = introLeaveDurationMs(introMode)
+  if (duration <= 0) {
+    finishEnter()
+    return
+  }
+  await nextTick()
+  if (unmounted || failed.value)
+    return
+  targetRect.value = titleRef.value?.getPlaneTargetRect() ?? null
+  if (introRaf) {
+    cancelAnimationFrame(introRaf)
+    introRaf = 0
+  }
+  introPhase.value = 'leaving'
+  leaveTimer = window.setTimeout(finishEnter, duration)
+}
+
 function error(e: unknown) {
   console.error(e)
+  stopIntroTimers()
   failed.value = true
+  introPhase.value = 'failed'
 }
 onErrorCaptured((e) => {
   error(e)
   return false
 })
-loadArt().then((value) => {
+introRaf = requestAnimationFrame(tickIntro)
+loadArt((loaded, total) => {
+  textureLoaded.value = loaded
+  textureTotal.value = total
+  if (!failed.value && introPhase.value === 'paper')
+    introPhase.value = 'folding'
+}).then((value) => {
   art.value = value
 }).catch(error)
 
@@ -135,7 +486,7 @@ async function inviteYun(transformOnLoad = false) {
   unavailable.value = false
   try {
     const { loadXiaoyun } = await import('./world/xiaoyun')
-    xiaoyun.value = await loadXiaoyun(art.value!)
+    xiaoyun.value = await loadXiaoyun()
     if (transformOnLoad && game.unlocked && !isYun.value) {
       game.transform()
       form.value = game.form
@@ -148,10 +499,16 @@ async function inviteYun(transformOnLoad = false) {
 }
 
 function onReady() {
-  ready.value = true
+  if (worldReady.value || failed.value)
+    return
+  worldReady.value = true
+  introPhase.value = 'ready'
   void inviteYun(preview === 'xiaoyun')
-  if (preview === 'year')
-    openBook()
+  const delay = computeRevealDelayMs(performance.now() - introStartAt, introMode)
+  if (delay <= 0)
+    void beginLeave()
+  else
+    holdTimer = window.setTimeout(() => void beginLeave(), delay)
 }
 
 function transform() {
@@ -169,6 +526,15 @@ function transform() {
   form.value = game.form
 }
 
+function toggleCloudForm() {
+  if (!game.cloudObtained || game.phase === 'turn')
+    return
+  takeOver()
+  unlock()
+  game.toggleCloudForm()
+  form.value = game.form
+}
+
 function selectPin(choice: HairpinChoice) {
   if (game.form !== 'xiaoyun' || game.phase === 'turn')
     return
@@ -179,6 +545,148 @@ function selectPin(choice: HairpinChoice) {
 
 function cyclePin() {
   selectPin(choices[(choices.indexOf(game.pinChoice) + 1) % choices.length])
+}
+
+function tryGo() {
+  unlock()
+  refused.value = true
+  refusedTick.value++
+}
+
+function chooseStay() {
+  takeOver()
+  unlock()
+  game.stay()
+  stayed.value = game.stayed
+  refused.value = false
+}
+
+async function openTheatreOverlay() {
+  reset()
+  theatreOpen.value = true
+  if (theatreComponent.value) {
+    theatreStatus.value = 'ready'
+    return
+  }
+  theatreStatus.value = 'loading'
+  try {
+    const mod = await import('./components/AdvTheatre.vue')
+    theatreComponent.value = mod.default
+    if (theatreOpen.value)
+      theatreStatus.value = 'ready'
+  }
+  catch {
+    if (theatreOpen.value)
+      theatreStatus.value = 'error'
+  }
+}
+
+function closeTheatre(restoreFocus = true) {
+  if (!theatreOpen.value)
+    return
+  theatreOpen.value = false
+  theatreStatus.value = 'idle'
+  if (restoreFocus) {
+    nextTick(() => {
+      interactBtn.value?.focus({ preventScroll: true })
+    })
+  }
+}
+
+function interact() {
+  if (!game.interactable)
+    return
+  if (game.interactable.id === 'xiaoyun') {
+    game.furthest = Math.max(game.furthest, stations.yun)
+    unlocked.value = game.unlocked
+    transform()
+    game.pokes.set('xiaoyun', game.time)
+    interactable.value = game.interactable
+    return
+  }
+  takeOver()
+  unlock()
+  const hit = game.interact()
+  if (hit) {
+    phase.value = game.phase
+    stayed.value = game.stayed
+    if (game.stayed)
+      refused.value = false
+    form.value = game.form
+    cloudObtained.value = game.cloudObtained
+    riding.value = game.riding
+    interactable.value = game.interactable
+    egg.value = game.egg
+    eggProgress.value = game.eggProgress
+    syncEggPause()
+    prizeAmount.value = game.prizeAmount
+    prizeLabel.value = game.prizeLabel
+    prizeTimer.value = game.prizeTimer
+    prizeSeq.value = game.prizeSeq
+    if (hit === 'galacean')
+      titleReplaySeq.value++
+    if (hit === 'theatre')
+      void openTheatreOverlay()
+  }
+}
+
+function exitHome() {
+  takeOver()
+  reset()
+  unlock()
+  game.exitHome()
+  step(0)
+}
+
+function handleTheatreCue(cue: TheatreCue) {
+  game.pokes.set('theatre', game.time)
+  game.colorPulse = 1
+  if (cue === 'spark') {
+    sounds.play('discover')
+  }
+  else if (cue === 'sky' || cue === 'path') {
+    game.choice = choice.value = cue
+    sounds.play('poke')
+  }
+  else if (cue === 'adv-pin' && game.unlocked) {
+    if (xiaoyun.value && game.form !== 'xiaoyun') {
+      game.transform()
+      form.value = game.form
+    }
+    game.pinChoice = pinChoice.value = 'adv'
+    pin.value = game.pin
+    sounds.play('change')
+  }
+}
+
+function reconcileTheatre(stage: TheatreStageState) {
+  game.choice = choice.value = stage.routeChoice || null
+  if (game.unlocked) {
+    if (stage.form === 'xiaoyun' && xiaoyun.value)
+      game.form = form.value = 'xiaoyun'
+    else if (stage.form === 'traveller')
+      game.form = form.value = 'traveller'
+  }
+  game.pinChoice = pinChoice.value = stage.pinChoice
+  pin.value = game.pin
+}
+
+function toggleRide() {
+  if (!game.scooterUnlocked || game.phase === 'turn')
+    return
+  takeOver()
+  unlock()
+  if (game.toggleRide()) {
+    riding.value = game.riding
+    interactable.value = game.interactable
+  }
+}
+
+function rideWhileWalking(event: PointerEvent) {
+  if (event.pointerType === 'touch' && !event.isPrimary) {
+    event.preventDefault()
+    toggleRide()
+  }
 }
 
 // A second finger doesn't dispatch a click when the first is still steering.
@@ -196,11 +704,17 @@ function step(dt: number) {
   }
   const guide = playback.value
   game.advance(dt, guide ? guide.read(game, Boolean(xiaoyun.value)) : read(), reduced.value)
+  sounds.sync(game)
   if (guide?.finished)
     takeOver()
   if (phase.value !== game.phase)
     reset()
   phase.value = game.phase
+  const floor = game.floor
+  if (game.grounded && Number.isFinite(floor))
+    takeoffFloor = floor
+  const baseline = game.windborne || !Number.isFinite(floor) ? takeoffFloor : floor
+  airborne.value = game.phase === 'trail' && game.y - baseline > 0.65
   atEdge.value = game.atEdge
   nearTrail.value = game.nearTrail
   chapter.value = game.chapter
@@ -208,37 +722,137 @@ function step(dt: number) {
   pin.value = game.pin
   pinChoice.value = game.pinChoice
   unlocked.value = game.unlocked
+  cloudObtained.value = game.cloudObtained
+  scooterUnlocked.value = game.scooterUnlocked
+  riding.value = game.riding
   choice.value = game.choice
+  stayed.value = game.stayed
+  inSea.value = game.inSea
+  onBirthIsland.value = game.onBirthIsland
+  seaNotice.value = game.seaNotice > 0
+  activeCity.value = cityIndexAt(game.phase, game.x)
+  reachedCity.value = cityIndexAt(game.phase, game.furthest)
+  furthest.value = game.furthest
+  titleVisibility.value = titleVisibilityAt(game.x, game.phase)
+  const nextCity = activeCity.value
+  if (cityBannerTimer > 0) {
+    cityBannerTimer = Math.max(0, cityBannerTimer - dt)
+    if (!cityBannerTimer)
+      cityBanner.value = null
+  }
+  if (game.time > 0.25 && lastCityIndex !== nextCity) {
+    lastCityIndex = nextCity
+    const stop = cities[nextCity]
+    cityBanner.value = { name: stop.name, years: stop.years }
+    cityBannerTimer = 2.6
+  }
+  nightMode.value = game.nightMode
+  nightUnlocked.value = game.furthest >= stations.toggle || game.unlocked
+  prizeAmount.value = game.prizeAmount
+  prizeLabel.value = game.prizeLabel
+  prizeTimer.value = game.prizeTimer
+  prizeSeq.value = game.prizeSeq
+  fanActive.value = game.fanActive
+  fanHint.value = game.fanHint > 0
+  setFanVoiceSpeed(game.fanActive ? Math.max(1, game.fanSpeed) / 3 : 0)
+  if (memories[game.chapter].x !== stations.decision || game.stayed)
+    refused.value = false
   posted.value = game.posted && game.x >= stations.envelope
   action.value = game.prompt?.action
+  interactable.value = game.interactable
   cooked.value = game.x >= stations.cook - 2.55
   count.value = game.collected.filter(Boolean).length
   location.value = game.landmark
+  egg.value = game.egg
+  eggProgress.value = game.eggProgress
+  if (!game.eggId && (eggHovered || eggFocused || eggPaused.value))
+    clearEggPause()
+  boundaryNotice.value = game.boundaryNotice
+  vital.value = game.vital
+  vitalTimer.value = game.vitalTimer
+  syncTrailVital()
   recovering.value = game.recovering > 0
   found.value = game.found.size
+  if (!hasCompleted.value && !usedShortcut && game.phase === 'meadow') {
+    hasCompleted.value = true
+    markCompleted()
+  }
   showTitle.value = meadow.value && !location.value && (game.meadowTime < 3.3 || Math.hypot(game.x - fieldStart, game.z) < 3)
 }
 
 function unlock() {
-  if (!paused.value && !hidden.value)
+  if (!paused.value && !hidden.value) {
     sounds.unlock()
+    sounds.sync(game)
+  }
+}
+
+function toggleNight() {
+  takeOver()
+  unlock()
+  game.toggleNight()
+  nightMode.value = game.nightMode
+}
+
+function toggleGradCap() {
+  unlock()
+  game.toggleGradCap()
+}
+
+function togglePuppy() {
+  unlock()
+  game.togglePuppy()
+}
+
+async function startFanTalk() {
+  if (fanTalking.value || !game.fanActive)
+    return
+  takeOver()
+  unlock()
+  fanTalking.value = true
+  fanRecordStartedAt = performance.now()
+  fanUsingMic = await startMicRecording(() => {
+    void stopFanTalk()
+  })
+}
+
+async function stopFanTalk() {
+  if (!fanTalking.value)
+    return
+  fanTalking.value = false
+  const heldMs = performance.now() - fanRecordStartedAt
+  fanAhVisible.value = true
+  if (fanUsingMic && heldMs >= 260) {
+    const played = await finishMicRecording(game.fanSpeed)
+    if (!played)
+      await playSynthAh(game.fanSpeed)
+  }
+  else {
+    if (fanUsingMic)
+      void finishMicRecording(game.fanSpeed)
+    await playSynthAh(game.fanSpeed)
+  }
+  fanUsingMic = false
+  fanAhVisible.value = false
 }
 
 function toggleSound() {
   sounds.muted = muted.value = !muted.value
-  if (muted.value)
-    sounds.stop()
-  else
+  if (!muted.value)
     unlock()
 }
 
 function togglePause() {
-  if (!ready.value)
+  if (!entered.value)
     return
+  if (theatreOpen.value) {
+    closeTheatre()
+    return
+  }
   reset()
   paused.value = !paused.value
   if (paused.value) {
-    sounds.pause()
+    sounds.pause(bagOpen.value)
     nextTick(() => dialog.value?.showModal())
   }
   else {
@@ -247,10 +861,34 @@ function togglePause() {
     if (document.activeElement instanceof HTMLButtonElement)
       document.activeElement.blur()
     unlock()
+    if (bagOpen.value) {
+      bagOpen.value = false
+      sounds.play('zip')
+    }
+  }
+}
+
+function toggleBag() {
+  if (!entered.value || hidden.value || bookOpen.value || theatreOpen.value)
+    return
+  if (bagOpen.value) {
+    togglePause()
+    return
+  }
+  bagReady.value = false
+  bagOpen.value = true
+  if (paused.value) {
+    sounds.pause(true)
+    nextTick(() => dialog.value?.querySelector('button')?.focus())
+  }
+  else {
+    togglePause()
   }
 }
 
 function openBook() {
+  if (theatreOpen.value)
+    closeTheatre(false)
   bookOpen.value = true
   if (!paused.value)
     togglePause()
@@ -258,23 +896,80 @@ function openBook() {
     nextTick(() => dialog.value?.querySelector('button')?.focus())
 }
 
-function visit(x: number) {
+function travelTo(x: number) {
+  closeTheatre(false)
   takeOver()
   sounds.stop()
+  trailVital.value = null
+  titleSnap.value = true
   game.visit(x)
+  lastCityIndex = cityIndexAt(game.phase, game.x)
+  cityBanner.value = null
+  cityBannerTimer = 0
   step(0)
+  nextTick(() => {
+    titleSnap.value = false
+  })
+}
+
+function visit(x: number) {
+  travelTo(x)
   togglePause()
+}
+
+function jumpToCity(city: typeof cities[number]) {
+  if (city.id === 'home' && game.phase === 'meadow')
+    return
+  travelTo(city.x)
 }
 
 function replay(preview: boolean) {
   takeOver()
   sounds.stop()
-  if (preview)
+  trailVital.value = null
+  if (preview) {
+    usedShortcut = true
+    titleSnap.value = true
     game.toEdge()
-  else
+  }
+  else {
+    usedShortcut = false
+    titleSnap.value = false
     game.restart()
+  }
+  lastCityIndex = cityIndexAt(game.phase, game.x)
+  cityBanner.value = null
+  cityBannerTimer = 0
   step(0)
+  if (preview) {
+    nextTick(() => {
+      titleSnap.value = false
+    })
+  }
+  else {
+    titleResetSeq.value++
+  }
   togglePause()
+}
+
+function skipToMeadow(closePause = false) {
+  closeTheatre(false)
+  takeOver()
+  reset()
+  sounds.stop()
+  trailVital.value = null
+  usedShortcut = true
+  titleSnap.value = true
+  game.toMeadow(true)
+  lastCityIndex = cityIndexAt(game.phase, game.x)
+  cityBanner.value = null
+  cityBannerTimer = 0
+  step(0)
+  nextTick(() => {
+    titleSnap.value = false
+  })
+  if (closePause && paused.value)
+    togglePause()
 }
 
 function depart() {
@@ -299,78 +994,150 @@ function reload() {
 function visibility() {
   hidden.value = document.hidden
   if (hidden.value) {
+    clearEggPause()
     reset()
-    if (!paused.value && !playback.value)
+    if (theatreOpen.value)
+      sounds.pause()
+    else if (!paused.value && !playback.value)
       togglePause()
     else
       sounds.pause()
   }
-  else if (playback.value) {
+  else if (playback.value || theatreOpen.value) {
     unlock()
   }
 }
 
 onMounted(() => document.addEventListener('visibilitychange', visibility))
 onUnmounted(() => {
+  unmounted = true
+  stopIntroTimers()
   document.removeEventListener('visibilitychange', visibility)
+  disposeFanVoice()
   sounds.dispose()
 })
 </script>
 
 <template>
   <main
-    class="journey" :class="{ ready, turning, meadow, paused }" :data-phase="phase" :data-form="form" :data-mode="playback ? 'watch' : 'play'"
+    class="journey" :class="{ ready, entered, turning, airborne, meadow, 'in-home': inHome, paused, 'night': nightMode, 'packing': bagOpen, 'has-actions': (unlocked || cloudObtained || scooterUnlocked) && !turning && !playback }" :data-phase="phase" :data-form="form" :data-riding="riding ? '1' : undefined" :data-mode="playback ? 'watch' : 'play'"
+    :data-night="nightMode ? '1' : undefined"
     :data-pin="isYun ? pin : undefined" aria-label="云游记" @contextmenu.prevent @pointerdown.capture="unlock"
     @pointermove="move" @pointerup="up" @pointercancel="up" @lostpointercapture="up"
   >
     <div v-if="art && !failed" class="scene">
-      <TresCanvas
-        :camera="camera" :dpr="[1, 1.65]" :tone-mapping="NoToneMapping" :shadow-map-type="PCFShadowMap"
-        clear-color="#408dde" antialias shadows render-mode="on-demand" @error="error"
-      >
-        <World :art="art" :game="game" :xiaoyun="xiaoyun" :paused="paused || hidden" :watching="!!playback" :reduced="reduced" @step="step" @ready="onReady" />
-      </TresCanvas>
+      <World
+        ref="world" :art="art" :game="game" :xiaoyun="xiaoyun" :paused="paused || hidden || !entered" :bag-open="bagOpen"
+        :color-reveal="colorReveal" :watching="!!playback" :reduced="reduced" @step="step" @ready="onReady"
+        @open-bag="toggleBag" @bag-ready="bagReady = true" @error="error"
+      />
     </div>
 
-    <div v-if="failed || !ready" class="loading" role="status">
-      <img :src="logo" alt="云游记">
-      <template v-if="failed">
-        <p>画面加载失败，请检查网络和浏览器的 WebGL 2 支持。</p>
-        <button type="button" @click="reload">
-          重新加载
-        </button>
-      </template>
-      <p v-else>
-        正在折一架纸飞机…
-      </p>
-    </div>
+    <IntroLoading
+      v-if="introPhase !== 'entered'"
+      :phase="introPhase"
+      :mode="introMode"
+      :fold="fold"
+      :loaded="textureLoaded"
+      :total="textureTotal"
+      :elapsed-ms="elapsedMs"
+      :failed="failed"
+      :offline="offline"
+      :target-rect="targetRect"
+      @retry="reload"
+    />
 
-    <template v-else>
+    <template v-if="worldReady && !failed">
       <div class="landscape" @pointerdown="down($event, 'look')" />
-      <header class="narrative" :class="{ ending: meadow, hidden: turning || (meadow && !showTitle) }">
+      <div v-if="inHome" class="home-pill" role="status">
+        05 · 广州 · 自己的小家
+      </div>
+      <header v-else class="narrative" :class="{ ending: meadow, hidden: turning || (meadow && !showTitle) }">
         <h1>
-          <img :src="meadow ? lettering : logo" :alt="meadow ? essay : '云游记'">
-          <svg class="contrail" viewBox="0 0 216 91" aria-hidden="true">
-            <path stroke-width="2.6" stroke-dasharray="8 7" d="M3 82c60 11 97-16 95-32s-32-12-26 4c7 21 57 9 90-16" />
-            <path stroke-width="3.2" stroke-linejoin="round" d="M154 21 209 6 188 39 154 21Zm55-15-39 24v11l9-7" />
-          </svg>
+          <template v-if="meadow">
+            <img :src="lettering" :alt="essay">
+            <UnfinishedSeal class="ending-seal" variant="sky" size="md" />
+            <svg class="contrail" viewBox="0 0 216 91" aria-hidden="true">
+              <path stroke-width="2.6" stroke-dasharray="8 7" d="M3 82c60 11 97-16 95-32s-32-12-26 4c7 21 57 9 90-16" />
+              <path stroke-width="3.2" stroke-linejoin="round" d="M154 21 209 6 188 39 154 21Zm55-15-39 24v11l9-7" />
+            </svg>
+          </template>
+          <TitleCalligraphy
+            v-else
+            ref="titleRef"
+            :progress="titleProgress"
+            :visibility="titleVisibility"
+            :reduced="reduced"
+            :replay-seq="titleReplaySeq"
+            :reset-seq="titleResetSeq"
+            :snap="titleSnap"
+          />
         </h1>
+        <p v-if="meadow" class="ending-motto">
+          向右，然后向前 · 非确定无限状态机
+        </p>
         <div v-if="!meadow" class="memory" aria-live="polite">
           <div :key="memory.text" class="lines">
-            <h2>{{ memory.title }}</h2>
+            <h2>
+              <a
+                v-if="memory.href" :href="memory.href" target="_blank" rel="noopener noreferrer"
+                class="memory-link" @pointerdown.stop
+              >
+                {{ memory.title }}<span class="memory-link-arrow" aria-hidden="true">↗</span>
+              </a>
+              <template v-else>
+                {{ memory.title }}
+              </template>
+            </h2>
             <p>{{ memory.text }}</p>
+            <div v-if="showDecision" class="decision-choices" role="group" aria-label="2015 年的选择">
+              <button
+                type="button" class="decision-btn locked" :class="{ shake: refusedTick > 0 }"
+                :data-shake="refusedTick % 2" aria-disabled="true" @pointerdown.stop @click="tryGo"
+              >
+                {{ narrativeCopy.decision.tryGo }}
+              </button>
+              <button type="button" class="decision-btn stay" @pointerdown.stop @click="chooseStay">
+                {{ narrativeCopy.decision.stay }}
+              </button>
+            </div>
+            <p v-if="showDecision && refused" class="decision-whisper" role="status">
+              {{ narrativeCopy.decision.whisper }}
+            </p>
             <button v-if="memories[chapter].x === stations.yearbook && !atEdge" class="read-year" type="button" @click="openBook">
               翻开年终手记 →
             </button>
           </div>
         </div>
       </header>
+      <div v-if="cityBanner && !turning" :key="cityBanner.name" class="city-banner" role="status">
+        <strong>{{ cityBanner.name }}</strong>
+        <span>{{ cityBanner.years }}</span>
+      </div>
+      <VitalsToast
+        v-if="activeVital && !turning && !bagOpen"
+        :moment="activeVital" :elapsed="activeVitalTimer" :reduced="reduced" :meadow="meadow"
+      />
+      <PrizePop
+        v-if="prizeTimer > 0 && !turning && !openWorld"
+        :key="prizeSeq"
+        :seq="prizeSeq"
+        :amount="prizeAmount"
+        :label="prizeLabel"
+        :extras="prizeAmount === 7000 ? openSourceBonusPrizes : undefined"
+        :reduced="reduced"
+      />
 
       <nav class="tools" aria-label="游戏选项">
         <div v-if="!meadow && !turning" :key="count" class="score" :aria-label="`已收集 ${count} 颗星星，共 ${stars.length} 颗`">
           <span class="star"><img :src="keepsakes" alt=""></span>
           {{ count }} / {{ stars.length }}
         </div>
+        <button class="round" type="button" aria-label="打开背包" aria-keyshortcuts="B" title="背包 · B" @click="toggleBag">
+          <svg viewBox="0 0 28 28" aria-hidden="true">
+            <path d="M10 6V5a4 3 0 0 1 8 0v1M5 23V12q0-6 6-6h6q6 0 6 6v11q0 2-2 2H7q-2 0-2-2ZM8 15h12m-10 0-1 4" />
+          </svg>
+        </button>
         <button type="button" class="round journal-link" aria-label="2026 年终手记" title="2026 年终手记" @click="openBook">
           <svg viewBox="0 0 28 28" aria-hidden="true">
             <path d="M14 8q-4-4-11-2v16q7-2 11 1 4-3 11-1V6Q18 4 14 8v15" />
@@ -378,38 +1145,153 @@ onUnmounted(() => {
           </svg>
           <span>2026 手记</span>
         </button>
-        <button class="round" type="button" :aria-label="muted ? '打开音效' : '关闭音效'" @mousedown.prevent @click="toggleSound">
+        <button
+          v-if="nightUnlocked" class="round night-toggle" type="button"
+          :aria-label="nightMode ? '切换到白天' : '切换到夜晚'"
+          :title="nightMode ? '切回白天' : '切到夜晚'"
+          @mousedown.prevent @click="toggleNight"
+        >
+          <svg viewBox="0 0 28 28" aria-hidden="true">
+            <path v-if="nightMode" d="M14 5v3m0 12v3M5 14h3m12 0h3m-15.4-6.4 2.1 2.1m9.6 9.6 2.1 2.1m0-13.8-2.1 2.1M9.7 18.3l-2.1 2.1M14 9a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z" />
+            <path v-else d="M21 17.5A8 8 0 1 1 10.5 7a6.5 6.5 0 0 0 10.5 10.5Z" />
+          </svg>
+        </button>
+        <button class="round" type="button" :aria-label="muted ? '打开声音' : '关闭声音'" @mousedown.prevent @click="toggleSound">
           <svg viewBox="0 0 28 28" aria-hidden="true">
             <path fill="currentColor" stroke="none" d="M2 11q0-1.5 1.5-1.5H8l6-5q1.8-1 1.8 1v17q0 2-1.8 1l-6-5H3.5Q2 18.5 2 17Z" />
             <path v-if="muted" d="m20 11 6 6m0-6-6 6" />
             <path v-else d="M19.5 9.5a6 6 0 0 1 0 9M22 5.8a10.3 10.3 0 0 1 0 16.4" />
           </svg>
         </button>
-        <button class="round" type="button" aria-label="暂停" title="暂停 · Esc" @mousedown.prevent @click="togglePause">
+        <button class="round pause-control" type="button" aria-label="暂停" aria-keyshortcuts="Escape" title="暂停 · Esc" @mousedown.prevent @click="togglePause">
           <svg viewBox="0 0 28 28" aria-hidden="true">
             <path stroke-width="4.7" d="M9 7v14M19 7v14" />
           </svg>
         </button>
-        <button
-          v-if="unlocked && !turning && !playback" class="transform" type="button" aria-keyshortcuts="F"
-          :disabled="!xiaoyun && !unavailable" @pointerdown="transformWhileWalking" @mousedown.prevent @click="transform"
-        >
-          <span aria-hidden="true" class="key">F</span>
-          {{ unavailable ? '重试加载小云' : !xiaoyun ? '小云赶来中…' : isYun ? '变回云游君' : '变身小云' }}
-        </button>
-        <HairpinPicker v-if="isYun && !turning && !playback" :choice="pinChoice" :pin="pin" @change="selectPin" />
+        <div v-if="(unlocked || cloudObtained || scooterUnlocked) && !turning && !playback" class="quick-actions">
+          <button
+            v-if="unlocked" class="transform" type="button" aria-keyshortcuts="F"
+            :disabled="!xiaoyun && !unavailable" @pointerdown="transformWhileWalking" @mousedown.prevent @click="transform"
+          >
+            <span aria-hidden="true" class="key">F</span>
+            {{ unavailable ? '重试加载小云' : !xiaoyun ? '小云赶来中…' : isYun ? '变回云游君' : '变身小云' }}
+          </button>
+          <button
+            v-if="cloudObtained" class="transform cloud-form" :class="{ active: isCloud }" type="button" aria-keyshortcuts="V"
+            @mousedown.prevent @click="toggleCloudForm"
+          >
+            <span aria-hidden="true" class="key">V</span>
+            {{ isCloud ? '变回人物' : '变身云朵吉祥物' }}
+          </button>
+          <button
+            v-if="scooterUnlocked && !inHome" class="ride" :class="{ active: riding }" type="button" aria-keyshortcuts="R"
+            @pointerdown="rideWhileWalking" @mousedown.prevent @click="toggleRide"
+          >
+            <span aria-hidden="true" class="key">R</span>
+            {{ riding ? '下车步行' : '骑电动车' }}
+          </button>
+          <HairpinPicker v-if="isYun" :choice="pinChoice" :pin="pin" @change="selectPin" />
+        </div>
       </nav>
 
-      <div v-if="location || recovering" class="postcard" role="status">
+      <div v-if="location || recovering || fanHint" class="postcard" role="status">
         <template v-if="location">
           <h2>{{ location.title }}</h2>
           <p>{{ location.text }}</p>
+          <a
+            v-if="location.id === 'house'" :href="homeVideoUrl" target="_blank" rel="noopener noreferrer"
+            class="video-link" @pointerdown.stop
+          >
+            看五个家的 B 站视频 ↗
+          </a>
         </template>
-        <p v-else>
-          回到岸边啦，再来一次吧。
+        <p v-else-if="fanHint">
+          {{ narrativeCopy.fanHint }}
+        </p>
+        <p v-else-if="recovering">
+          {{ narrativeCopy.recovering }}
         </p>
       </div>
-      <footer v-if="!turning" class="controls">
+      <div v-if="fanAhVisible && !turning && !meadow" class="fan-ah-bubble" role="status">
+        啊—啊—啊—啊——
+      </div>
+      <footer v-if="!turning && !theatreOpen" class="controls">
+        <div v-if="showBottomDock" class="bottom-dock" :class="{ 'with-action': Boolean(action) }">
+          <div
+            v-if="egg"
+            class="egg-toast"
+            :class="{ 'paused': eggPaused, 'couplet-toast': Boolean(egg.couplet) }"
+            :style="egg.couplet ? {
+              '--couplet-ink': egg.couplet.ink,
+              '--couplet-accent': egg.couplet.accent,
+              '--couplet-paper': egg.couplet.paper,
+              '--couplet-paper-deep': egg.couplet.paperDeep,
+            } : undefined"
+            role="status"
+            @pointerenter="onEggPointerEnter"
+            @pointerleave="onEggPointerLeave"
+            @focusin="onEggFocusIn"
+            @focusout="onEggFocusOut"
+          >
+            <div class="egg-toast-head">
+              <h3>{{ egg.title }}</h3>
+              <button
+                type="button"
+                class="egg-close"
+                aria-label="收起提示"
+                :title="eggPaused ? '放飞收起（悬停已暂停倒计时）' : '放飞收起'"
+                @pointerdown.stop
+                @mousedown.prevent
+                @click="dismissEgg"
+              >
+                <svg viewBox="0 0 36 36" aria-hidden="true">
+                  <circle class="egg-close-track" cx="18" cy="18" r="15" />
+                  <circle
+                    class="egg-close-progress"
+                    cx="18"
+                    cy="18"
+                    r="15"
+                    transform="rotate(-90 18 18)"
+                    :stroke-dasharray="eggRingCircumference"
+                    :stroke-dashoffset="eggRingCircumference * (1 - eggProgress)"
+                  />
+                  <path class="egg-close-cross" d="M13.5 13.5 22.5 22.5M22.5 13.5 13.5 22.5" />
+                  <path class="egg-close-plane" d="M11 16.75 25 12.75 19.5 23.25 16.5 20.25 14.5 22.25v-3.5Zm3.5 2 10.5-6-8.5 7.5" />
+                </svg>
+              </button>
+            </div>
+            <p>{{ egg.text }}</p>
+            <a
+              v-if="egg.href" :href="egg.href" target="_blank" rel="noopener noreferrer"
+              class="video-link" @pointerdown.stop
+            >
+              {{ egg.hrefLabel ?? '查看详情 ↗' }}
+            </a>
+          </div>
+          <div v-if="meadow && !egg && !location && boundaryNote" class="egg-toast worldline-toast" role="status">
+            <h3>{{ boundaryNote.title }}</h3>
+            <p>{{ boundaryNote.text }}</p>
+          </div>
+          <div v-if="!playback && !atEdge && interactable" class="interact-group" :class="{ subdued: Boolean(egg) && !egg?.couplet }">
+            <button
+              ref="interactBtn" type="button" class="interact" aria-keyshortcuts="E"
+              @pointerdown.stop @mousedown.prevent @click="interact"
+            >
+              <span aria-hidden="true" class="key">E</span>
+              <span>{{ interactable.label }}</span>
+            </button>
+            <button
+              v-if="interactable.id === 'electricFan' && fanActive"
+              type="button" class="interact fan-talk" :class="{ talking: fanTalking }"
+              @pointerdown.stop.prevent="startFanTalk"
+              @pointerup.stop="stopFanTalk"
+              @pointercancel.stop="stopFanTalk"
+              @pointerleave="fanTalking && stopFanTalk()"
+            >
+              <span>{{ fanTalking ? '松手听回放…' : '按住对风扇说「啊——」' }}</span>
+            </button>
+          </div>
+        </div>
         <div v-if="playback" class="watching">
           <span v-if="!meadow" class="track" aria-hidden="true"><i :style="{ width: `${(chapter + 1) / memories.length * 100}%` }" /></span>
           <button class="watch" type="button" @mousedown.prevent @click="takeOver">
@@ -420,7 +1302,7 @@ onUnmounted(() => {
         <button v-else-if="atEdge" class="depart" type="button" aria-label="向前走" aria-keyshortcuts="ArrowUp W" @click="depart">
           <span class="key">↑</span> 向前走
         </button>
-        <template v-else-if="!meadow">
+        <template v-else-if="!openWorld">
           <div class="cluster arrows">
             <button type="button" tabindex="-1" class="key" aria-label="向左" @pointerdown.prevent="down($event, 'left')">
               ←
@@ -433,6 +1315,13 @@ onUnmounted(() => {
           <button class="watch" type="button" @mousedown.prevent @click="watch(false)">
             <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 3q0-2 2-1l10 6q2 1 0 2L6 16q-2 1-2-1Z" fill="currentColor" stroke="none" /></svg>
             自动播放
+          </button>
+          <button
+            v-if="hasCompleted" type="button" class="watch skip-to-end"
+            title="已跑完过一次，一键直达 3D 旷野" @mousedown.prevent @click="skipToMeadow()"
+          >
+            <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4.5 9.5 9 3 13.5ZM10 4.5 16.5 9 10 13.5Z" fill="currentColor" stroke="none" /></svg>
+            直达旷野
           </button>
           <button type="button" tabindex="-1" class="cluster jump" @pointerdown.prevent="down($event, 'jump')">
             <span class="key space">Space</span>
@@ -459,7 +1348,11 @@ onUnmounted(() => {
           <div class="joystick" role="group" aria-label="摇杆" @pointerdown.prevent="down($event, 'stick')">
             <span :style="{ transform: `translate(${stick.x * 80}%,${stick.y * 80}%)` }" />
           </div>
-          <button v-if="nearTrail" type="button" class="watch backtrack" title="走回山路，切回横版" @mousedown.prevent @click="returnToTrail">
+          <button v-if="inHome" type="button" class="watch backtrack" title="走出小家，回到旷野" @mousedown.prevent @click="exitHome">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 10l6 6M4 10h10a6 6 0 0 1 0 12" /></svg>
+            走出小家
+          </button>
+          <button v-else-if="nearTrail" type="button" class="watch backtrack" title="走回山路，切回横版" @mousedown.prevent @click="returnToTrail">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 10l6 6M4 10h10a6 6 0 0 1 0 12" /></svg>
             回看山路
           </button>
@@ -469,37 +1362,60 @@ onUnmounted(() => {
           </button>
         </template>
       </footer>
+      <component
+        :is="theatreComponent"
+        v-if="theatreOpen && theatreComponent && theatreStatus === 'ready'"
+        v-show="theatreVisible"
+        :context="theatreContext" :active="theatreVisible"
+        @cue="handleTheatreCue" @reconcile="reconcileTheatre" @close="closeTheatre()"
+      />
+      <section
+        v-else-if="theatreVisible"
+        class="theatre-fallback" role="status" @pointerdown.stop
+      >
+        <p>{{ theatreStatus === 'error' ? '剧场剧本加载失败，可以重试或先继续旅程。' : '正在布置 ADV.JS 剧场…' }}</p>
+        <div class="theatre-fallback__actions">
+          <button v-if="theatreStatus === 'error'" type="button" @click="openTheatreOverlay">
+            重试
+          </button>
+          <button type="button" @click="closeTheatre()">
+            关闭
+          </button>
+        </div>
+      </section>
     </template>
 
-    <dialog ref="dialog" :class="{ 'journal-dialog': bookOpen }" :aria-labelledby="bookOpen ? 'journal-title' : 'pause-title'" @cancel.prevent="togglePause">
-      <Yearbook v-if="bookOpen" @close="togglePause" @visit="visit" />
-      <template v-else>
-        <h2 id="pause-title">
-          途中小憩
-        </h2>
-        <p v-if="meadow">
-          已探访 {{ found }} / {{ landmarks.length }} 处风景
-        </p>
-        <p v-else>
-          已收集 {{ count }} / {{ stars.length }} 颗星星
-        </p>
-        <button type="button" class="primary" autofocus @click="togglePause">
-          继续旅程
-        </button>
-        <button type="button" @click="watch(true)">
-          从头观看
-        </button>
-        <button type="button" @click="replay(true)">
-          {{ meadow || turning ? '重看转场' : '直达路尽头' }}
-        </button>
-        <button type="button" @click="replay(false)">
-          从头出发
-        </button>
-        <button type="button" @click="openBook">
-          2026 年终手记
-        </button>
-        <label><input v-model="reduced" type="checkbox"> 减少镜头动效</label>
-      </template>
+    <dialog
+      ref="dialog" :class="{ 'journal-dialog': bookOpen, 'bag-dialog': bagOpen, 'pause-dialog': !bookOpen && !bagOpen, 'opening': bagOpen && !bagReady }"
+      :aria-labelledby="bagOpen ? 'bag-title' : bookOpen ? 'journal-title' : 'pause-title'" @cancel.prevent="togglePause"
+    >
+      <Backpack v-if="bagOpen" :game="game" @close="togglePause" @visit="visit" @toggle-grad-cap="toggleGradCap" @toggle-puppy="togglePuppy" @toggle-cloud-form="toggleCloudForm" />
+      <Yearbook v-else-if="bookOpen" @close="togglePause" @visit="visit" />
+      <PauseMenu
+        v-else
+        v-model:reduced="reduced"
+        v-model:music-muted="musicMuted"
+        v-model:color-reveal="colorReveal"
+        :meadow="meadow"
+        :turning="turning"
+        :has-completed="hasCompleted"
+        :count="count"
+        :stars-total="stars.length"
+        :found="found"
+        :landmarks-total="landmarks.length"
+        :cities="cities"
+        :active-city="activeCity"
+        :reached-city="reachedCity"
+        :night-mode="nightMode"
+        @resume="togglePause"
+        @open-bag="toggleBag"
+        @open-book="openBook"
+        @watch-from-start="watch(true)"
+        @skip-to-meadow="skipToMeadow(true)"
+        @replay="replay"
+        @jump-city="i => { jumpToCity(cities[i]); togglePause() }"
+        @toggle-night="toggleNight"
+      />
     </dialog>
   </main>
 </template>

@@ -1,13 +1,12 @@
 import type { Hairpin } from '../src/game/hairpins'
-import type { Art } from '../src/world/textures'
 import { strict as assert } from 'node:assert'
 // eslint-disable-next-line test/no-import-node-test -- Same built-in runner as the journey simulation.
 import { test } from 'node:test'
-import { Group, Texture, Vector3 } from 'three'
+import { Group, Mesh, MeshPhongMaterial, Raycaster, Vector3 } from 'three'
 import { Autoplay } from '../src/game/autoplay'
 import { choices, pinAt } from '../src/game/hairpins'
 import { Journey } from '../src/game/journey'
-import { memories, stations, yearbook } from '../src/game/level'
+import { memories, seaStart, stations, yearbook } from '../src/game/level'
 import { attachHairpins } from '../src/world/hairpins'
 
 test('the first pin is Element Plus, followed by the respective projects in both directions', () => {
@@ -16,11 +15,13 @@ test('the first pin is Element Plus, followed by the respective projects in both
     [stations.element, 'element'],
     [stations.blog, 'valaxy'],
     [stations.cookStart, 'cook'],
-    [stations.yun, 'element'],
+    [stations.thesis, 'adv'],
+    [stations.yun, 'cloud'],
     [stations.reading, 'heart'],
     [stations.games, 'star'],
     [stations.wechat, 'letter'],
-    [stations.maintain, 'element'],
+    [stations.maintain, 'cloud'],
+    [stations.hospital, 'heart'],
     [stations.template, 'adv'],
     [stations.release, 'valaxy'],
     [stations.fridge, 'cook'],
@@ -62,7 +63,7 @@ test('only one socket attachment is visible and removing it leaves hair untouche
     piece.scale.setScalar(0.00001)
     socket.add(piece)
   }
-  const wear = attachHairpins(model, new Proxy({} as Art, { get: () => new Texture() }))
+  const wear = attachHairpins(model)
   const original = model.getObjectByName('Clip_Original')!
   const seen = new Set<string>()
   for (const id of choices) {
@@ -76,6 +77,22 @@ test('only one socket attachment is visible and removing it leaves hair untouche
     for (const piece of visible) {
       assert.ok(piece.matrixWorld.equals(original.matrixWorld))
       assert.deepEqual(piece.scale, new Vector3(1, 1, 1))
+      if (['element', 'adv', 'valaxy', 'cook', 'plane'].includes(id)) {
+        assert.equal(piece.children.length, 1)
+        const [mark] = piece.children
+        assert.ok(mark instanceof Mesh && mark.material instanceof MeshPhongMaterial)
+        mark.geometry.computeBoundingBox()
+        const size = mark.geometry.boundingBox.getSize(new Vector3())
+        assert.ok(size.z > 0.012 && size.z < size.x / 3)
+        if (id === 'element' || id === 'adv') {
+          const ray = new Raycaster()
+          ray.ray.origin.set(-0.034, 0.013, 0.1).applyMatrix4(piece.matrixWorld)
+          ray.ray.direction.set(0, 0, -1).transformDirection(piece.matrixWorld)
+          assert.equal(ray.intersectObject(mark).length, 0, 'the logo must remain open to the hair')
+          ray.ray.origin.set(-0.02, id === 'adv' ? 0.043 : 0.04, 0.1).applyMatrix4(piece.matrixWorld)
+          assert.ok(ray.intersectObject(mark).length > 0, 'the raised rim must be solid')
+        }
+      }
       seen.add(piece.name)
     }
     assert.equal(hair.visible, true)
@@ -94,7 +111,7 @@ test('hands-free playback showcases project pins before changing back for the en
       assert.equal(game.pin, pinAt(game.x))
     }
   }
-  assert.deepEqual([...sequence], ['element', 'heart', 'star', 'letter', 'adv', 'valaxy', 'cook', 'plane'])
+  assert.deepEqual([...sequence], ['cloud', 'heart', 'star', 'letter', 'adv', 'valaxy', 'cook', 'plane'])
   assert.equal(game.form, 'traveller')
 })
 
@@ -106,7 +123,7 @@ test('the route, credited dates and 2026 milestones stay in chronological order'
     previous = x
     const mark = /^(\d{4})(?:\.(\d{2}))?(?:\.(\d{2}))?/.exec(title)
     if (!mark) {
-      assert.equal(x, stations.reading)
+      assert.ok(x === seaStart || x === stations.reading)
       continue
     }
     const current = Number(mark[1] + (mark[2] ?? '01') + (mark[3] ?? '01'))
@@ -114,17 +131,22 @@ test('the route, credited dates and 2026 milestones stay in chronological order'
     date = current
   }
   for (const [x, title] of [
+    [stations.exam, '2014'],
     [stations.launch, '2019.04'],
     [stations.cooling, '2019.08'],
     [stations.advStart, '2020.10'],
     [stations.element, '2021.02'],
     [stations.forest, '2021.07'],
-    [stations.starters, '2021.09–10'],
+    [stations.starters, '2021.07–10'],
     [stations.dark, '2022.02'],
     [stations.blog, '2022.03'],
     [stations.cookStart, '2022.04'],
+    [stations.thesis, '2022.06'],
     [stations.manor, '2022.07'],
     [stations.yun, '2023.03.23'],
+    [stations.couplets, '2024.02'],
+    [stations.hospital, '2025.11'],
+    [stations.scooter, '2026.04'],
   ] as const)
     assert.ok(memories.find(m => m.x === x)?.title.startsWith(title), title)
   const months = yearbook.map(e => e.month)

@@ -44,7 +44,7 @@ export function coat(m: Models, body: Group) {
     m.mesh(body, fold, '#3c3e47', [k * 0.008, 0.889, 0.189]).rotation.y = k * 0.26
     m.beam(body, '#44444e', [k * 0.137, 0.666, 0.176], [k * 0.191, 0.766, 0.144], 0.009)
   }
-  backpack(m, body)
+  return backpack(m, body)
 }
 
 function shoe(m: Models, foot: Group) {

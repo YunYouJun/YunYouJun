@@ -57,9 +57,11 @@ export class Models {
   }
 
   box(parent: Object3D, paint: Paint, position: V3, size: V3, round = 0) {
-    return round
-      ? this.mesh(parent, new RoundedBoxGeometry(...size, 2, round), paint, position)
-      : this.mesh(parent, this.cube, paint, position, size)
+    if (!round)
+      return this.mesh(parent, this.cube, paint, position, size)
+    const mesh = this.mesh(parent, new RoundedBoxGeometry(...size, 2, round), paint, position)
+    mesh.userData.ownedGeo = true
+    return mesh
   }
 
   ball(parent: Object3D, paint: Paint, position: V3, radii: V3, faceted = false) {
@@ -93,6 +95,8 @@ export class Models {
       geo.deleteAttribute('uv')
       parts.push(geo)
       child.removeFromParent()
+      if (child.userData.ownedGeo)
+        child.geometry.dispose()
     }
     if (!parts.length)
       return

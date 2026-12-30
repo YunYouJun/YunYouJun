@@ -2,8 +2,9 @@ import type { Group, Texture } from 'three'
 import type { Journey } from '../game/journey'
 import type { Models } from './models'
 import type { Art } from './textures'
-import { Color, MeshBasicMaterial, PlaneGeometry } from 'three'
+import { Color, MathUtils, MeshBasicMaterial, PlaneGeometry } from 'three'
 import { smooth, stations } from '../game/level'
+import { inTrailRange } from './cull'
 import { group } from './models'
 
 const wood = '#92563a'
@@ -48,6 +49,10 @@ function notification(m: Models, scene: Group, art: Art) {
   m.box(toast, '#a6bed6', [0.168, -0.086, 0.108], [0.892, 0.043, 0.032])
   m.batch(toast)
   return (game: Journey) => {
+    const visible = inTrailRange(game.x, frame.position.x)
+    frame.visible = visible
+    if (!visible && game.time > 0)
+      return
     const f = smooth((game.x - stations.notification + 0.34) / 1.02)
     toast.visible = f > 0
     toast.scale.setScalar(f * (1 + 0.16 * Math.sin(f * Math.PI)))
@@ -78,14 +83,22 @@ function themeSwitch(m: Models, scene: Group) {
   m.batch(stars)
   m.batch(frame)
   m.box(frame, screen, [0, 1.44, 0.082], [2.435, 1.49, 0.046])
+  let level = 0
   return (game: Journey) => {
-    const f = smooth((game.x - stations.toggle + 0.34) / 1.19)
-    screen.color.lerpColors(day, night, f)
-    thumb.position.x = 0.84 * (f - 0.5)
-    shadow.scale.set(0.169 * f, 0.169 * f, 0.051 * f)
-    stars.visible = f > 0
-    stars.scale.y = f
-    stars.position.y = 1.7 * (1 - f)
+    const visible = inTrailRange(game.x, frame.position.x)
+    frame.visible = visible
+    if (!visible && game.time > 0)
+      return
+    const target = Number(game.nightMode)
+    level = game.time === 0 ? target : MathUtils.lerp(level, target, 0.14)
+    if (Math.abs(level - target) < 0.004)
+      level = target
+    screen.color.lerpColors(day, night, level)
+    thumb.position.x = 0.84 * (level - 0.5)
+    shadow.scale.set(0.169 * level, 0.169 * level, 0.051 * level)
+    stars.visible = level > 0.01
+    stars.scale.y = level
+    stars.position.y = 1.7 * (1 - level)
   }
 }
 
@@ -116,6 +129,10 @@ function starters(m: Models, scene: Group) {
   })
   return (game: Journey) => {
     for (const [i, board] of boards.entries()) {
+      const visible = inTrailRange(game.x, board.position.x)
+      board.visible = visible
+      if (!visible && game.time > 0)
+        continue
       const f = smooth((game.x - stations.starters + 1.22 - i * 0.46) / 1.41)
       board.rotation.z = (i ? -1 : 1) * (0.079 + 0.39 * (1 - f))
       board.scale.setScalar(0.41 + f * 0.59)

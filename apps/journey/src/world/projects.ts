@@ -4,10 +4,13 @@ import type { Models } from './models'
 import type { Art } from './textures'
 import { CylinderGeometry, TorusGeometry } from 'three'
 import { smooth, stations } from '../game/level'
+import { inTrailRange } from './cull'
 import { makeKeepsakes } from './keepsakes'
 import { makeManor } from './manor'
 import { makeMilestones } from './milestones'
 import { group } from './models'
+import { halo, roundedArrow } from './parts'
+import { makePrologue } from './prologue'
 import { emblem, makeWorkshop } from './workshop'
 
 const wood = '#92563a'
@@ -26,23 +29,41 @@ function theatre(m: Models, scene: Group, art: Art) {
   for (let i = -5; i <= 5; i++)
     m.ball(stage, '#ffe3a2', [i * 0.223, 2.35, 0.14], [0.059, 0.059, 0.052], true)
   m.box(stage, gold, [0, 2.39, 0.16], [0.94, 0.94, 0.119], 0.071)
-  emblem(m, stage, art.novel, 2.39, 0.23, 0.86)
   m.batch(stage)
+  const crest = emblem(m, stage, art.novel, 2.39, 0.23, 0.86)
+  const glow = halo(m, stage, 0, 2.39, 1.35, '#ffe38f')
+  glow.position.z = 0.09
+  const arrowGeo = roundedArrow({
+    left: -0.32,
+    neck: 0.05,
+    tip: 0.34,
+    shaft: 0.062,
+    head: 0.175,
+    depth: 0.09,
+    radius: 0.024,
+    bevel: 0.016,
+  })
   const choices = [0, 1].map((i) => {
     const arrow = group(stage, 0, 0.69 + i * 0.79, 0.09)
     arrow.rotation.z = i * 0.7
     const colour = i ? '#74cfff' : '#ffda74'
-    m.box(arrow, colour, [0, 0, 0], [0.63, 0.106, 0.09], 0.037)
-    for (const k of [-1, 1])
-      m.beam(arrow, colour, [0.3, 0, 0], [0.092, k * 0.196, 0], 0.06)
+    m.mesh(arrow, arrowGeo, colour, [0, 0, -0.045])
     m.batch(arrow)
     return arrow
   })
   return (game: Journey, time: number) => {
+    const visible = inTrailRange(game.x, stage.position.x)
+    stage.visible = visible
+    if (!visible && game.time > 0)
+      return
+    const pulse = game.pulse('theatre', 1.2)
+    const bounce = pulse * Math.sin((1 - pulse) * Math.PI * 3)
+    glow.material.opacity = 0.14 + 0.56 * pulse
+    crest.scale.setScalar(1 + 0.16 * bounce)
     choices.forEach((arrow, i) => {
       arrow.visible = !game.choice || game.choice === (i ? 'sky' : 'path')
       arrow.position.x = 0.085 * Math.sin(time * 4)
-      arrow.scale.setScalar(game.choice ? 1.5 : 1)
+      arrow.scale.setScalar((game.choice ? 1.5 : 1) + 0.25 * bounce)
     })
   }
 }
@@ -70,6 +91,10 @@ function notebook(m: Models, scene: Group, art: Art) {
   const sparkle = Array.from({ length: 8 }, (_, i) =>
     m.ball(desk, i % 2 ? '#ffe179' : '#dbceff', [0, 0, 0], [0.057, 0.105, 0.053], true))
   return (game: Journey, time: number) => {
+    const visible = inTrailRange(game.x, desk.position.x)
+    desk.visible = visible
+    if (!visible && game.time > 0)
+      return
     const open = smooth((game.x - stations.book + 6.28) / 2.8)
     const turn = smooth((game.x - stations.page) / 1.55)
     spine.position.y = 1.23 + 0.082 * Math.sin(time * 2.9)
@@ -99,19 +124,23 @@ function kitchen(m: Models, scene: Group, art: Art) {
   }
   m.box(stall, '#f9d292', [0, 0.596, 0], [2.742, 0.136, 0.86], 0.045)
   m.box(stall, '#4a5059', [0, 0.741, 0.031], [1.118, 0.181, 0.76], 0.055)
-  m.mesh(stall, new CylinderGeometry(0.647, 0.416, 0.435, 28), '#bb4331', [0, 1.065, 0])
-  m.mesh(stall, new TorusGeometry(0.639, 0.047, 6, 32), '#ffe9ae', [0, 1.287, 0]).rotation.x = Math.PI / 2
+  const pan = group(stall, 0, 0.848)
+  m.mesh(pan, new CylinderGeometry(0.647, 0.416, 0.435, 28), '#bb4331', [0, 0.217, 0])
+  m.mesh(pan, new TorusGeometry(0.639, 0.047, 6, 32), '#ffe9ae', [0, 0.439, 0]).rotation.x = Math.PI / 2
   for (const k of [-1, 1])
-    m.box(stall, '#532f27', [k * 0.726, 1.174, 0], [0.32, 0.116, 0.221], 0.045)
+    m.box(pan, '#532f27', [k * 0.726, 0.326, 0], [0.32, 0.116, 0.221], 0.045)
+  m.batch(pan)
   emblem(m, stall, art.food, 1.985, 0.66, 0.629).position.x = 1.13
   m.batch(stall)
-  const meal = group(stall, 0, 1.261)
+  const meal = group(pan, 0, 0.413)
+  const portions = [group(meal), group(meal), group(meal)]
   for (let i = 0; i < 17; i++) {
     const a = i * 2.4
     const r = Math.sqrt(i) * 0.122
-    m.ball(meal, i % 2 ? '#ffd03e' : '#fa5834', [r * Math.cos(a), 0.157 - 0.185 * r, r * Math.sin(a)], [0.147, 0.123, 0.151], true)
+    m.ball(portions[i % portions.length], i % 2 ? '#ffd03e' : '#fa5834', [r * Math.cos(a), 0.157 - 0.185 * r, r * Math.sin(a)], [0.147, 0.123, 0.151], true)
   }
-  m.batch(meal)
+  for (const portion of portions)
+    m.batch(portion)
   const steam = [0, 1, 2, 3].map(() => m.ball(stall, '#fff7e9', [0, 0, 0], [0.076, 0.131, 0.08]))
   const tomato = group(stall)
   m.ball(tomato, '#ff4231', [0, 0, 0], [0.322, 0.286, 0.296])
@@ -124,6 +153,10 @@ function kitchen(m: Models, scene: Group, art: Art) {
   m.ball(egg, '#ffedd0', [0, 0, 0], [0.213, 0.285, 0.211])
   m.batch(egg)
   return (game: Journey, t: number) => {
+    const visible = inTrailRange(game.x, stall.position.x)
+    stall.visible = visible
+    if (!visible && game.time > 0)
+      return
     // Cross each ingredient and it arcs into the pan before the player arrives.
     const d = stations.cook - game.x
     for (const [i, item] of [tomato, egg].entries()) {
@@ -133,17 +166,28 @@ function kitchen(m: Models, scene: Group, art: Art) {
       item.position.set(-gap * (1 - f), 1.18 + 1.25 * Math.sin(f * Math.PI) + 0.078 * Math.sin(t * 3 + i), 0.88 * (1 - f))
       item.rotation.z = 0.21 * Math.cos(t * 2.16) - 4 * f
     }
-    const hot = smooth((1.29 - d) / 0.86)
+    const pulse = game.pulse('cook', 1)
+    const beat = (1 - pulse) * Math.PI * 2
+    const toss = pulse * Math.sin(beat * 2)
+    pan.position.y = 0.848 + 0.09 * Math.abs(toss)
+    pan.rotation.z = 0.17 * toss
+    const hot = Math.max(smooth((1.29 - d) / 0.86), smooth(pulse * 3))
     meal.scale.setScalar(hot)
+    portions.forEach((portion, i) => {
+      const lift = pulse * Math.abs(Math.sin(Math.max(0, beat - 0.16 * i)))
+      portion.position.y = (0.34 + 0.11 * i) * lift
+      portion.rotation.y = (i - 1) * 0.82 * lift
+    })
     steam.forEach((dot, i) => {
-      const f = (t * 0.73 + 0.25 * i) % 1
-      dot.position.set(0.196 * Math.sin(i * 4 + f * 2.59), 1.377 + f * 0.62, 0)
-      dot.scale.setScalar(hot * Math.sin(Math.PI * f) * 0.111)
+      const f = (t * 0.73 + 1 - pulse ** 2 + 0.25 * i) % 1
+      dot.position.set((0.196 + 0.21 * pulse) * Math.sin(i * 4 + f * 2.59), 1.377 + f * 0.62 + 0.21 * pulse, 0)
+      dot.scale.setScalar(hot * Math.sin(Math.PI * f) * (0.111 + 0.091 * pulse))
     })
   }
 }
 
 export function makeProjects(m: Models, scene: Group, art: Art) {
+  const prologue = makePrologue(m, scene)
   const keepsakes = makeKeepsakes(m, scene, art)
   const milestones = makeMilestones(m, scene, art)
   const workshop = makeWorkshop(m, scene, art)
@@ -156,6 +200,7 @@ export function makeProjects(m: Models, scene: Group, art: Art) {
     m.ball(cloud, '#ecfaff', [k * 0.42, 0, 0], [0.5, 0.096 + 0.11 * Math.abs(k), 0.43])
   m.batch(cloud)
   return (game: Journey, time: number) => {
+    prologue(game, time)
     keepsakes(game, time)
     milestones(game, time)
     workshop(game)
@@ -163,5 +208,6 @@ export function makeProjects(m: Models, scene: Group, art: Art) {
     branch(game, time)
     write(game, time)
     cook(game, time)
+    cloud.visible = inTrailRange(game.x, cloud.position.x)
   }
 }

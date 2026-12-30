@@ -4,3 +4,8 @@ packages:
 
 allowBuilds:
   esbuild: true
+  vue-demi: false
+
+minimumReleaseAgeExclude:
+  - '@advjs/*'
+  - advjs
