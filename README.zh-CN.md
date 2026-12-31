@@ -12,7 +12,7 @@
 
 [English](./README.md) | 中文
 
-<img align="right" width="195" src="https://cdn.jsdelivr.net/gh/YunYouJun/yun/images/yun-alpha-compressed.png">
+<img align="right" width="195" src="https://cdn.jsdelivr.net/gh/YunYouJun/yun/images/yun-alpha-compressed.png" alt="小云">
 
 软件开发工程师，开源创作者。
 
@@ -73,6 +73,6 @@
 
 <p align="center">
   <a href="https://cdn.jsdelivr.net/gh/YunYouJun/sponsors/public/sponsors.svg">
-    <img src="https://cdn.jsdelivr.net/gh/YunYouJun/sponsors/public/sponsors.svg" />
+    <img src="https://cdn.jsdelivr.net/gh/YunYouJun/sponsors/public/sponsors.svg" alt="赞助者" />
   </a>
 </p>

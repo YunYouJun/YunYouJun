@@ -1,11 +1,18 @@
+minimumReleaseAgeExcludePrune: true
+minimumReleaseAgeExclude:
+  - '@advjs/*'
+
+trustPolicy: no-downgrade
+shellEmulator: true
+
 packages:
   - 'apps/*'
   - 'packages/*'
 
+overrides:
+  picomatch@<2.3.2: ^2.3.2
+  yaml@<2.8.3: ^2.8.3
+
 allowBuilds:
   esbuild: true
   vue-demi: false
-
-minimumReleaseAgeExclude:
-  - '@advjs/*'
-  - advjs

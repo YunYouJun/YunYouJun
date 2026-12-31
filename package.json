@@ -14,18 +14,18 @@
     "generate": "tsx scripts/generate.ts",
     "journey": "pnpm --filter @yunyoujun/journey dev",
     "lint": "eslint .",
-    "prepare": "husky install",
+    "prepare": "husky",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@antfu/eslint-config": "^6.2.0",
-    "@types/node": "^24.10.1",
+    "@antfu/eslint-config": "^10.0.0",
+    "@types/node": "^26.6.12",
     "@yunyoujun/utils": "^0.3.5",
     "consola": "^3.4.2",
-    "eslint": "^9.39.1",
-    "eslint-plugin-format": "^1.0.2",
+    "eslint": "^10.17.0",
+    "eslint-plugin-format": "^2.0.1",
     "husky": "^9.1.7",
-    "tsx": "^4.20.6",
-    "typescript": "^5.9.3"
+    "tsx": "^4.23.18",
+    "typescript": "^6.0.3"
   }
 }

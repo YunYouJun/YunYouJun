@@ -12,7 +12,7 @@
 
 English | [中文](./README.zh-CN.md)
 
-<img align="right" width="195" src="https://cdn.jsdelivr.net/gh/YunYouJun/yun/images/yun-alpha-compressed.png">
+<img align="right" width="195" src="https://cdn.jsdelivr.net/gh/YunYouJun/yun/images/yun-alpha-compressed.png" alt="Xiao Yun">
 
 Software engineer & open-source creator.
 
@@ -73,6 +73,6 @@ Find my links in the sidebar. If you enjoy my projects, consider supporting me v
 
 <p align="center">
   <a href="https://cdn.jsdelivr.net/gh/YunYouJun/sponsors/public/sponsors.svg">
-    <img src="https://cdn.jsdelivr.net/gh/YunYouJun/sponsors/public/sponsors.svg" />
+    <img src="https://cdn.jsdelivr.net/gh/YunYouJun/sponsors/public/sponsors.svg" alt="Sponsors" />
   </a>
 </p>

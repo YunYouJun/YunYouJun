@@ -114,6 +114,7 @@ test('responsive cascade order keeps banner, home-pill, and short-landscape rule
   const mobileMedia = medias.find(m => m.query === '(max-width: 720px), (pointer: coarse)')
   const shortLandscapeMedia = medias.find(m => m.query === '(max-height: 460px)')
   assert.ok(portraitMedia, 'missing portrait media query')
+  const portraitQuery = portraitMedia.query
   assert.ok(mobileMedia, 'missing mobile/coarse media query')
   assert.ok(shortLandscapeMedia, 'missing max-height: 460px media query')
   assert.ok(
@@ -123,7 +124,7 @@ test('responsive cascade order keeps banner, home-pill, and short-landscape rule
 
   for (const selector of ['.city-banner', '.home-pill']) {
     const baseRules = rules.filter(r => r.media === null && r.selector === selector)
-    const portraitRules = rules.filter(r => r.media === portraitMedia.query && r.selector === selector)
+    const portraitRules = rules.filter(r => r.media === portraitQuery && r.selector === selector)
     assert.ok(baseRules.length > 0, `missing base rule for ${selector}`)
     assert.ok(portraitRules.length > 0, `missing portrait rule for ${selector}`)
     const lastBase = Math.max(...baseRules.map(r => r.order))

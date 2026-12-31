@@ -210,7 +210,7 @@ export async function loadArtStaged(options: LoadArtStagedOptions = {}): Promise
         }
         resolve(image)
       }
-      timer = globalThis.setTimeout(() => finish(undefined), Math.max(1, timeoutMs))
+      timer = globalThis.setTimeout(finish, Math.max(1, timeoutMs), undefined)
       imgLoader.loadAsync(artUrls[key]).then(finish, () => finish(undefined))
     })
 

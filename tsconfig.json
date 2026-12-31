@@ -1,12 +1,13 @@
 {
   "compilerOptions": {
     "target": "ESNext",
-    "baseUrl": ".",
-    "moduleResolution": "node",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
     "paths": {
-      "@yunyoujun/*": ["packages/*/src"]
+      "@yunyoujun/*": ["./packages/*/src"]
     },
     "resolveJsonModule": true,
+    "types": ["node"],
     "esModuleInterop": true
   },
   "include": ["packages/**/*.ts"]

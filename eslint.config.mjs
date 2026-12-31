@@ -5,4 +5,7 @@ export default antfu({
   vue: true,
   // Managed verbatim by YunYouJun/yun's asset sync script.
   ignores: ['apps/journey/scripts/xiaoyun/**'],
+  rules: {
+    'antfu/reasonable-newline': 'off',
+  },
 })
