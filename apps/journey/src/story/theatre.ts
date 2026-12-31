@@ -16,11 +16,11 @@ export interface TheatreContext extends TheatreStageState {
   stars: number
 }
 
-export type TheatreFrame
-  = | { kind: 'dialog', speaker: string, text: string }
-    | { kind: 'narration', text: string }
-    | { kind: 'choice', options: { id: string, label: string }[] }
-    | { kind: 'end' }
+export type TheatreFrame =
+  | { kind: 'dialog', speaker: string, text: string }
+  | { kind: 'narration', text: string }
+  | { kind: 'choice', options: { id: string, label: string }[] }
+  | { kind: 'end' }
 
 export interface TheatreControllerCallbacks {
   onCue?: (cue: TheatreCue) => void

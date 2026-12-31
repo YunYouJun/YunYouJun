@@ -7,5 +7,6 @@ export default antfu({
   ignores: ['apps/journey/scripts/xiaoyun/**'],
   rules: {
     'antfu/reasonable-newline': 'off',
+    'style/list-style': 'off',
   },
 })
