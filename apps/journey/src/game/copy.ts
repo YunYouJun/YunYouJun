@@ -1,5 +1,5 @@
 import type { Form } from './journey'
-import type { WorldlineEdgeId } from './layout'
+import type { AchievementId, WorldlineEdgeId } from './layout'
 import { gradHollow, landmarkSpots, propsX, seaStart, start, stations } from './layout'
 
 // Only these story actions require a jump. Both the path and the guided
@@ -468,5 +468,32 @@ export const divergenceMeterCopy = {
     },
   ],
 } as const
+
+export const githubAchievements: Record<AchievementId, { title: string, short: string, tier: string, text: string, href: string, hrefLabel: string }> = {
+  arctic: {
+    title: 'GitHub 成就 · Arctic Code Vault',
+    short: 'Arctic Vault',
+    tier: '2020',
+    text: '2020 年 2 月快照，早期开源代码被封存进了挪威斯瓦尔巴北极冰库。',
+    href: 'https://github.com/YunYouJun?tab=achievements',
+    hrefLabel: '查看 GitHub 成就 ↗',
+  },
+  pullShark: {
+    title: 'GitHub 成就 · Pull Shark ×4',
+    short: 'Pull Shark ×4',
+    tier: '金徽',
+    text: '跨过这座桥，从提 PR 到成为 Element Plus 团队成员，一路合过 1024+ 个 PR。',
+    href: 'https://github.com/YunYouJun?tab=achievements',
+    hrefLabel: '查看 GitHub 成就 ↗',
+  },
+  starstruck: {
+    title: 'GitHub 成就 · Starstruck ×4',
+    short: 'Starstruck ×4',
+    tier: '金徽',
+    text: '小空调、Cook、Valaxy 等开源项目收获了 4096+ Stars——这一颗，是真正的 GitHub Star。',
+    href: 'https://github.com/YunYouJun?tab=achievements',
+    hrefLabel: '查看 GitHub 成就 ↗',
+  },
+}
 
 export const landmarks = landmarkSpots.map(spot => ({ ...spot, ...landmarkCopy[spot.id] }))

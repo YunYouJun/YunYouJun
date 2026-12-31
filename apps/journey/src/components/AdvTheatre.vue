@@ -14,6 +14,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   cue: [cue: TheatreCue]
   reconcile: [stage: TheatreStageState]
+  sound: [kind: 'tick' | 'pin']
   close: []
 }>()
 
@@ -28,6 +29,7 @@ const error = ref('')
 const dialogRef = ref<HTMLElement>()
 const bodyRef = ref<HTMLElement>()
 let noticeTimer: number | undefined
+let cueFired = false
 
 function flash(text: string) {
   notice.value = text
@@ -68,6 +70,7 @@ async function advance() {
   const active = controller.value
   if (!active || !props.active || frame.value?.kind === 'choice')
     return
+  emit('sound', 'tick')
   await applyState(await active.next(), true)
 }
 
@@ -75,13 +78,18 @@ async function pick(id: string) {
   const active = controller.value
   if (!active || !props.active)
     return
-  await applyState(await active.choose(id), true)
+  cueFired = false
+  const next = await active.choose(id)
+  if (!cueFired)
+    emit('sound', 'pin')
+  await applyState(next, true)
 }
 
 function goBack() {
   const active = controller.value
   if (!active || !active.state().canBack)
     return
+  emit('sound', 'tick')
   void applyState(active.back(), true)
   flash('已回退一步')
 }
@@ -90,6 +98,7 @@ function saveSlot() {
   const active = controller.value
   if (!active)
     return
+  emit('sound', 'pin')
   void applyState(active.saveManual(), false)
   flash('已存档')
 }
@@ -101,6 +110,7 @@ function loadSlot() {
   const result = active.restoreSave()
   if (!result)
     return
+  emit('sound', 'pin')
   void applyState(result, true)
   flash(result.usedManual ? '已读取存档' : '已回到分岔口')
 }
@@ -156,7 +166,10 @@ onMounted(async () => {
   window.addEventListener('keydown', onKeydown, true)
   try {
     const created = await createTheatreController(theatreProgram, props.context, {
-      onCue: cue => emit('cue', cue),
+      onCue: (cue) => {
+        cueFired = true
+        emit('cue', cue)
+      },
       onReconcile: stage => emit('reconcile', stage),
     })
     controller.value = created

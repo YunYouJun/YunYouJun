@@ -86,7 +86,7 @@ function onToggle(event: Event, emitKey: 'update:reduced' | 'update:musicMuted' 
             已探访 <em>{{ found }}</em> / {{ landmarksTotal }} 处风景
           </template>
           <template v-else>
-            已收集 <em>{{ count }}</em> / {{ starsTotal }} 颗星星
+            已收集 <em>{{ count }}</em> / {{ starsTotal }} 枚 GitHub 成就
           </template>
         </p>
       </div>

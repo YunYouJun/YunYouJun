@@ -3,11 +3,16 @@ import { stations } from './level'
 
 export const bpm = { seaside: 78, flight: 100, warmth: 90, turn: 92, meadow: 72 }
 export type Mood = keyof typeof bpm
-type Scene = Pick<Journey, 'phase' | 'x'>
+type Scene = Pick<Journey, 'phase' | 'x'> & { returning?: boolean }
 
-export function moodFor({ phase, x }: Scene): Mood {
+const baseMix = 0.85
+const activeBgmGain = 0.62
+
+export function moodFor({ phase, x, returning }: Scene): Mood {
   if (phase === 'home')
     return 'meadow'
+  if (phase === 'turn' && returning)
+    return 'warmth'
   if (phase !== 'trail')
     return phase
   if (x < stations.launch)
@@ -191,15 +196,15 @@ export class Music {
 
   constructor(private ctx: AudioContext, output: AudioNode, noise: AudioBuffer) {
     this.mix = ctx.createGain()
-    this.mix.gain.value = 0.5
+    this.mix.gain.value = baseMix
     this.bgmGain = ctx.createGain()
     this.bgmGain.gain.value = 0
     const compressor = ctx.createDynamicsCompressor()
-    compressor.threshold.value = -17
+    compressor.threshold.value = -15
     compressor.knee.value = 12
-    compressor.ratio.value = 2
+    compressor.ratio.value = 2.5
     compressor.attack.value = 0.012
-    compressor.release.value = 0.32
+    compressor.release.value = 0.3
     this.mix.connect(compressor).connect(this.bgmGain).connect(output)
 
     const delay = ctx.createDelay()
@@ -217,7 +222,7 @@ export class Music {
     this.wind.buffer = noise
     this.wind.loop = true
     this.windFilter = this.lowpass(500)
-    this.wind.connect(this.windFilter).connect(this.breeze).connect(this.mix)
+    this.wind.connect(this.windFilter).connect(this.breeze).connect(compressor)
     this.wind.start()
     this.buses = [this.mix, delay, soft, feedback, compressor, this.bgmGain, this.wind, this.windFilter, this.breeze]
   }
@@ -236,19 +241,20 @@ export class Music {
     this.muted = muted
     const gain = this.bgmGain.gain
     const now = this.ctx.currentTime
+    gain.cancelScheduledValues(now)
     if (muted && this.ctx.state === 'suspended')
       gain.setValueAtTime(0, now)
     else
-      gain.setTargetAtTime(muted ? 0 : 0.18, now, muted ? 0.025 : 0.12)
+      gain.setTargetAtTime(muted ? 0 : activeBgmGain, now, muted ? 0.025 : 0.12)
   }
 
   // Leave room for the attack of a cue, then ease back under its tail.
-  duck(duration: number) {
+  duck(duration: number, ratio = duration < 0.5 ? 0.68 : 0.45) {
     const now = this.ctx.currentTime
     const gain = this.mix.gain
     gain.cancelScheduledValues(now)
-    gain.setTargetAtTime(duration < 0.5 ? 0.18 : 0.34, now, 0.008)
-    gain.setTargetAtTime(0.5, now + duration * 0.45, 0.12)
+    gain.setTargetAtTime(baseMix * ratio, now, 0.015)
+    gain.setTargetAtTime(baseMix, now + Math.max(0.08, duration * 0.45), 0.18)
   }
 
   sync(game: Journey) {
@@ -258,7 +264,8 @@ export class Music {
     const air = breezeFor(game)
     if (air !== this.air) {
       this.air = air
-      this.breeze.gain.setTargetAtTime(air === 'sea' ? 0.072 : air === 'grass' ? 0.035 : 0, now, 0.35)
+      this.breeze.gain.cancelScheduledValues(now)
+      this.breeze.gain.setTargetAtTime(air === 'sea' ? 0.2 : air === 'grass' ? 0.12 : 0, now, 0.35)
     }
     const pulse = nextPulse(this.pulse, moodFor(game), now)
     if (!pulse)

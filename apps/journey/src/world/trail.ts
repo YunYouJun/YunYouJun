@@ -4,6 +4,7 @@ import type { Models } from './models'
 import type { Art } from './textures'
 import {
   AdditiveBlending,
+  CatmullRomCurve3,
   DodecahedronGeometry,
   DoubleSide,
   InstancedMesh,
@@ -15,6 +16,8 @@ import {
   Sprite,
   SpriteMaterial,
   TorusGeometry,
+  TubeGeometry,
+  Vector3,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { birthIsland, clamp, floorAt, gradHollow, platforms, propsX, seaEdge, smooth, stars, start, stations } from '../game/level'
@@ -282,6 +285,86 @@ export function fence(m: Models, parent: Group, length: number, interval = 1.42)
   }
 }
 
+function ivyRail(m: Models, parent: Group, length: number, seed: number) {
+  const rng = randomSource(seed)
+  const stems = ['#3a7a3e', '#488d45']
+  const greens = ['#4f9c46', '#67b854', '#82cc65']
+  const blossoms = ['#fff4c2', '#ffd2dc']
+
+  function addVine(points: Vector3[], radius: number, leafCount: number, bloom = false) {
+    const curve = new CatmullRomCurve3(points)
+    const stem = m.mesh(parent, new TubeGeometry(curve, Math.max(10, points.length * 4), radius, 5, false), stems[rng() > 0.45 ? 0 : 1], [0, 0, 0])
+    stem.userData.ownedGeo = true
+    for (let i = 0; i < leafCount; i++) {
+      const t = (i + 0.25 + rng() * 0.5) / leafCount
+      const p = curve.getPointAt(Math.min(1, Math.max(0, t)))
+      const side = i % 2 === 0 ? 1 : -1
+      const size = 0.85 + rng() * 0.35
+      const leafMesh = m.ball(
+        parent,
+        greens[Math.floor(rng() * greens.length)],
+        [p.x + (rng() - 0.5) * 0.03, p.y + side * (0.03 + rng() * 0.025), Math.min(0.138, Math.max(0.082, p.z + 0.014))],
+        [0.068 * size, 0.045 * size, 0.018],
+      )
+      leafMesh.rotation.set((rng() - 0.5) * 0.55, (rng() - 0.5) * 0.65, side * (0.5 + rng() * 0.55))
+      if (bloom && rng() < 0.16)
+        m.ball(parent, blossoms[rng() > 0.45 ? 0 : 1], [p.x, p.y + 0.03, Math.min(0.138, p.z + 0.024)], [0.024, 0.024, 0.018])
+    }
+  }
+
+  // Upper winding vine along the top rail.
+  const upperSteps = Math.max(6, Math.round(length * 2.2))
+  const upperPts: Vector3[] = []
+  for (let i = 0; i <= upperSteps; i++) {
+    const u = i / upperSteps
+    const x = u * length
+    const y = 0.78 + 0.055 * Math.sin(u * Math.PI * 3.2 + seed * 0.01) + (rng() - 0.5) * 0.04
+    const z = 0.102 + 0.018 * Math.sin(u * Math.PI * 4)
+    upperPts.push(new Vector3(x, y, z))
+  }
+  addVine(upperPts, 0.018, Math.max(12, Math.round(length * 5.2)), true)
+
+  // Lower secondary vine along the bottom rail.
+  const lowerSteps = Math.max(5, Math.round(length * 1.6))
+  const lowerPts: Vector3[] = []
+  for (let i = 0; i <= lowerSteps; i++) {
+    const u = i / lowerSteps
+    const x = length * (0.06 + u * 0.88)
+    const y = 0.28 + 0.048 * Math.cos(u * Math.PI * 2.8 + seed * 0.02)
+    const z = 0.098 + 0.016 * Math.cos(u * Math.PI * 3.5)
+    lowerPts.push(new Vector3(x, y, z))
+  }
+  addVine(lowerPts, 0.015, Math.max(8, Math.round(length * 3.2)), false)
+
+  // Climbing coils spiraling up fence posts.
+  const postFractions = length >= 4 ? [0.02, 0.35, 0.75] : [0.06, 0.88]
+  for (const frac of postFractions) {
+    const px = frac * length
+    const coilPts: Vector3[] = []
+    for (let i = 0; i <= 6; i++) {
+      const u = i / 6
+      const y = 0.06 + u * 1.0
+      const lean = 0.092 * Math.sin(px * 2.2) * y
+      coilPts.push(new Vector3(px + lean + 0.055 * Math.sin(u * Math.PI * 2.4 + frac * 7), y, 0.1 + 0.02 * Math.cos(u * Math.PI * 2.4)))
+    }
+    addVine(coilPts, 0.015, 7, true)
+  }
+
+  // Graceful cascading tendrils draping from the upper rail.
+  const tendrilCount = Math.max(3, Math.round(length * 1.15))
+  for (let i = 0; i < tendrilCount; i++) {
+    const tx = length * ((i + 0.35 + rng() * 0.3) / tendrilCount)
+    const dropY = 0.18 + rng() * 0.26
+    const sway = (rng() - 0.5) * 0.18
+    const pts = [
+      new Vector3(tx, 0.82, 0.112),
+      new Vector3(tx + sway * 0.5, (0.82 + dropY) * 0.56, 0.122),
+      new Vector3(tx + sway, dropY, 0.106),
+    ]
+    addVine(pts, 0.013, 5, i % 2 === 0)
+  }
+}
+
 function directionSign(m: Models, root: Group, x: number) {
   const sign = group(root, x, 0, -0.55)
   sign.rotation.z = -0.045
@@ -403,7 +486,7 @@ function makePlatforms(m: Models, root: Group, art: Art) {
   m.box(stones, earth, [birthIsland.left + islandSpan / 2, -2.89, 1.43], [islandSpan, 2.35, 1.48])
   m.batch(stones)
   const rails = group(root)
-  const fences = [
+  const fences: [number, number, number, number?][] = [
     [seaEdge + 0.45, 0, 7.0],
     [stations.launch + 4.56, 0.88, 2.35],
     [stations.cooling - 1.2, 0.88, 1.05],
@@ -419,12 +502,14 @@ function makePlatforms(m: Models, root: Group, art: Art) {
     [stations.torch + 0.9, 1.12, 1.6],
     [stations.wechat + 0.5, 0.24, 1.9],
     [stations.maintain + 0.1, 0.65, 1.0],
-    [stations.template + 0.2, 0.36, 5.2],
+    [stations.template + 0.2, 0.36, 5.2, 3565],
     [41.4, 0, 2.2],
   ]
-  for (const [x, y, span] of fences) {
+  for (const [x, y, span, ivySeed] of fences) {
     const section = group(rails, x, y, -0.9)
     fence(m, section, span)
+    if (ivySeed)
+      ivyRail(m, section, span, ivySeed)
     m.batch(section)
   }
   directionSign(m, root, start + 2.72)
@@ -640,24 +725,49 @@ export function makeTrail(m: Models, root: Group, art: Art) {
   m.box(mailbox, '#942b23', [0, 0.251, 0.199], [0.47, 0.069, 0.022])
   m.box(mailbox, '#ffbd4c', [0, 0.201, 0.218], [0.49, 0.04, 0.045])
   m.batch(mailbox)
+  const badgeTextures = {
+    arctic: art.ghArctic,
+    pullShark: art.ghPullShark,
+    starstruck: art.ghStarstruck,
+  } as const
+  const badgeAccents = {
+    arctic: { glow: '#7ee8ff', fleck: '#daf6ff' },
+    pullShark: { glow: '#ffd24c', fleck: '#fff5a2' },
+    starstruck: { glow: '#ffb631', fleck: '#fff5a2' },
+  } as const
   const gifts = [
-    ...stars.map(s => ({ ...s, kind: 0 })),
-    { x: stations.envelope, y: 2.69, kind: 2 },
-  ].map(({ x, y, kind }) => {
+    ...stars.map(s => ({ ...s, kind: 0 as const })),
+    { id: undefined, x: stations.envelope, y: 2.69, kind: 2 as const },
+  ].map(({ id, x, y, kind }) => {
     const item = group(root, x, y, 0.17)
-    pickup(art, item, kind, kind ? 1.06 : 0.81)
+    if (kind === 0 && id) {
+      item.userData.keepColor = true
+      const badge = new Mesh(new PlaneGeometry(0.86, 0.86), new MeshBasicMaterial({
+        map: badgeTextures[id],
+        transparent: true,
+        alphaTest: 0.12,
+        side: DoubleSide,
+      }))
+      badge.renderOrder = 3
+      badge.userData.keepColor = true
+      item.add(badge)
+    }
+    else {
+      pickup(art, item, kind, 1.06)
+    }
+    const accent = id ? badgeAccents[id] : undefined
     const glow = new Sprite(new SpriteMaterial({
       map: art.soft,
       transparent: true,
       blending: AdditiveBlending,
       depthWrite: false,
-      color: ['#ffb631', '#caff4f', '#ff7839'][kind],
+      color: accent?.glow ?? '#ff7839',
     }))
     glow.scale.set(1.67, 1.67, 1)
     glow.renderOrder = 1
     item.add(glow)
     const flecks = Array.from({ length: 6 }, (_, j) => {
-      const diamond = m.ball(item, '#fff5a2', [0, 0, 0], [0.016, 0.035, 0.016], true)
+      const diamond = m.ball(item, accent?.fleck ?? '#fff5a2', [0, 0, 0], [0.016, 0.035, 0.016], true)
       diamond.position.set(Math.cos(j * 2.4) * 0.48, Math.sin(j * 2.4) * 0.4, 0.08)
       return diamond
     })

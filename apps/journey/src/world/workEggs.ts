@@ -1499,6 +1499,101 @@ function phpVue(m: Models, root: Group) {
   }
 }
 
+function emeraldTrophy(yaw: number) {
+  return (m: Models, root: Group) => {
+    const trophy = group(root)
+    trophy.rotation.y = yaw
+
+    // Celadon jade optical inner core matching the storybook palette without IBL.
+    const coreMat = new MeshStandardMaterial({
+      color: '#1f7a54',
+      emissive: '#0c3b28',
+      emissiveIntensity: 0.08,
+      roughness: 0.28,
+      metalness: 0.05,
+    })
+    m.box(trophy, coreMat, [0, 0.118, 0], [0.215, 0.185, 0.215], 0.008)
+
+    // Subtle embedded frosted-silver/mint circular magnets inside the acrylic block.
+    const magnetMat = new MeshStandardMaterial({
+      color: '#d4eadf',
+      emissive: '#1e4a38',
+      emissiveIntensity: 0.08,
+      roughness: 0.36,
+      metalness: 0.14,
+      transparent: true,
+      opacity: 0.72,
+    })
+    for (const my of [0.075, 0.16]) {
+      const sideMag = m.mesh(trophy, new CylinderGeometry(0.032, 0.032, 0.014, 16), magnetMat, [-0.105, my, 0.01])
+      sideMag.rotation.z = Math.PI / 2
+      sideMag.castShadow = false
+    }
+    const bottomMag = m.mesh(trophy, new CylinderGeometry(0.044, 0.044, 0.012, 18), magnetMat, [0, 0.025, 0])
+    bottomMag.castShadow = false
+    const socket = m.mesh(trophy, new CylinderGeometry(0.066, 0.066, 0.012, 20), new MeshStandardMaterial({
+      color: '#6ec49c',
+      emissive: '#1c543b',
+      emissiveIntensity: 0.08,
+      roughness: 0.26,
+      metalness: 0.1,
+    }), [0, 0.236, 0])
+    socket.castShadow = false
+
+    // Outer translucent celadon acrylic shell.
+    const shellMat = new MeshStandardMaterial({
+      color: '#3fae7a',
+      emissive: '#12402c',
+      emissiveIntensity: 0.07,
+      roughness: 0.18,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.5,
+      depthWrite: false,
+    })
+    const shell = trim(m.box(trophy, shellMat, [0, 0.118, 0], [0.265, 0.235, 0.265], 0.01))
+    shell.renderOrder = 2
+
+    // Soft jade top-rim highlight frame bars so crystal edges catch the sky without neon glare.
+    const rimMat = new MeshBasicMaterial({ color: '#cfeedd', transparent: true, opacity: 0.45 })
+    const half = 0.132
+    const rimBars = [
+      [[0, 0.232, half], [0.268, 0.008, 0.008]],
+      [[0, 0.232, -half], [0.268, 0.008, 0.008]],
+      [[half, 0.232, 0], [0.008, 0.008, 0.268]],
+      [[-half, 0.232, 0], [0.008, 0.008, 0.268]],
+    ] as const
+    for (const [pos, size] of rimBars)
+      trim(m.box(trophy, rimMat, [...pos], [...size]))
+
+    // Warm matte-gold pedestal disc & minimalist standing figurine (low metalness since scene has no IBL).
+    const goldMat = new MeshStandardMaterial({
+      color: '#f2c95a',
+      emissive: '#785610',
+      emissiveIntensity: 0.18,
+      metalness: 0.14,
+      roughness: 0.38,
+    })
+    m.mesh(trophy, new CylinderGeometry(0.056, 0.058, 0.018, 20), goldMat, [0, 0.244, 0])
+    for (const k of [-1, 1]) {
+      m.box(trophy, goldMat, [k * 0.014, 0.305, 0], [0.016, 0.105, 0.018], 0.006)
+      const arm = m.box(trophy, goldMat, [k * 0.036, 0.394, 0], [0.014, 0.084, 0.016], 0.005)
+      arm.rotation.z = k * 0.04
+    }
+    m.box(trophy, goldMat, [0, 0.398, 0], [0.058, 0.088, 0.026], 0.01)
+    m.mesh(trophy, new CylinderGeometry(0.008, 0.009, 0.014, 10), goldMat, [0, 0.448, 0])
+    m.ball(trophy, goldMat, [0, 0.474, 0], [0.021, 0.027, 0.021])
+
+    // One tiny quiet sunlight glint star near the top-right shoulder/head.
+    const glint = trim(m.mesh(trophy, starGeometry(4), new MeshBasicMaterial({ color: '#fff7be' }), [0.055, 0.465, 0.045]), true)
+    return (_p: number, t: number) => {
+      const pulse = Math.max(0, Math.sin(t * 2.1 + yaw * 5)) ** 4
+      glint.scale.setScalar(0.015 + 0.022 * pulse)
+      glint.rotation.z = t * 0.55 + yaw
+    }
+  }
+}
+
 export function makeWorkEggs(m: Models, scene: Group, art?: Art): (game: Journey, t: number) => void {
   const props = [
     ['csPc', -0.74, csPc],
@@ -1524,12 +1619,15 @@ export function makeWorkEggs(m: Models, scene: Group, art?: Art): (game: Journey
     ['saier', -0.66, saier],
     ['wechatLogo', -0.72, wechat],
     ['wxCheckout', -0.76, checkout],
+    ['wxAward1', -0.68, emeraldTrophy(0.32)],
+    ['wxAward2', -0.64, emeraldTrophy(-0.26)],
     ['wxIcons', -0.74, icons],
     ['wxMockery', -0.76, mockery],
     ['wxXiaowei', -0.76, kiosk],
     ['yunTodo', -0.60, yunTodo],
     ['yunPad', -0.64, buildYunPadDiorama],
     ['bbq', -0.66, bbq],
+    ['wxAward3', -0.68, emeraldTrophy(0.36)],
   ] as const
   const updates = props.map(([key, z, build]) => {
     const x = propsX[key]
@@ -1537,13 +1635,14 @@ export function makeWorkEggs(m: Models, scene: Group, art?: Art): (game: Journey
     const root = group(scene, x, ground, z)
     const animate = build(m, root, art)
     m.batch(root)
-    const id = key === 'wechatLogo' ? 'mailbox' : key
     return (game: Journey, t: number) => {
       const visible = inTrailRange(game.x, x)
       root.visible = visible
       if (!visible && game.time > 0)
         return
-      const p = game.pulse(id, key === 'erhu' ? erhuDuration : 1)
+      const p = key === 'wxAward1' || key === 'wxAward2' || key === 'wxAward3'
+        ? 0
+        : game.pulse(key === 'wechatLogo' ? 'mailbox' : key, key === 'erhu' ? erhuDuration : 1)
       const bounce = p * Math.sin((1 - p) * turn * 2)
       root.scale.set(1 - bounce * 0.065, 1 + bounce * 0.135, 1 - bounce * 0.065)
       if (key === 'wxXiaowei')

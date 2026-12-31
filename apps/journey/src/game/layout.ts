@@ -88,10 +88,12 @@ export const platforms = [
 ] as const
 
 export const stars = [
-  { x: stations.joystick, y: 1.8 },
-  { x: (stations.bridgeStart + stations.bridgeEnd) / 2, y: 1.85 },
-  { x: stations.envelope + 2.65, y: 2.08 },
-]
+  { id: 'arctic', x: stations.joystick, y: 1.8 },
+  { id: 'pullShark', x: (stations.bridgeStart + stations.bridgeEnd) / 2, y: 1.85 },
+  { id: 'starstruck', x: stations.envelope + 2.65, y: 2.08 },
+] as const
+
+export type AchievementId = typeof stars[number]['id']
 
 // Share the prop centres between the stage, contact shadows and touch zones.
 export const propsX = {
@@ -137,13 +139,13 @@ export const propsX = {
   wxMockery: 28.70,
   hospital: stations.hospital + 1.55,
   wxXiaowei: 31.85,
+  wxAward3: 32.42,
   scooter: stations.scooter + 1.5,
   puppy: 35.65,
   akui: 40.5,
   yunTodo: 41.55,
   yunPad: 42.65,
   bbq: 43.75,
-  wxAward3: 44.48,
 } as const
 
 export const storyStops = {

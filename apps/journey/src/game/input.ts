@@ -92,8 +92,10 @@ export function useInput(game: Journey, { active, pause, toggleBag, pickBag, unl
     if (!active() || (e.code === 'Space' && e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible')))
       return
     if (e.code === 'KeyC') {
-      if (!e.repeat)
+      if (!e.repeat) {
+        unlock()
         cyclePin()
+      }
       return
     }
     if (e.code === 'KeyF') {

@@ -93,38 +93,28 @@ export const erquanPhrase: readonly ErhuNote[] = buildErquanPhrase()
 const lastErhuNote = erquanPhrase[erquanPhrase.length - 1]
 export const erhuDuration = lastErhuNote.offset + lastErhuNote.dur + 0.35
 
-// A short gust, a rustle, a whistle or a glassy ping. No audio downloads.
-const effects: Record<Effect, [number, number, number, number]> = {
-  jump: [320, 860, 0.17, 0.052],
-  land: [152, 76, 0.13, 0.18],
-  star: [1020, 1840, 0.33, 0.078],
-  wind: [490, 1450, 1.02, 0.17],
-  grow: [170, 1310, 0.93, 0.12],
-  letter: [1820, 520, 0.5, 0.11],
-  turn: [200, 1250, 4.95, 0.12],
-  return: [350, 150, 0.26, 0.09],
-  discover: [780, 1130, 0.52, 0.065],
-  change: [470, 2210, 0.49, 0.08],
-  poke: [680, 1220, 0.2, 0.068],
-  zip: [1900, 6100, 0.21, 0.13],
-  splash: [1200, 240, 0.52, 0.17],
-  mount: [587, 880, 0.24, 0.068],
-  dismount: [740, 523, 0.22, 0.062],
-  coin: [1175, 2093, 0.42, 0.078],
-  erhu: [N1, N1H, erhuDuration, 0.09],
-  door: [523, 1047, 0.45, 0.072],
-}
+type PauseCue = 'zip' | 'page'
+type TimerHandle = ReturnType<typeof setTimeout>
 
 export class Sounds {
   private context?: AudioContext
   private master?: GainNode
+  private limiter?: DynamicsCompressorNode
   private music?: Music
   private noise?: AudioBuffer
   private playing = new Set<AudioScheduledSourceNode>()
   private erhuStop?: () => void
   private climaxStop?: () => void
   private turnBufferPromise?: Promise<AudioBuffer | undefined>
-  private suspendTimer?: number
+  private turnTag?: 'forward' | 'back'
+  private lastStrideStep = -1
+  private lastFootstepTime = -1
+  private lastNightMode?: boolean
+  private lastChangeAt = -1
+  private scooterOsc?: OscillatorNode
+  private scooterFilter?: BiquadFilterNode
+  private scooterGain?: GainNode
+  private suspendTimer?: TimerHandle
   private paused = false
   private silent = false
   musicMuted = false
@@ -144,52 +134,145 @@ export class Sounds {
     this.music?.setMuted(value)
   }
 
-  unlock() {
-    if (this.muted || !window.AudioContext)
-      return
-    const context = this.context ??= new AudioContext()
+  private ensureMaster(context: AudioContext, initialGain: number) {
     if (!this.master) {
       this.master = context.createGain()
-      this.master.gain.value = 0
-      this.master.connect(context.destination)
-      this.paused = true
+      this.master.gain.value = initialGain
+      const limiter = context.createDynamicsCompressor()
+      limiter.threshold.value = -3
+      limiter.knee.value = 6
+      limiter.ratio.value = 20
+      limiter.attack.value = 0.003
+      limiter.release.value = 0.1
+      this.limiter = limiter
+      this.master.connect(limiter).connect(context.destination)
+      return true
     }
-    const resuming = this.paused
-    if (resuming) {
+    return false
+  }
+
+  unlock() {
+    if (this.muted || !globalThis.AudioContext)
+      return
+    const context = this.context ??= new globalThis.AudioContext()
+    if (this.ensureMaster(context, 1)) {
       this.paused = false
-      window.clearTimeout(this.suspendTimer)
-      this.master.gain.setTargetAtTime(1, context.currentTime, 0.035)
     }
-    if (resuming || context.state === 'suspended')
+    else if (this.paused) {
+      this.paused = false
+      if (this.suspendTimer !== undefined) {
+        globalThis.clearTimeout(this.suspendTimer)
+        this.suspendTimer = undefined
+      }
+      const now = context.currentTime
+      this.master!.gain.cancelScheduledValues(now)
+      this.master!.gain.setTargetAtTime(1, now, 0.02)
+    }
+    if (context.state === 'suspended')
       void context.resume().catch(e => this.report(context, e))
   }
 
   sync(game: Journey) {
-    if (!this.context || !this.master || this.paused || this.muted || this.musicMuted)
+    const ctx = this.context
+    if (!ctx || !this.master || this.paused || this.muted)
+      return
+    const now = ctx.currentTime
+
+    if (this.lastNightMode === undefined) {
+      this.lastNightMode = game.nightMode
+    }
+    else if (this.lastNightMode !== game.nightMode) {
+      this.lastNightMode = game.nightMode
+      if (this.lastChangeAt < 0 || now - this.lastChangeAt >= 0.25)
+        this.play('change')
+    }
+
+    // Catch up camera transition audio when a turn starts before the first user gesture (e.g. ?preview=turn).
+    if (game.phase !== 'turn') {
+      this.turnTag = undefined
+    }
+    else if (!game.returning && this.turnTag !== 'forward' && game.turn < 0.85) {
+      this.turnTag = 'forward'
+      this.playTurnClimax(ctx, game.turn)
+    }
+    else if (game.returning && this.turnTag !== 'back' && game.turn > 0.15) {
+      this.turnTag = 'back'
+      this.playTurnBack(ctx, 1 - game.turn)
+    }
+
+    // Soft stride-synced footsteps across trail, meadow, and home interior.
+    if (game.phase !== 'turn' && game.grounded && !game.riding && !game.inSea && !game.climbing && game.run > 0.25) {
+      const stepIndex = Math.floor(game.stride / Math.PI)
+      if (this.lastStrideStep >= 0 && stepIndex !== this.lastStrideStep && (this.lastFootstepTime < 0 || now - this.lastFootstepTime >= 0.2)) {
+        this.playFootstep(ctx, game.phase)
+        this.lastFootstepTime = now
+      }
+      this.lastStrideStep = stepIndex
+    }
+    else {
+      this.lastStrideStep = -1
+    }
+
+    this.syncScooter(ctx, game)
+
+    if (this.musicMuted)
       return
     if (!this.music) {
-      this.music = new Music(this.context, this.master, this.noiseBuffer(this.context))
+      this.music = new Music(ctx, this.master, this.noiseBuffer(ctx))
       this.music.setMuted(false)
     }
     this.music.sync(game)
   }
 
-  pause(zip = false) {
-    if (zip) {
-      this.unlock()
-      this.play('zip')
+  pause(cue?: boolean | PauseCue) {
+    const pauseCue: PauseCue | undefined = cue === true ? 'zip' : cue === false ? undefined : cue
+    if (pauseCue && !this.muted && globalThis.AudioContext) {
+      const context = this.context ??= new globalThis.AudioContext()
+      if (this.ensureMaster(context, 0))
+        this.paused = true
+      if (this.suspendTimer !== undefined) {
+        globalThis.clearTimeout(this.suspendTimer)
+        this.suspendTimer = undefined
+      }
+      if (context.state === 'suspended')
+        void context.resume().catch(e => this.report(context, e))
+      if (pauseCue === 'zip')
+        this.playZip(context, context.destination)
+      else
+        this.playPage(context, context.destination)
+      if (!this.paused) {
+        this.paused = true
+        const now = context.currentTime
+        this.master!.gain.cancelScheduledValues(now)
+        this.master!.gain.setTargetAtTime(0, now, 0.016)
+        this.silenceScooter(now)
+      }
+      const tailMs = (pauseCue === 'zip' ? 0.24 : 0.22) * 1000 + 50
+      this.suspendTimer = globalThis.setTimeout(() => {
+        this.suspendTimer = undefined
+        if (this.muted)
+          this.stop()
+        void context.suspend().catch(e => this.report(context, e))
+      }, tailMs)
+      return
     }
     const context = this.context
     if (!context || !this.master || this.paused)
       return
     this.paused = true
+    const now = context.currentTime
     // Fade both buses before freezing the audio clock, including note tails.
-    this.master.gain.setTargetAtTime(0, context.currentTime, 0.016)
-    this.suspendTimer = window.setTimeout(() => {
+    this.master.gain.cancelScheduledValues(now)
+    this.master.gain.setTargetAtTime(0, now, 0.016)
+    this.silenceScooter(now)
+    if (this.suspendTimer !== undefined)
+      globalThis.clearTimeout(this.suspendTimer)
+    this.suspendTimer = globalThis.setTimeout(() => {
+      this.suspendTimer = undefined
       if (this.muted)
         this.stop()
       void context.suspend().catch(e => this.report(context, e))
-    }, zip ? effects.zip[2] * 1000 + 40 : 120)
+    }, 120)
   }
 
   private report(context: AudioContext, e: unknown) {
@@ -200,7 +283,7 @@ export class Sounds {
 
   private noiseBuffer(ctx: AudioContext) {
     if (!this.noise) {
-      this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)
+      this.noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate)
       const data = this.noise.getChannelData(0)
       for (let i = 0; i < data.length; i++)
         data[i] = Math.random() * 2 - 1
@@ -208,7 +291,7 @@ export class Sounds {
     return this.noise
   }
 
-  private start(source: AudioScheduledSourceNode, end: number, ...nodes: AudioNode[]) {
+  private start(source: AudioScheduledSourceNode, startAt: number, end: number, ...nodes: AudioNode[]) {
     this.playing.add(source)
     source.onended = () => {
       this.playing.delete(source)
@@ -216,8 +299,146 @@ export class Sounds {
       for (const node of nodes)
         node.disconnect()
     }
-    source.start()
-    source.stop(end)
+    source.start(startAt)
+    source.stop(Math.max(end, startAt + 0.01))
+  }
+
+  private playTone(
+    ctx: AudioContext,
+    dest: AudioNode,
+    type: OscillatorType,
+    fromFreq: number,
+    toFreq: number,
+    startAt: number,
+    duration: number,
+    volume: number,
+    attackRatio = 0.08,
+  ) {
+    const end = startAt + duration
+    const osc = ctx.createOscillator()
+    osc.type = type
+    osc.frequency.setValueAtTime(Math.max(20, fromFreq), startAt)
+    if (toFreq !== fromFreq)
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, toFreq), end)
+    const env = ctx.createGain()
+    env.gain.setValueAtTime(0.0001, startAt)
+    env.gain.linearRampToValueAtTime(volume, startAt + Math.min(duration * attackRatio, 0.04))
+    env.gain.exponentialRampToValueAtTime(0.0001, end)
+    osc.connect(env).connect(dest)
+    this.start(osc, startAt, end + 0.01, env)
+  }
+
+  private playArpeggio(
+    ctx: AudioContext,
+    dest: AudioNode,
+    notes: readonly number[],
+    startAt: number,
+    spacing: number,
+    noteDur: number,
+    finalDur: number,
+    volume: number,
+    primaryType: OscillatorType = 'triangle',
+    shimmer = true,
+  ) {
+    notes.forEach((freq, i) => {
+      const at = startAt + i * spacing
+      const isLast = i === notes.length - 1
+      const dur = isLast ? finalDur : noteDur
+      const gain = isLast ? volume * 1.05 : volume * (0.88 + 0.04 * i)
+      this.playTone(ctx, dest, isLast && shimmer ? 'sine' : primaryType, freq, freq, at, dur, gain, 0.06)
+      if (shimmer)
+        this.playTone(ctx, dest, 'sine', freq * 2, freq * 2, at, dur * 0.6, gain * 0.22, 0.05)
+    })
+  }
+
+  private playNoiseSweep(
+    ctx: AudioContext,
+    dest: AudioNode,
+    fromFreq: number,
+    midFreq: number,
+    toFreq: number,
+    q: number,
+    startAt: number,
+    duration: number,
+    volume: number,
+    attackRatio = 0.14,
+  ) {
+    const end = startAt + duration
+    const source = ctx.createBufferSource()
+    source.buffer = this.noiseBuffer(ctx)
+    source.loop = true
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'bandpass'
+    filter.Q.value = q
+    filter.frequency.setValueAtTime(Math.max(40, fromFreq), startAt)
+    if (midFreq !== fromFreq && midFreq !== toFreq) {
+      filter.frequency.exponentialRampToValueAtTime(Math.max(40, midFreq), startAt + duration * 0.48)
+      filter.frequency.exponentialRampToValueAtTime(Math.max(40, toFreq), end)
+    }
+    else if (toFreq !== fromFreq) {
+      filter.frequency.exponentialRampToValueAtTime(Math.max(40, toFreq), end)
+    }
+    const env = ctx.createGain()
+    env.gain.setValueAtTime(0.0001, startAt)
+    env.gain.linearRampToValueAtTime(volume, startAt + duration * attackRatio)
+    env.gain.exponentialRampToValueAtTime(0.0001, end)
+    source.connect(filter).connect(env).connect(dest)
+    this.start(source, startAt, end + 0.01, filter, env)
+  }
+
+  private syncScooter(ctx: AudioContext, game: Journey) {
+    const active = game.riding && !game.inSea && game.phase !== 'turn' && !this.paused && !this.muted
+    if (!active && !this.scooterGain)
+      return
+    const now = ctx.currentTime
+    if (active && !this.scooterOsc && this.master) {
+      const osc = ctx.createOscillator()
+      osc.type = 'triangle'
+      osc.frequency.value = 115
+      const filter = ctx.createBiquadFilter()
+      filter.type = 'lowpass'
+      filter.frequency.value = 320
+      const gain = ctx.createGain()
+      gain.gain.value = 0
+      osc.connect(filter).connect(gain).connect(this.master)
+      osc.start()
+      this.scooterOsc = osc
+      this.scooterFilter = filter
+      this.scooterGain = gain
+    }
+    if (!this.scooterOsc || !this.scooterGain)
+      return
+    if (active) {
+      const targetFreq = 115 + 75 * game.run
+      const targetGain = game.run > 0.06 ? 0.032 * game.run : 0
+      this.scooterOsc.frequency.setTargetAtTime(targetFreq, now, 0.06)
+      this.scooterGain.gain.setTargetAtTime(targetGain, now, 0.06)
+    }
+    else {
+      this.scooterGain.gain.setTargetAtTime(0, now, 0.05)
+    }
+  }
+
+  private silenceScooter(now: number) {
+    if (!this.scooterGain)
+      return
+    this.scooterGain.gain.cancelScheduledValues(now)
+    this.scooterGain.gain.setTargetAtTime(0, now, 0.015)
+  }
+
+  private disposeScooter() {
+    if (this.scooterOsc) {
+      try {
+        this.scooterOsc.stop()
+      }
+      catch {}
+      this.scooterOsc.disconnect()
+      this.scooterOsc = undefined
+    }
+    this.scooterFilter?.disconnect()
+    this.scooterFilter = undefined
+    this.scooterGain?.disconnect()
+    this.scooterGain = undefined
   }
 
   stop() {
@@ -225,20 +446,77 @@ export class Sounds {
     this.erhuStop = undefined
     this.climaxStop?.()
     this.climaxStop = undefined
+    this.turnTag = undefined
+    this.lastStrideStep = -1
+    this.lastFootstepTime = -1
+    this.lastNightMode = undefined
+    this.lastChangeAt = -1
+    this.disposeScooter()
     this.music?.dispose()
     this.music = undefined
     for (const source of this.playing) {
-      source.stop()
+      try {
+        source.stop()
+      }
+      catch {}
       source.disconnect()
     }
     this.playing.clear()
+  }
+
+  private playFootstep(ctx: AudioContext, phase: Journey['phase']) {
+    if (!this.master)
+      return
+    const now = ctx.currentTime
+    const jitter = 0.94 + Math.random() * 0.12
+    if (phase === 'home') {
+      this.playTone(ctx, this.master, 'sine', 190 * jitter, 110 * jitter, now, 0.055, 0.06, 0.08)
+    }
+    else if (phase === 'meadow') {
+      this.playTone(ctx, this.master, 'sine', 105 * jitter, 65 * jitter, now, 0.075, 0.04, 0.12)
+      this.playNoiseSweep(ctx, this.master, 650 * jitter, 520 * jitter, 320 * jitter, 0.7, now, 0.075, 0.055, 0.18)
+    }
+    else {
+      this.playTone(ctx, this.master, 'sine', 130 * jitter, 70 * jitter, now, 0.065, 0.065, 0.1)
+      this.playNoiseSweep(ctx, this.master, 520 * jitter, 420 * jitter, 240 * jitter, 0.7, now, 0.065, 0.045, 0.16)
+    }
+  }
+
+  private playZip(ctx: AudioContext, dest: AudioNode) {
+    const start = ctx.currentTime
+    const duration = 0.24
+    const end = start + duration
+    const source = ctx.createBufferSource()
+    source.buffer = this.noiseBuffer(ctx)
+    source.loop = true
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'bandpass'
+    filter.Q.value = 0.8
+    filter.frequency.setValueAtTime(2400, start)
+    filter.frequency.exponentialRampToValueAtTime(5800, start + duration * 0.82)
+    const env = ctx.createGain()
+    env.gain.setValueAtTime(0.0001, start)
+    for (let i = 0; i < 14; i++) {
+      const t = start + i * 0.014
+      env.gain.linearRampToValueAtTime(i === 13 ? 0.48 : 0.38, t + 0.003)
+      env.gain.linearRampToValueAtTime(0.04, t + 0.013)
+    }
+    env.gain.exponentialRampToValueAtTime(0.0001, end)
+    source.connect(filter).connect(env).connect(dest)
+    this.start(source, start, end + 0.01, filter, env)
+    this.playTone(ctx, dest, 'sine', 3200, 2600, start + 0.185, 0.055, 0.075, 0.08)
+  }
+
+  private playPage(ctx: AudioContext, dest: AudioNode) {
+    const start = ctx.currentTime
+    this.playNoiseSweep(ctx, dest, 1400, 2600, 900, 0.6, start, 0.22, 0.3, 0.22)
   }
 
   private playErhu(ctx: AudioContext, start: number) {
     this.erhuStop?.()
     const total = erhuDuration
     const end = start + total
-    this.music?.duck(total)
+    this.music?.duck(total, 0.16)
 
     const out = ctx.createGain()
     out.gain.setValueAtTime(0.0001, start)
@@ -407,7 +685,7 @@ export class Sounds {
     return this.turnBufferPromise
   }
 
-  private playTurnClimax(ctx: AudioContext) {
+  private playTurnClimax(ctx: AudioContext, progress = 0) {
     this.climaxStop?.()
     if (turnClimaxConfig.url) {
       let cancelled = false
@@ -420,9 +698,10 @@ export class Sounds {
       }
       this.climaxStop = cancel
       void this.loadTurnBuffer(ctx).then((buffer) => {
-        if (cancelled || !buffer || !this.master || this.muted || this.paused) {
-          if (!buffer && !cancelled)
-            this.playTurnSynthSwell(ctx)
+        if (cancelled || !this.master || this.muted || this.paused)
+          return
+        if (!buffer) {
+          this.playTurnSynthSwell(ctx, progress)
           return
         }
         const queryStart = typeof window !== 'undefined'
@@ -440,7 +719,7 @@ export class Sounds {
         gain.gain.setValueAtTime(turnClimaxConfig.volume, Math.max(now + 0.5, now + dur - turnClimaxConfig.fadeOutSec))
         gain.gain.exponentialRampToValueAtTime(0.0001, now + dur)
         source.connect(gain).connect(this.master)
-        this.music?.duck(Math.min(dur, 12))
+        this.music?.duck(Math.min(dur, 12), 0.12)
         stopSource = () => {
           this.playing.delete(source)
           try {
@@ -460,145 +739,290 @@ export class Sounds {
       })
       return
     }
-    this.playTurnSynthSwell(ctx)
+    this.playTurnSynthSwell(ctx, progress)
   }
 
-  private playTurnSynthSwell(ctx: AudioContext) {
+  private playTurnSynthSwell(ctx: AudioContext, progress = 0) {
     if (!this.master)
       return
     const now = ctx.currentTime
-    const dur = 5.4
+    const dur = Math.max(1.8, 5.2 * (1 - progress))
     const end = now + dur
-    const chord = [174.61, 220.0, 261.63, 329.63, 392.0, 523.25] // Lush Fmaj9 sunset swell.
-    const gain = ctx.createGain()
-    gain.gain.setValueAtTime(0.0001, now)
-    gain.gain.linearRampToValueAtTime(0.11, now + 1.8)
-    gain.gain.setValueAtTime(0.105, now + 3.2)
-    gain.gain.exponentialRampToValueAtTime(0.0001, end)
-    const lp = ctx.createBiquadFilter()
-    lp.type = 'lowpass'
-    lp.frequency.setValueAtTime(420, now)
-    lp.frequency.exponentialRampToValueAtTime(2200, now + 2.4)
-    lp.frequency.exponentialRampToValueAtTime(980, end)
-    gain.connect(lp).connect(this.master)
-    const oscs: OscillatorNode[] = []
+
+    // Let Music's own 2-bar turn arpeggio lead harmonically; layer airy horizon wind and arrival bells.
+    const wind = ctx.createBufferSource()
+    wind.buffer = this.noiseBuffer(ctx)
+    wind.loop = true
+    const windFilter = ctx.createBiquadFilter()
+    windFilter.type = 'bandpass'
+    windFilter.Q.value = 0.7
+    windFilter.frequency.setValueAtTime(260, now)
+    windFilter.frequency.exponentialRampToValueAtTime(1350, now + dur * 0.55)
+    windFilter.frequency.exponentialRampToValueAtTime(520, end)
+    const windEnv = ctx.createGain()
+    windEnv.gain.setValueAtTime(0.0001, now)
+    windEnv.gain.linearRampToValueAtTime(0.2, now + dur * 0.45)
+    windEnv.gain.exponentialRampToValueAtTime(0.0001, end)
+    wind.connect(windFilter).connect(windEnv).connect(this.master)
+
+    // Golden arrival bell as the 3D meadow unfolds.
+    const bellAt = now + Math.max(0.15, dur * 0.68)
+    const bellDur = Math.max(0.8, end - bellAt + 0.35)
+    const bellNodes: AudioNode[] = []
+    const bellSources: AudioScheduledSourceNode[] = []
+    for (const [freq, vol, delay] of [[1046.5, 0.11, 0], [1396.91, 0.09, 0.14]] as const) {
+      const osc = ctx.createOscillator()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(freq, bellAt + delay)
+      const env = ctx.createGain()
+      env.gain.setValueAtTime(0.0001, bellAt + delay)
+      env.gain.linearRampToValueAtTime(vol, bellAt + delay + 0.025)
+      env.gain.exponentialRampToValueAtTime(0.0001, bellAt + delay + bellDur)
+      osc.connect(env).connect(this.master)
+      bellNodes.push(osc, env)
+      bellSources.push(osc)
+    }
+
+    const nodes: AudioNode[] = [wind, windFilter, windEnv, ...bellNodes]
+    const sources: AudioScheduledSourceNode[] = [wind, ...bellSources]
     let stopped = false
     const cleanup = () => {
       if (stopped)
         return
       stopped = true
-      for (const o of oscs) {
-        this.playing.delete(o)
+      for (const s of sources) {
+        this.playing.delete(s)
         try {
-          o.stop()
+          s.stop()
         }
         catch {}
-        o.disconnect()
       }
-      gain.disconnect()
-      lp.disconnect()
+      for (const n of nodes)
+        n.disconnect()
       if (this.climaxStop === cleanup)
         this.climaxStop = undefined
     }
     this.climaxStop = cleanup
-    chord.forEach((freq, i) => {
-      const osc = ctx.createOscillator()
-      osc.type = i < 2 ? 'triangle' : 'sine'
-      osc.frequency.value = freq
-      osc.detune.value = (i % 2 ? 1 : -1) * 5
-      osc.connect(gain)
+    this.playing.add(wind)
+    wind.start(now)
+    wind.stop(end + 0.05)
+    bellSources.forEach((osc, i) => {
+      const delay = i * 0.14
       this.playing.add(osc)
-      oscs.push(osc)
-      osc.start(now + i * 0.08)
-      osc.stop(end + 0.05)
+      osc.start(bellAt + delay)
+      osc.stop(bellAt + delay + bellDur + 0.02)
     })
-    oscs[0].onended = cleanup
+    bellSources[bellSources.length - 1].onended = cleanup
+  }
+
+  private playTurnBack(ctx: AudioContext, progress = 0) {
+    if (!this.master)
+      return
+    this.climaxStop?.()
+    this.music?.duck(Math.max(1.2, 2.8 * (1 - progress)), 0.68)
+    const now = ctx.currentTime
+    const dur = Math.max(1.4, 3.0 * (1 - progress))
+    const end = now + dur
+
+    const wind = ctx.createBufferSource()
+    wind.buffer = this.noiseBuffer(ctx)
+    wind.loop = true
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'bandpass'
+    filter.Q.value = 0.7
+    filter.frequency.setValueAtTime(1100, now)
+    filter.frequency.exponentialRampToValueAtTime(320, end)
+    const windEnv = ctx.createGain()
+    windEnv.gain.setValueAtTime(0.0001, now)
+    windEnv.gain.linearRampToValueAtTime(0.18, now + dur * 0.25)
+    windEnv.gain.exponentialRampToValueAtTime(0.0001, end)
+    wind.connect(filter).connect(windEnv).connect(this.master)
+
+    const descending = [698.46, 523.25, 440.0, 349.23] // F5 -> C5 -> A4 -> F4
+    const spacing = Math.min(0.42, (dur * 0.55) / descending.length)
+    const sources: AudioScheduledSourceNode[] = [wind]
+    const nodes: AudioNode[] = [wind, filter, windEnv]
+    let stopped = false
+    const cleanup = () => {
+      if (stopped)
+        return
+      stopped = true
+      for (const s of sources) {
+        this.playing.delete(s)
+        try {
+          s.stop()
+        }
+        catch {}
+      }
+      for (const n of nodes)
+        n.disconnect()
+      if (this.climaxStop === cleanup)
+        this.climaxStop = undefined
+    }
+    this.climaxStop = cleanup
+    this.playing.add(wind)
+    wind.start(now)
+    wind.stop(end + 0.08)
+
+    descending.forEach((freq, i) => {
+      const at = now + 0.06 + i * spacing
+      const noteEnd = Math.min(end, at + 0.95)
+      const osc = ctx.createOscillator()
+      osc.type = i % 2 === 0 ? 'triangle' : 'sine'
+      osc.frequency.setValueAtTime(freq, at)
+      const env = ctx.createGain()
+      env.gain.setValueAtTime(0.0001, at)
+      env.gain.linearRampToValueAtTime(0.14 - i * 0.015, at + 0.035)
+      env.gain.exponentialRampToValueAtTime(0.0001, noteEnd)
+      osc.connect(env).connect(this.master!)
+      sources.push(osc)
+      nodes.push(osc, env)
+      this.playing.add(osc)
+      osc.start(at)
+      osc.stop(noteEnd + 0.02)
+    })
+    wind.onended = cleanup
   }
 
   play(event: Effect) {
     const ctx = this.context
     if (!ctx || !this.master || this.muted || this.paused)
       return
-    const [from, to, duration, volume] = effects[event]
-    this.music?.duck(duration)
-    const start = ctx.currentTime
-    const end = start + duration
-    const envelope = ctx.createGain()
-    envelope.gain.setValueAtTime(0, start)
-    if (event === 'zip') {
-      // Short noise pulses for the teeth, with a sharper final stop.
-      for (let i = 0; i < 14; i++) {
-        const t = start + i * 0.014
-        envelope.gain.linearRampToValueAtTime(i === 13 ? volume * 1.5 : volume, t + 0.003)
-        envelope.gain.linearRampToValueAtTime(volume * 0.1, t + 0.013)
+    const dest = this.master
+    const now = ctx.currentTime
+
+    switch (event) {
+      case 'jump':
+        this.music?.duck(0.18, 0.78)
+        this.playTone(ctx, dest, 'triangle', 340, 680, now, 0.18, 0.16, 0.09)
+        this.playTone(ctx, dest, 'sine', 680, 1360, now, 0.14, 0.055, 0.08)
+        return
+      case 'land':
+        this.playTone(ctx, dest, 'sine', 145, 58, now, 0.09, 0.22, 0.08)
+        this.playNoiseSweep(ctx, dest, 450, 450, 180, 0.7, now, 0.08, 0.16, 0.12)
+        return
+      case 'star':
+        this.music?.duck(0.48, 0.72)
+        this.playArpeggio(ctx, dest, [880, 1046.5, 1396.91], now, 0.055, 0.22, 0.48, 0.18, 'sine', true)
+        return
+      case 'wind':
+        this.music?.duck(1.05, 0.55)
+        this.playNoiseSweep(ctx, dest, 380, 1350, 620, 0.6, now, 1.05, 0.4, 0.24)
+        this.playTone(ctx, dest, 'triangle', 349.23, 349.23, now, 1.05, 0.045, 0.32)
+        this.playTone(ctx, dest, 'sine', 523.25, 523.25, now, 1.05, 0.035, 0.32)
+        return
+      case 'grow':
+        this.music?.duck(1.0, 0.6)
+        this.playArpeggio(ctx, dest, [349.23, 440, 523.25, 659.25, 698.46], now, 0.075, 0.42, 0.7, 0.18, 'triangle', true)
+        this.playNoiseSweep(ctx, dest, 320, 920, 1450, 0.6, now, 0.9, 0.16, 0.28)
+        return
+      case 'letter':
+        this.music?.duck(0.55, 0.68)
+        this.playNoiseSweep(ctx, dest, 1600, 1600, 900, 0.7, now, 0.11, 0.3, 0.18)
+        this.playNoiseSweep(ctx, dest, 1600, 1600, 900, 0.7, now + 0.11, 0.12, 0.26, 0.18)
+        this.playTone(ctx, dest, 'triangle', 523.25, 523.25, now + 0.09, 0.28, 0.15, 0.06)
+        this.playTone(ctx, dest, 'sine', 783.99, 783.99, now + 0.19, 0.36, 0.18, 0.06)
+        return
+      case 'turn':
+        this.turnTag = 'forward'
+        this.playTurnClimax(ctx, 0)
+        return
+      case 'turnBack':
+        this.turnTag = 'back'
+        this.playTurnBack(ctx, 0)
+        return
+      case 'return':
+        this.music?.duck(0.3, 0.72)
+        this.playTone(ctx, dest, 'triangle', 329.63, 261.63, now, 0.3, 0.18, 0.09)
+        this.playNoiseSweep(ctx, dest, 420, 420, 180, 0.7, now, 0.28, 0.2, 0.16)
+        return
+      case 'discover':
+        this.music?.duck(0.7, 0.65)
+        this.playArpeggio(ctx, dest, [349.23, 440, 523.25, 783.99], now, 0.065, 0.32, 0.5, 0.19, 'triangle', true)
+        return
+      case 'change':
+        this.lastChangeAt = now
+        this.music?.duck(0.5, 0.7)
+        this.playArpeggio(ctx, dest, [523.25, 698.46, 880, 1046.5], now, 0.045, 0.22, 0.36, 0.18, 'sine', true)
+        this.playNoiseSweep(ctx, dest, 1100, 2400, 1800, 0.6, now, 0.48, 0.14, 0.2)
+        return
+      case 'poke': {
+        this.music?.duck(0.22, 0.82)
+        const pitch = 0.97 + Math.random() * 0.06
+        this.playTone(ctx, dest, 'triangle', 698.46 * pitch, 698.46 * pitch, now, 0.11, 0.16, 0.06)
+        this.playTone(ctx, dest, 'sine', 880 * pitch, 880 * pitch, now + 0.055, 0.165, 0.17, 0.06)
+        return
       }
+      case 'zip':
+        this.playZip(ctx, dest)
+        return
+      case 'page':
+        this.playPage(ctx, dest)
+        return
+      case 'splash':
+        this.music?.duck(0.52, 0.65)
+        this.playTone(ctx, dest, 'sine', 260, 85, now, 0.14, 0.22, 0.07)
+        this.playNoiseSweep(ctx, dest, 1800, 920, 340, 0.6, now, 0.52, 0.42, 0.09)
+        ;[760, 980, 1240].forEach((freq, i) => {
+          this.playTone(ctx, dest, 'sine', freq, freq * 1.18, now + 0.09 + i * 0.085, 0.09, 0.085, 0.1)
+        })
+        return
+      case 'mount':
+        this.music?.duck(0.32, 0.75)
+        this.playArpeggio(ctx, dest, [587.33, 739.99, 880], now, 0.06, 0.15, 0.26, 0.17, 'triangle', false)
+        return
+      case 'dismount':
+        this.music?.duck(0.28, 0.78)
+        this.playTone(ctx, dest, 'sine', 180, 95, now, 0.06, 0.14, 0.08)
+        this.playArpeggio(ctx, dest, [880, 698.46, 587.33], now + 0.02, 0.06, 0.15, 0.24, 0.16, 'triangle', false)
+        return
+      case 'coin':
+        this.music?.duck(0.55, 0.68)
+        this.playArpeggio(ctx, dest, [987.77, 1318.51, 1661.22, 1975.53, 2637.02], now, 0.055, 0.18, 0.33, 0.18, 'triangle', true)
+        return
+      case 'erhu':
+        this.playErhu(ctx, now)
+        return
+      case 'door':
+        this.music?.duck(0.48, 0.68)
+        this.playTone(ctx, dest, 'triangle', 165, 90, now, 0.06, 0.14, 0.08)
+        this.playArpeggio(ctx, dest, [523.25, 659.25, 783.99, 1046.5], now + 0.02, 0.065, 0.19, 0.3, 0.18, 'triangle', true)
+        return
+      case 'doorOut':
+        this.music?.duck(0.42, 0.72)
+        this.playTone(ctx, dest, 'triangle', 165, 90, now, 0.06, 0.12, 0.08)
+        this.playArpeggio(ctx, dest, [1046.5, 783.99, 659.25, 523.25], now + 0.02, 0.065, 0.16, 0.25, 0.16, 'triangle', true)
+        return
+      case 'pin':
+        this.playTone(ctx, dest, 'sine', 880, 880, now, 0.08, 0.13, 0.06)
+        this.playTone(ctx, dest, 'sine', 1174.66, 1174.66, now + 0.045, 0.115, 0.15, 0.06)
+        return
+      case 'blocked':
+        this.playTone(ctx, dest, 'triangle', 190, 130, now, 0.065, 0.17, 0.08)
+        this.playTone(ctx, dest, 'triangle', 175, 120, now + 0.085, 0.075, 0.15, 0.08)
+        return
+      case 'tick': {
+        const jitter = 0.92 + Math.random() * 0.16
+        this.playTone(ctx, dest, 'sine', 640 * jitter, 460 * jitter, now, 0.065, 0.085, 0.08)
+        return
+      }
+      case 'travel':
+        this.playTone(ctx, dest, 'sine', 698.46, 698.46, now, 0.18, 0.15, 0.08)
+        this.playTone(ctx, dest, 'sine', 1046.5, 1046.5, now + 0.08, 0.28, 0.16, 0.08)
+        this.playNoiseSweep(ctx, dest, 500, 900, 1200, 0.6, now, 0.34, 0.16, 0.2)
     }
-    else {
-      envelope.gain.linearRampToValueAtTime(volume, start + duration * (duration < 0.6 ? 0.055 : 0.38))
-    }
-    envelope.gain.exponentialRampToValueAtTime(0.0001, end)
-    // The opening zip must finish while the game bus fades to silence.
-    envelope.connect(event === 'zip' ? ctx.destination : this.master)
-    if (event === 'erhu') {
-      this.playErhu(ctx, start)
-      return
-    }
-    if (event === 'turn')
-      this.playTurnClimax(ctx)
-    if (event === 'mount' || event === 'dismount' || event === 'coin' || event === 'door') {
-      const notes = event === 'coin'
-        ? [988, 1319, 1568, 1976, 2637]
-        : event === 'door'
-          ? [523.25, 659.25, 783.99, 1046.5]
-          : [from, to]
-      const spacing = event === 'coin' ? 0.058 : event === 'door' ? 0.07 : 0.085
-      notes.forEach((freq, i) => {
-        const at = start + i * spacing
-        const stopAt = at + (event === 'coin' || event === 'door' ? (i === notes.length - 1 ? 0.36 : 0.16) : 0.15)
-        const env = ctx.createGain()
-        env.gain.setValueAtTime(0, at)
-        env.gain.linearRampToValueAtTime(event === 'coin' ? volume * (i >= 2 ? 1.05 : 0.92) : volume, at + 0.01)
-        env.gain.exponentialRampToValueAtTime(0.0001, stopAt)
-        env.connect(this.master!)
-        const osc = ctx.createOscillator()
-        osc.type = event === 'coin' ? (i < 2 ? 'triangle' : 'sine') : (i === 1 ? 'sine' : 'triangle')
-        osc.frequency.setValueAtTime(freq, at)
-        osc.connect(env)
-        this.playing.add(osc)
-        osc.onended = () => {
-          this.playing.delete(osc)
-          osc.disconnect()
-          env.disconnect()
-        }
-        osc.start(at)
-        osc.stop(stopAt)
-      })
-      return
-    }
-    if (event === 'star' || event === 'jump' || event === 'discover' || event === 'poke') {
-      const chirp = ctx.createOscillator()
-      chirp.frequency.setValueAtTime(from, start)
-      chirp.frequency.exponentialRampToValueAtTime(to, start + duration * 0.49)
-      chirp.connect(envelope)
-      this.start(chirp, end, envelope)
-      return
-    }
-    const source = ctx.createBufferSource()
-    source.buffer = this.noiseBuffer(ctx)
-    source.loop = true
-    const filter = ctx.createBiquadFilter()
-    filter.type = 'bandpass'
-    filter.frequency.setValueAtTime(from, start)
-    filter.frequency.exponentialRampToValueAtTime(to, start + duration * 0.63)
-    source.connect(filter).connect(envelope)
-    this.start(source, end, filter, envelope)
   }
 
   dispose() {
-    window.clearTimeout(this.suspendTimer)
+    if (this.suspendTimer !== undefined) {
+      globalThis.clearTimeout(this.suspendTimer)
+      this.suspendTimer = undefined
+    }
     this.stop()
     this.master?.disconnect()
     this.master = undefined
+    this.limiter?.disconnect()
+    this.limiter = undefined
     void this.context?.close()
     this.context = undefined
     this.noise = undefined

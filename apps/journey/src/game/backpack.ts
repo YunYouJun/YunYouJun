@@ -1,5 +1,5 @@
 import type { Journey } from './journey'
-import { decisionStayedText, landmarks, stars, start, stations } from './level'
+import { decisionStayedText, githubAchievements, landmarks, stars, start, stations } from './level'
 
 const reached = (x: number) => (game: Journey) => game.furthest >= x
 
@@ -116,8 +116,14 @@ export const souvenirs = [
 
 export function bagSummary(game: Journey) {
   const items = souvenirs.map(item => ({ ...item, unlocked: item.unlocked(game) }))
+  const achievements = stars.map((star, i) => ({
+    ...star,
+    ...githubAchievements[star.id],
+    unlocked: Boolean(game.collected[i]),
+  }))
   return {
     items,
+    achievements,
     unlockedCount: items.filter(item => item.unlocked).length,
     totalCount: items.length,
     starsCount: game.collected.filter(Boolean).length,

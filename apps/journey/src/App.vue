@@ -9,7 +9,9 @@ import type { Art } from './world/textures'
 import type { Xiaoyun } from './world/xiaoyun'
 import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, ref, shallowRef, watchEffect } from 'vue'
 import lettering from './art/essay.svg'
-import keepsakes from './art/keepsakes.webp'
+import ghArctic from './art/gh-arctic.webp'
+import ghPullShark from './art/gh-pull-shark.webp'
+import ghStarstruck from './art/gh-starstruck.webp'
 import Backpack from './components/Backpack.vue'
 import HairpinPicker from './components/HairpinPicker.vue'
 import IntroLoading from './components/IntroLoading.vue'
@@ -143,7 +145,7 @@ const introMode = resolveIntroMode({
 const introPhase = ref<IntroPhase>('paper')
 const entered = computed(() => introPhase.value === 'entered')
 const textureLoaded = ref(0)
-const textureTotal = ref(18)
+const textureTotal = ref(21)
 const elapsedMs = ref(0)
 const fold = ref(0)
 const targetRect = shallowRef<{ left: number, top: number, width: number, height: number } | null>(null)
@@ -227,6 +229,12 @@ let fanRecordStartedAt = 0
 let fanUsingMic = false
 const cooked = ref(false)
 const count = ref(0)
+const badgeAssets = [
+  { id: 'arctic', src: ghArctic, label: 'Arctic Code Vault Contributor' },
+  { id: 'pullShark', src: ghPullShark, label: 'Pull Shark ×4' },
+  { id: 'starstruck', src: ghStarstruck, label: 'Starstruck ×4' },
+] as const
+const earnedBadges = ref<boolean[]>(stars.map(() => false))
 const location = shallowRef(game.landmark)
 const eggRingCircumference = 2 * Math.PI * 15
 const egg = shallowRef(game.egg)
@@ -539,8 +547,12 @@ function selectPin(choice: HairpinChoice) {
   if (game.form !== 'xiaoyun' || game.phase === 'turn')
     return
   takeOver()
+  unlock()
+  const changed = choice !== game.pinChoice
   game.pinChoice = pinChoice.value = choice
   pin.value = game.pin
+  if (changed)
+    sounds.play('pin')
 }
 
 function cyclePin() {
@@ -549,6 +561,7 @@ function cyclePin() {
 
 function tryGo() {
   unlock()
+  sounds.play('blocked')
   refused.value = true
   refusedTick.value++
 }
@@ -563,6 +576,8 @@ function chooseStay() {
 
 async function openTheatreOverlay() {
   reset()
+  unlock()
+  sounds.play('page')
   theatreOpen.value = true
   if (theatreComponent.value) {
     theatreStatus.value = 'ready'
@@ -584,6 +599,8 @@ async function openTheatreOverlay() {
 function closeTheatre(restoreFocus = true) {
   if (!theatreOpen.value)
     return
+  if (!paused.value && !hidden.value)
+    sounds.play('page')
   theatreOpen.value = false
   theatreStatus.value = 'idle'
   if (restoreFocus) {
@@ -636,6 +653,11 @@ function exitHome() {
   unlock()
   game.exitHome()
   step(0)
+}
+
+function handleTheatreSound(kind: 'tick' | 'pin') {
+  unlock()
+  sounds.play(kind)
 }
 
 function handleTheatreCue(cue: TheatreCue) {
@@ -762,6 +784,8 @@ function step(dt: number) {
   interactable.value = game.interactable
   cooked.value = game.x >= stations.cook - 2.55
   count.value = game.collected.filter(Boolean).length
+  if (game.collected.some((v, i) => v !== earnedBadges.value[i]))
+    earnedBadges.value = [...game.collected]
   location.value = game.landmark
   egg.value = game.egg
   eggProgress.value = game.eggProgress
@@ -838,8 +862,11 @@ async function stopFanTalk() {
 
 function toggleSound() {
   sounds.muted = muted.value = !muted.value
-  if (!muted.value)
+  if (!muted.value) {
     unlock()
+    if (!paused.value && !hidden.value)
+      sounds.play('pin')
+  }
 }
 
 function togglePause() {
@@ -852,19 +879,22 @@ function togglePause() {
   reset()
   paused.value = !paused.value
   if (paused.value) {
-    sounds.pause(bagOpen.value)
+    sounds.pause(bagOpen.value ? 'zip' : bookOpen.value ? 'page' : undefined)
     nextTick(() => dialog.value?.showModal())
   }
   else {
+    const wasBag = bagOpen.value
+    const wasBook = bookOpen.value
     dialog.value?.close()
     bookOpen.value = false
+    bagOpen.value = false
     if (document.activeElement instanceof HTMLButtonElement)
       document.activeElement.blur()
     unlock()
-    if (bagOpen.value) {
-      bagOpen.value = false
+    if (wasBag)
       sounds.play('zip')
-    }
+    else if (wasBook)
+      sounds.play('page')
   }
 }
 
@@ -878,7 +908,7 @@ function toggleBag() {
   bagReady.value = false
   bagOpen.value = true
   if (paused.value) {
-    sounds.pause(true)
+    sounds.pause('zip')
     nextTick(() => dialog.value?.querySelector('button')?.focus())
   }
   else {
@@ -890,10 +920,13 @@ function openBook() {
   if (theatreOpen.value)
     closeTheatre(false)
   bookOpen.value = true
-  if (!paused.value)
+  if (!paused.value) {
     togglePause()
-  else
+  }
+  else {
+    sounds.pause('page')
     nextTick(() => dialog.value?.querySelector('button')?.focus())
+  }
 }
 
 function travelTo(x: number) {
@@ -915,12 +948,22 @@ function travelTo(x: number) {
 function visit(x: number) {
   travelTo(x)
   togglePause()
+  sounds.play('travel')
 }
 
 function jumpToCity(city: typeof cities[number]) {
   if (city.id === 'home' && game.phase === 'meadow')
     return
   travelTo(city.x)
+}
+
+function jumpFromPause(i: number) {
+  const city = cities[i]
+  const jumped = !(city.id === 'home' && game.phase === 'meadow')
+  jumpToCity(city)
+  togglePause()
+  if (jumped)
+    sounds.play('travel')
 }
 
 function replay(preview: boolean) {
@@ -970,11 +1013,15 @@ function skipToMeadow(closePause = false) {
   })
   if (closePause && paused.value)
     togglePause()
+  else
+    unlock()
+  sounds.play('travel')
 }
 
 function depart() {
   takeOver()
   reset()
+  unlock()
   game.depart()
   step(0)
 }
@@ -982,6 +1029,7 @@ function depart() {
 function returnToTrail() {
   takeOver()
   reset()
+  unlock()
   game.returnToTrail()
   step(0)
 }
@@ -1129,8 +1177,18 @@ onUnmounted(() => {
       />
 
       <nav class="tools" aria-label="游戏选项">
-        <div v-if="!meadow && !turning" :key="count" class="score" :aria-label="`已收集 ${count} 颗星星，共 ${stars.length} 颗`">
-          <span class="star"><img :src="keepsakes" alt=""></span>
+        <div v-if="!meadow && !turning" class="score" :aria-label="`已收集 ${count} 枚 GitHub 成就，共 ${stars.length} 枚`">
+          <span class="score-badges" aria-hidden="true">
+            <img
+              v-for="(badge, i) in badgeAssets"
+              :key="badge.id"
+              :src="badge.src"
+              :title="badge.label"
+              :class="{ earned: earnedBadges[i] }"
+              class="score-badge"
+              alt=""
+            >
+          </span>
           {{ count }} / {{ stars.length }}
         </div>
         <button class="round" type="button" aria-label="打开背包" aria-keyshortcuts="B" title="背包 · B" @click="toggleBag">
@@ -1367,7 +1425,7 @@ onUnmounted(() => {
         v-if="theatreOpen && theatreComponent && theatreStatus === 'ready'"
         v-show="theatreVisible"
         :context="theatreContext" :active="theatreVisible"
-        @cue="handleTheatreCue" @reconcile="reconcileTheatre" @close="closeTheatre()"
+        @cue="handleTheatreCue" @reconcile="reconcileTheatre" @sound="handleTheatreSound" @close="closeTheatre()"
       />
       <section
         v-else-if="theatreVisible"
@@ -1413,7 +1471,7 @@ onUnmounted(() => {
         @watch-from-start="watch(true)"
         @skip-to-meadow="skipToMeadow(true)"
         @replay="replay"
-        @jump-city="i => { jumpToCity(cities[i]); togglePause() }"
+        @jump-city="jumpFromPause"
         @toggle-night="toggleNight"
       />
     </dialog>

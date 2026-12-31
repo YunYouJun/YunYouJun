@@ -1,14 +1,44 @@
 <script setup lang="ts">
 import type { Journey } from '../game/journey'
-import { shallowRef } from 'vue'
+import { computed, shallowRef } from 'vue'
+import ghArctic from '../art/gh-arctic.webp'
+import ghPullShark from '../art/gh-pull-shark.webp'
+import ghStarstruck from '../art/gh-starstruck.webp'
 import { bagSummary } from '../game/backpack'
 
 const props = defineProps<{ game: Journey }>()
 defineEmits<{ close: [], visit: [x: number], toggleGradCap: [], togglePuppy: [], toggleCloudForm: [] }>()
 
+const badgeIcons = {
+  arctic: ghArctic,
+  pullShark: ghPullShark,
+  starstruck: ghStarstruck,
+} as const
+
 // Each opening mounts a fresh snapshot of the paused journey.
 const bag = bagSummary(props.game)
-const selected = shallowRef(bag.items.findLast(item => item.unlocked)!)
+const selected = shallowRef<typeof bag.items[number]>(bag.items.findLast(item => item.unlocked)!)
+const selectedBadge = shallowRef<typeof bag.achievements[number] | null>(null)
+const activeCard = computed(() => {
+  if (selectedBadge.value) {
+    return {
+      eyebrow: selectedBadge.value.tier,
+      title: selectedBadge.value.title,
+      note: selectedBadge.value.text,
+      x: selectedBadge.value.x,
+      href: selectedBadge.value.href,
+      hrefLabel: selectedBadge.value.hrefLabel,
+    }
+  }
+  return {
+    eyebrow: selected.value.year,
+    title: selected.value.title,
+    note: selected.value.note,
+    x: selected.value.x,
+    href: undefined,
+    hrefLabel: undefined,
+  }
+})
 const drawings = {
   windmill: ['#5ebcad', 'M16 16 12 3l12 4-8 9 13-4-4 12-9-8 4 13-12-4 8-9-13 4L7 8Z', 'M16 17 7 31M16 14a2 2 0 1 0 .1 0'],
   cassette: ['#ed9f75', 'M3 6h26v20H3Z', 'M9 11h14a3 3 0 0 1 0 6H9a3 3 0 0 1 0-6ZM10 14h.2M22 14h.2M7 26l2-5h14l2 5'],
@@ -33,7 +63,7 @@ const drawings = {
       </h2>
       <div class="counts">
         <span>物品 {{ bag.unlockedCount }} / {{ bag.totalCount }}</span>
-        <span>星星 {{ bag.starsCount }} / {{ bag.starsTotal }}</span>
+        <span>成就 {{ bag.starsCount }} / {{ bag.starsTotal }}</span>
         <span>旷野 {{ bag.landmarksCount }} / {{ bag.landmarksTotal }}</span>
         <span v-if="bag.seaFound" class="sea">跳海彩蛋</span>
       </div>
@@ -46,10 +76,10 @@ const drawings = {
       <div class="grid">
         <button
           v-for="item in bag.items" :key="item.id" type="button" class="tag"
-          :disabled="!item.unlocked" :aria-pressed="item === selected"
+          :disabled="!item.unlocked" :aria-pressed="!selectedBadge && item === selected"
           :title="item.unlocked ? item.title : '继续向右走解锁'"
           :aria-label="item.unlocked ? item.title : `${item.year}，继续向右走解锁`"
-          @click="selected = item"
+          @click="selectedBadge = null; selected = item"
         >
           <svg viewBox="0 0 32 32" aria-hidden="true">
             <path :d="drawings[item.icon][1]" :fill="item.unlocked ? drawings[item.icon][0] : 'none'" />
@@ -62,12 +92,32 @@ const drawings = {
           </span>
         </button>
       </div>
+      <div class="gh-strip" role="group" aria-label="GitHub 成就">
+        <span class="gh-label">GitHub 成就</span>
+        <button
+          v-for="badge in bag.achievements" :key="badge.id" type="button" class="gh-chip"
+          :class="{ unlocked: badge.unlocked }"
+          :disabled="!badge.unlocked"
+          :aria-pressed="selectedBadge?.id === badge.id"
+          :title="badge.unlocked ? `${badge.title}：${badge.text}` : `${badge.short} · 继续探索解锁`"
+          @click="selectedBadge = badge"
+        >
+          <img :src="badgeIcons[badge.id]" :alt="badge.short">
+          <span>{{ badge.short }}</span>
+        </button>
+      </div>
       <small v-if="bag.unlockedCount < bag.totalCount">继续向右走解锁</small>
     </div>
     <article aria-live="polite">
       <div>
-        <h3><em>{{ selected.year }}</em> {{ selected.title }}</h3>
-        <p>{{ selected.note }}</p>
+        <h3><em>{{ activeCard.eyebrow }}</em> {{ activeCard.title }}</h3>
+        <p>{{ activeCard.note }}</p>
+        <a
+          v-if="activeCard.href" :href="activeCard.href" target="_blank" rel="noopener noreferrer"
+          class="gh-link"
+        >
+          {{ activeCard.hrefLabel }}
+        </a>
       </div>
       <div class="bag-actions">
         <button
@@ -97,7 +147,7 @@ const drawings = {
         >
           {{ props.game.form === 'cloud' ? '云朵吉祥物：变身中' : '变身云朵吉祥物' }}
         </button>
-        <button type="button" @click="$emit('visit', selected.x)">
+        <button type="button" @click="$emit('visit', activeCard.x)">
           去这一站 →
         </button>
       </div>
@@ -287,6 +337,77 @@ small {
   color: #344758;
   margin-top: 0.7em;
   letter-spacing: 0.12em;
+}
+
+.gh-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55em;
+  margin-top: 0.85em;
+  padding-top: 0.7em;
+  border-top: 1px dashed #263c5124;
+}
+
+.gh-label {
+  font-size: 0.84em;
+  font-weight: 700;
+  color: #344758;
+  letter-spacing: 0.04em;
+}
+
+.gh-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.25em 0.65em 0.25em 0.32em;
+  border-radius: 999px;
+  border: 1.5px solid #263c5124;
+  background: var(--paper);
+  font-size: 0.84em;
+  font-weight: 600;
+  color: #243c52;
+  box-shadow: 0 2px 3px #3438421a;
+}
+
+.gh-chip img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.gh-chip:disabled {
+  cursor: default;
+  border-style: dashed;
+  background: #fffdf555;
+  color: #6b7685;
+  box-shadow: none;
+}
+
+.gh-chip:disabled img {
+  filter: grayscale(1);
+  opacity: 0.42;
+}
+
+.gh-chip[aria-pressed='true'] {
+  color: var(--blue);
+  border-color: var(--blue);
+  box-shadow:
+    0 0 0 2px #e3f3ff,
+    0 2px 6px #23345533;
+}
+
+.gh-link {
+  display: inline-block;
+  margin-top: 0.32em;
+  font-size: 0.9em;
+  font-weight: 600;
+  color: var(--blue);
+  text-decoration: none;
+}
+
+.gh-link:hover {
+  text-decoration: underline;
 }
 
 article {

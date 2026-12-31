@@ -1,10 +1,10 @@
 import type { HairpinChoice } from './hairpins'
-import type { CoupletEntry, EasterEgg, HomeInteractId, InteractableId, VitalMoment, WorldlineEdgeId } from './level'
+import type { AchievementId, CoupletEntry, EasterEgg, HomeInteractId, InteractableId, VitalMoment, WorldlineEdgeId } from './level'
 import { pinAt } from './hairpins'
-import { aiCouplets, birthIsland, clamp, cottageBounds, cottageLocal, divergenceMeterCopy, divergenceMeterSpot, divergenceReadings, easterEggs, fieldStart, floorAt, gradHollow, ground, homeInteractCopy, homeInteractSpots, homeSpawn, interactables, jumps, landmarks, meadowBounds, meadowWestWall, meadowWestWallSlope, memories, propsX, resolveHomeWalls, seaEdge, seaLevel, seaLimit, smooth, stars, start, stations, trailFacing, viewDirection, vitalDuration, vitalsEvents } from './level'
+import { aiCouplets, birthIsland, clamp, cottageBounds, cottageLocal, divergenceMeterCopy, divergenceMeterSpot, divergenceReadings, easterEggs, fieldStart, floorAt, githubAchievements, gradHollow, ground, homeInteractCopy, homeInteractSpots, homeSpawn, interactables, jumps, landmarks, meadowBounds, meadowWestWall, meadowWestWallSlope, memories, propsX, resolveHomeWalls, seaEdge, seaLevel, seaLimit, smooth, stars, start, stations, trailFacing, viewDirection, vitalDuration, vitalsEvents } from './level'
 
 export type Phase = 'trail' | 'turn' | 'meadow' | 'home'
-export type Effect = 'jump' | 'land' | 'star' | 'wind' | 'grow' | 'letter' | 'turn' | 'return' | 'discover' | 'change' | 'poke' | 'splash' | 'zip' | 'mount' | 'dismount' | 'coin' | 'erhu' | 'door'
+export type Effect = 'jump' | 'land' | 'star' | 'wind' | 'grow' | 'letter' | 'turn' | 'turnBack' | 'return' | 'discover' | 'change' | 'poke' | 'splash' | 'zip' | 'page' | 'tick' | 'mount' | 'dismount' | 'coin' | 'erhu' | 'door' | 'doorOut' | 'pin' | 'blocked' | 'travel'
 export type Form = 'traveller' | 'xiaoyun' | 'cloud'
 export type ActiveInteractId = InteractableId | 'enterHome' | HomeInteractId | 'divergenceMeter'
 export interface ActiveInteractable {
@@ -128,7 +128,7 @@ export class Journey {
   collected = stars.map(() => false)
   found = new Set<string>()
   pokes = new Map<ActiveInteractId, number>()
-  eggId: InteractableId | 'homeWatermelon' | 'homeSignature' | 'divergenceMeter' | null = null
+  eggId: InteractableId | AchievementId | 'homeWatermelon' | 'homeSignature' | 'divergenceMeter' | null = null
   eggTimer = 0
   eggDuration = 0
   eggPaused = false
@@ -310,6 +310,8 @@ export class Journey {
     }
     if (this.eggId === 'couplets')
       return coupletEggs[this.coupletIndex % coupletEggs.length]
+    if (this.eggId === 'arctic' || this.eggId === 'pullShark' || this.eggId === 'starstruck')
+      return githubAchievements[this.eggId]
     if (this.eggId === 'homeWatermelon' || this.eggId === 'homeSignature') {
       const entry = homeInteractCopy[this.eggId]
       return { title: entry.title, text: entry.text }
@@ -427,7 +429,7 @@ export class Journey {
     this.dismissEgg()
     this.colorPulse = 1
     if (!silent)
-      this.effect('door')
+      this.effect('doorOut')
     return true
   }
 
@@ -725,8 +727,13 @@ export class Journey {
       this.pokes.set('xiaoyun', this.time)
       return 'xiaoyun'
     }
-    if (item.id === 'darkMode')
+    if (item.id === 'darkMode') {
       this.toggleNight(true)
+      this.pokes.set(item.id, this.time)
+      this.colorPulse = Math.max(this.colorPulse, 0.95)
+      this.effect('change')
+      return 'darkMode'
+    }
     if (item.id === 'thesis') {
       this.gradCapUnlocked = true
       this.wearingGradCap = !this.wearingGradCap
@@ -799,6 +806,7 @@ export class Journey {
     this.phase = 'turn'
     this.vx = this.vz = this.jumpBuffer = 0
     this.crossing = undefined
+    this.effect('turnBack')
   }
 
   private rewind(dt: number, reduced: boolean) {
@@ -1131,6 +1139,7 @@ export class Journey {
     stars.forEach((star, i) => {
       if (!this.collected[i] && Math.abs(star.x - this.x) < 0.56 && this.y < star.y + 0.38 && this.y + 1.98 > star.y) {
         this.collected[i] = true
+        this.showEgg(star.id, 5.2)
         this.colorPulse = 1
         this.effect('star')
       }

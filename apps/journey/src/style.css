@@ -483,23 +483,36 @@ svg {
 }
 
 .score {
-  gap: 0.28em;
-  font-size: clamp(23px, 2.06 * var(--u), 52px);
+  gap: 0.42em;
+  font-size: clamp(20px, 1.82 * var(--u), 44px);
   font-weight: 700;
-  margin-right: 0.85em;
+  margin-right: 0.65em;
   text-shadow: 0 2px 6px #19559166;
   font-variant-numeric: tabular-nums;
 }
 
-.star {
-  display: block;
-  width: 1.93em;
-  overflow: hidden;
-  animation: pop 0.43s ease-out;
+.score-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.18em;
 }
 
-.star img {
-  width: 300%;
+.score-badge {
+  width: clamp(24px, 2.15 * var(--u), 36px);
+  height: clamp(24px, 2.15 * var(--u), 36px);
+  object-fit: contain;
+  filter: grayscale(1) saturate(0.2);
+  opacity: 0.42;
+  transition:
+    filter 0.3s ease,
+    opacity 0.3s ease,
+    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.score-badge.earned {
+  filter: drop-shadow(0 2px 5px #ffd24c88);
+  opacity: 1;
+  animation: pop 0.43s ease-out;
 }
 
 .controls {
@@ -1385,9 +1398,14 @@ dialog.pause-dialog {
   }
 
   .score {
-    font-size: 17px;
+    font-size: 15px;
     margin-right: 0;
-    gap: 1px;
+    gap: 4px;
+  }
+
+  .score-badge {
+    width: 20px;
+    height: 20px;
   }
 
   .quick-actions {
@@ -1563,7 +1581,12 @@ dialog.pause-dialog {
 
   .memory h2,
   .score {
-    font-size: 17px;
+    font-size: 14px;
+  }
+
+  .score-badge {
+    width: 18px;
+    height: 18px;
   }
 
   .memory p {

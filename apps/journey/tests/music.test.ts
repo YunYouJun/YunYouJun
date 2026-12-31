@@ -1,10 +1,12 @@
+import type { Effect } from '../src/game/journey'
 import type { Mood } from '../src/game/music'
 import { strict as assert } from 'node:assert'
 // eslint-disable-next-line test/no-import-node-test -- Keep the score tests on the built-in runner.
 import { test } from 'node:test'
-import { start, stations } from '../src/game/level'
-import { bpm, breezeFor, moodFor, nextPulse, notesAt } from '../src/game/music'
-import { erhuDuration, erquanPhrase } from '../src/game/sound'
+import { Journey } from '../src/game/journey'
+import { landmarks, start, stations } from '../src/game/level'
+import { bpm, breezeFor, moodFor, Music, nextPulse, notesAt } from '../src/game/music'
+import { erhuDuration, erquanPhrase, Sounds } from '../src/game/sound'
 
 test('the trail follows the current position in either direction, with wind only by the sea and in the meadow', () => {
   const trail = (x: number) => ({ phase: 'trail' as const, x })
@@ -144,4 +146,449 @@ test('erquanPhrase encodes the authentic opening motif of Erquan Yingyue within 
   // Bars 3–4 reach high 1' (523.25 Hz) and include downward 5→3 slides.
   assert.ok(erquanPhrase.some(n => Math.abs(n.freq - 523.25) < 0.1))
   assert.ok(erquanPhrase.some(n => n.glideFrom !== undefined && n.glideFrom > n.freq))
+})
+
+interface ParamCall {
+  op: 'setValueAtTime' | 'linearRampToValueAtTime' | 'exponentialRampToValueAtTime' | 'setTargetAtTime' | 'cancelScheduledValues'
+  value?: number
+  time: number
+  timeConstant?: number
+}
+
+function createFakeAudioParam(initial = 0) {
+  const calls: ParamCall[] = []
+  return {
+    value: initial,
+    calls,
+    setValueAtTime(value: number, time: number) {
+      this.value = value
+      calls.push({ op: 'setValueAtTime', value, time })
+    },
+    linearRampToValueAtTime(value: number, time: number) {
+      this.value = value
+      calls.push({ op: 'linearRampToValueAtTime', value, time })
+    },
+    exponentialRampToValueAtTime(value: number, time: number) {
+      assert.ok(value > 0, `exponentialRampToValueAtTime received non-positive value: ${value}`)
+      this.value = value
+      calls.push({ op: 'exponentialRampToValueAtTime', value, time })
+    },
+    setTargetAtTime(value: number, time: number, timeConstant: number) {
+      this.value = value
+      calls.push({ op: 'setTargetAtTime', value, time, timeConstant })
+    },
+    cancelScheduledValues(time: number) {
+      calls.push({ op: 'cancelScheduledValues', time })
+    },
+  }
+}
+
+class FakeNode {
+  connections: FakeNode[] = []
+  disconnected = false
+  connect(target: FakeNode) {
+    this.connections.push(target)
+    return target
+  }
+
+  disconnect() {
+    this.disconnected = true
+  }
+}
+
+class FakeGainNode extends FakeNode {
+  gain = createFakeAudioParam(1)
+}
+
+class FakeFilterNode extends FakeNode {
+  type: BiquadFilterType = 'lowpass'
+  frequency = createFakeAudioParam(350)
+  Q = createFakeAudioParam(1)
+  gain = createFakeAudioParam(0)
+}
+
+class FakeDelayNode extends FakeNode {
+  delayTime = createFakeAudioParam(0)
+}
+
+class FakeCompressorNode extends FakeNode {
+  threshold = createFakeAudioParam(-24)
+  knee = createFakeAudioParam(30)
+  ratio = createFakeAudioParam(12)
+  attack = createFakeAudioParam(0.003)
+  release = createFakeAudioParam(0.25)
+}
+
+class FakeSourceNode extends FakeNode {
+  started = false
+  stopped = false
+  startAt?: number
+  stopAt?: number
+  loop = false
+  buffer: unknown = null
+  onended: (() => void) | null = null
+  start(when = 0) {
+    this.started = true
+    this.startAt = when
+  }
+
+  stop(when?: number) {
+    this.stopped = true
+    this.stopAt = when
+  }
+}
+
+class FakeOscillatorNode extends FakeSourceNode {
+  type: OscillatorType = 'sine'
+  frequency = createFakeAudioParam(440)
+  detune = createFakeAudioParam(0)
+}
+
+class FakeAudioContext {
+  currentTime = 0
+  state: AudioContextState = 'running'
+  sampleRate = 48000
+  destination = new FakeNode()
+  gains: FakeGainNode[] = []
+  oscillators: FakeOscillatorNode[] = []
+  bufferSources: FakeSourceNode[] = []
+  filters: FakeFilterNode[] = []
+  compressors: FakeCompressorNode[] = []
+  buffers: { length: number }[] = []
+  suspendCount = 0
+  resumeCount = 0
+  closed = false
+
+  createGain() {
+    const node = new FakeGainNode()
+    this.gains.push(node)
+    return node
+  }
+
+  createOscillator() {
+    const node = new FakeOscillatorNode()
+    this.oscillators.push(node)
+    return node
+  }
+
+  createBufferSource() {
+    const node = new FakeSourceNode()
+    this.bufferSources.push(node)
+    return node
+  }
+
+  createBiquadFilter() {
+    const node = new FakeFilterNode()
+    this.filters.push(node)
+    return node
+  }
+
+  createDelay() {
+    return new FakeDelayNode()
+  }
+
+  createDynamicsCompressor() {
+    const node = new FakeCompressorNode()
+    this.compressors.push(node)
+    return node
+  }
+
+  createBuffer(_channels: number, length: number, _sampleRate: number) {
+    const data = new Float32Array(length)
+    const buf = {
+      length,
+      getChannelData: () => data,
+    }
+    this.buffers.push(buf)
+    return buf
+  }
+
+  async resume() {
+    this.resumeCount++
+    this.state = 'running'
+  }
+
+  async suspend() {
+    this.suspendCount++
+    this.state = 'suspended'
+  }
+
+  async close() {
+    this.closed = true
+    this.state = 'closed'
+  }
+}
+
+function withFakeAudioContext<T>(run: (getCtx: () => FakeAudioContext) => T): T {
+  const prev = (globalThis as { AudioContext?: unknown }).AudioContext
+  let created: FakeAudioContext | undefined
+  class TrackedFakeAudioContext extends FakeAudioContext {
+    constructor() {
+      super()
+      // eslint-disable-next-line ts/no-this-alias -- Capture the instance created by Sounds.unlock().
+      created = this
+    }
+  }
+  ;(globalThis as { AudioContext?: unknown }).AudioContext = TrackedFakeAudioContext
+  try {
+    return run(() => {
+      assert.ok(created, 'expected AudioContext to be constructed')
+      return created
+    })
+  }
+  finally {
+    if (prev === undefined)
+      delete (globalThis as { AudioContext?: unknown }).AudioContext
+    else
+      (globalThis as { AudioContext?: unknown }).AudioContext = prev
+  }
+}
+
+test('moodFor eases returning camera turns back into warmth while keeping forward turns on turn', () => {
+  assert.equal(moodFor({ phase: 'turn', x: 40 }), 'turn')
+  assert.equal(moodFor({ phase: 'turn', x: 40, returning: false }), 'turn')
+  assert.equal(moodFor({ phase: 'turn', x: 40, returning: true }), 'warmth')
+})
+
+test('Music uses audible gain staging for mix, bgmGain, and breeze', () => {
+  const ctx = new FakeAudioContext()
+  const noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)
+  const music = new Music(ctx as unknown as AudioContext, ctx.destination as unknown as AudioNode, noise as unknown as AudioBuffer)
+  const [mix, bgmGain, , breeze] = ctx.gains
+  const compressor = ctx.compressors[0]
+  assert.ok(mix.gain.value >= 0.75, `expected mix gain >= 0.75, got ${mix.gain.value}`)
+  assert.ok(compressor, 'expected Music compressor node')
+  assert.equal(breeze.connections[0], compressor, 'expected breeze to bypass mix ducking and connect directly to compressor')
+  assert.notEqual(breeze.connections[0], mix)
+
+  music.setMuted(false)
+  const unmuteCall = bgmGain.gain.calls.findLast(call => call.op === 'setTargetAtTime')
+  const bgmTarget = unmuteCall?.value ?? 0
+  assert.ok(bgmTarget >= 0.55 && bgmTarget <= 0.75, `expected bgmGain target in [0.55, 0.75], got ${bgmTarget}`)
+
+  const game = new Journey()
+  music.sync(game)
+  const breezeCall = breeze.gain.calls.findLast(call => call.op === 'setTargetAtTime')
+  assert.ok(breezeCall && (breezeCall.value ?? 0) >= 0.18, `expected sea breeze >= 0.18, got ${breezeCall?.value}`)
+
+  music.dispose()
+})
+
+test('Sounds unlock starts at full gain, turn does not duck Music, and sync catches up mid-turn', () => {
+  withFakeAudioContext((getCtx) => {
+    const sounds = new Sounds()
+    const game = new Journey()
+    sounds.unlock()
+    const ctx = getCtx()
+    const master = ctx.gains[0]
+    const limiter = ctx.compressors[0]
+    assert.equal(master.gain.value, 1)
+    assert.ok(limiter, 'expected master output limiter')
+    assert.equal(master.connections[0], limiter)
+    assert.equal(limiter.connections[0], ctx.destination)
+    assert.ok(limiter.ratio.value >= 12, `expected limiter ratio >= 12, got ${limiter.ratio.value}`)
+    assert.ok(limiter.threshold.value <= -1, `expected limiter threshold <= -1, got ${limiter.threshold.value}`)
+
+    sounds.sync(game)
+    assert.ok(ctx.buffers[0] && ctx.buffers[0].length >= ctx.sampleRate * 3, `expected noiseBuffer length >= 3s, got ${ctx.buffers[0]?.length}`)
+    const musicMix = ctx.gains[1]
+    musicMix.gain.calls.length = 0
+
+    // Forward turn without external climax audio must not duck Music's rising arpeggio.
+    sounds.play('turn')
+    const duckedOnTurn = musicMix.gain.calls.some(call => call.op === 'setTargetAtTime' && (call.value ?? 1) < 0.7)
+    assert.equal(duckedOnTurn, false)
+    sounds.stop()
+
+    // Simulate ?preview=turn where turn begins before the first user gesture.
+    game.toEdge()
+    game.depart()
+    game.turn = 0.25
+    const oscsBefore = ctx.oscillators.length
+    const sourcesBefore = ctx.bufferSources.length
+    sounds.sync(game)
+    assert.ok(ctx.oscillators.length > oscsBefore, 'expected mid-turn catch-up to start swell oscillators')
+    assert.ok(ctx.bufferSources.length > sourcesBefore, 'expected mid-turn catch-up to start horizon wind')
+
+    const oscsAfterCatchup = ctx.oscillators.length
+    sounds.sync(game)
+    assert.equal(ctx.oscillators.length, oscsAfterCatchup, 'expected catch-up not to retrigger every frame')
+
+    // Forward turnBack cancels the active forward turn swell.
+    const swellOsc = ctx.oscillators[oscsBefore]
+    sounds.play('turnBack')
+    assert.equal(swellOsc.stopped, true)
+
+    // Pausing with zip while already paused keeps master gain at 0 and routes zip directly to destination.
+    sounds.pause()
+    master.gain.calls.length = 0
+    const sourcesBeforeZip = ctx.bufferSources.length
+    sounds.pause('zip')
+    assert.equal(master.gain.calls.some(call => (call.value ?? 0) > 0), false)
+    const zipSource = ctx.bufferSources[sourcesBeforeZip]
+    assert.ok(zipSource, 'expected zip buffer source')
+    assert.equal(ctx.gains.at(-1)?.connections[0], ctx.destination)
+
+    sounds.dispose()
+    assert.equal(ctx.closed, true)
+  })
+})
+
+test('Journey emits turnBack and doorOut, and Sounds.sync chimes once on auto-night without duplicating manual toggle', () => {
+  const events: Effect[] = []
+  const game = new Journey(event => events.push(event))
+
+  // returnToTrail emits turnBack (never return).
+  game.toMeadow(false)
+  game.returnToTrail()
+  assert.ok(events.includes('turnBack'))
+  assert.ok(!events.includes('return'))
+
+  // enterHome emits door and exitHome emits doorOut.
+  events.length = 0
+  game.toMeadow(false)
+  game.x = landmarks[0].x - 3.6
+  game.z = landmarks[0].z
+  game.enterHome()
+  game.exitHome()
+  assert.deepEqual(events, ['door', 'doorOut'])
+
+  // Auto-night crossing at stations.toggle flips nightMode without emitting change on Journey;
+  // Sounds.sync chimes once on the transition and skips duplicating a manual toggle in the same instant.
+  withFakeAudioContext((getCtx) => {
+    const sounds = new Sounds()
+    sounds.setMusicMuted(true)
+    sounds.unlock()
+    const ctx = getCtx()
+    events.length = 0
+    game.visit(stations.toggle - 0.6)
+    game.nightAutoDone = false
+    game.nightMode = false
+    sounds.sync(game)
+
+    game.jump()
+    for (let i = 0; i < 45; i++)
+      game.advance(1 / 60, { right: 1, forward: 0, orbit: 0 })
+    assert.equal(game.nightMode, true)
+    assert.equal(events.includes('change'), false)
+
+    const oscsBeforeAuto = ctx.oscillators.length
+    const sourcesBeforeAuto = ctx.bufferSources.length
+    sounds.sync(game)
+    assert.ok(ctx.oscillators.length > oscsBeforeAuto, 'expected auto-night transition chime oscillators')
+    assert.ok(ctx.bufferSources.length > sourcesBeforeAuto, 'expected auto-night shimmer noise source')
+
+    // Manual toggle immediately afterward emits 'change' and runs sounds.play('change'),
+    // so sync() at the same timestamp must not chime a second time.
+    game.toggleNight()
+    sounds.play('change')
+    const oscsAfterManual = ctx.oscillators.length
+    const sourcesAfterManual = ctx.bufferSources.length
+    sounds.sync(game)
+    assert.equal(ctx.oscillators.length, oscsAfterManual)
+    assert.equal(ctx.bufferSources.length, sourcesAfterManual)
+
+    sounds.dispose()
+  })
+})
+
+test('every Effect plays cleanly with positive exponential ramps and cleans up on dispose', () => {
+  const allEffects: Effect[] = [
+    'jump',
+    'land',
+    'star',
+    'wind',
+    'grow',
+    'letter',
+    'turn',
+    'turnBack',
+    'return',
+    'discover',
+    'change',
+    'poke',
+    'splash',
+    'zip',
+    'page',
+    'tick',
+    'mount',
+    'dismount',
+    'coin',
+    'erhu',
+    'door',
+    'doorOut',
+    'pin',
+    'blocked',
+    'travel',
+  ]
+  withFakeAudioContext((getCtx) => {
+    const sounds = new Sounds()
+    sounds.unlock()
+    const ctx = getCtx()
+    for (const effect of allEffects) {
+      ctx.currentTime += 1
+      sounds.play(effect)
+    }
+    assert.ok(ctx.oscillators.length > 0)
+    assert.ok(ctx.bufferSources.length > 0)
+    sounds.stop()
+    for (const source of [...ctx.oscillators, ...ctx.bufferSources])
+      assert.equal(source.stopped, true)
+    sounds.dispose()
+    assert.equal(ctx.closed, true)
+  })
+})
+
+test('Sounds.sync plays footsteps when walking even with musicMuted, stays silent airborne, and drives scooter hum only when riding', () => {
+  withFakeAudioContext((getCtx) => {
+    const sounds = new Sounds()
+    sounds.setMusicMuted(true)
+    sounds.unlock()
+    const ctx = getCtx()
+    const game = new Journey()
+
+    for (const phase of ['trail', 'meadow', 'home'] as const) {
+      game.phase = phase
+      game.grounded = true
+      game.riding = false
+      game.inSea = false
+      game.climbing = false
+      game.run = 0.8
+      game.stride = 0.2
+      ctx.currentTime += 1
+      sounds.sync(game)
+      const before = ctx.oscillators.length
+      game.stride = Math.PI + 0.2
+      ctx.currentTime += 0.3
+      sounds.sync(game)
+      assert.ok(ctx.oscillators.length > before, `expected footstep oscillator in ${phase}`)
+    }
+
+    // No footsteps while airborne.
+    game.grounded = false
+    game.stride += Math.PI
+    ctx.currentTime += 0.3
+    const airborneBefore = ctx.oscillators.length
+    sounds.sync(game)
+    assert.equal(ctx.oscillators.length, airborneBefore)
+
+    // Scooter hum starts only when riding and moving, then silences on dismount.
+    game.phase = 'trail'
+    game.grounded = true
+    game.riding = true
+    game.run = 0.9
+    ctx.currentTime += 0.3
+    sounds.sync(game)
+    const scooterOsc = ctx.oscillators.at(-1)!
+    const scooterGain = ctx.gains.at(-1)!
+    assert.equal(scooterOsc.type, 'triangle')
+    assert.ok(scooterGain.gain.value > 0, 'expected scooter hum gain > 0 while riding & moving')
+
+    game.riding = false
+    ctx.currentTime += 0.3
+    sounds.sync(game)
+    assert.equal(scooterGain.gain.value, 0)
+
+    sounds.dispose()
+    assert.equal(scooterOsc.stopped, true)
+  })
 })
