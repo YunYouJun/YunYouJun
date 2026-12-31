@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert'
 import { registerHooks } from 'node:module'
 // eslint-disable-next-line test/no-import-node-test -- Match the journey test runner.
 import { test } from 'node:test'
-import { Group } from 'three'
+import { Group, ImageLoader, Texture, TextureLoader } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { Sounds } from '../src/game/sound'
 import { IdlePreloader, shouldDeferHeavyPrefetch } from '../src/world/preloader'
@@ -11,11 +11,15 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier.endsWith('.glb?url'))
       return { url: 'journey-stub:cloud.glb', shortCircuit: true }
+    if (/\.(?:webp|png|svg|jpe?g)$/.test(specifier))
+      return { url: `journey-stub:asset:${encodeURIComponent(specifier)}`, shortCircuit: true }
     return nextResolve(specifier, context)
   },
   load(url, context, nextLoad) {
     if (url === 'journey-stub:cloud.glb')
       return { format: 'module', source: 'export default "stub://cloud.glb"', shortCircuit: true }
+    if (url.startsWith('journey-stub:asset:'))
+      return { format: 'module', source: `export default ${JSON.stringify(url)}`, shortCircuit: true }
     return nextLoad(url, context)
   },
 })
@@ -483,5 +487,167 @@ test('Sounds separates unlock from turn audio fetch, bounds HTTP retries, and st
   finally {
     globalThis.fetch = originalFetch
     globalThis.AudioContext = originalAudioContext
+  }
+})
+
+test('loadArtStaged loads critical textures first, deduplicates deferred loads, bounds retries, honors abort, and supports eagerAll', async () => {
+  const { CRITICAL_ART_KEYS, DEFERRED_ART_KEYS, loadArtStaged } = await import('../src/world/textures')
+  const originalTexLoad = TextureLoader.prototype.load
+  const originalImgLoad = ImageLoader.prototype.load
+  const texCalls: string[] = []
+  const imgCalls = new Map<string, number>()
+  let failUrl = ''
+
+  TextureLoader.prototype.load = function (url, onLoad) {
+    texCalls.push(url)
+    const texture = new Texture<HTMLImageElement>()
+    queueMicrotask(() => onLoad?.(texture))
+    return texture
+  }
+  ImageLoader.prototype.load = function (url, onLoad, _onProgress, onError) {
+    imgCalls.set(url, (imgCalls.get(url) ?? 0) + 1)
+    queueMicrotask(() => {
+      if (failUrl && url.includes(failUrl)) {
+        onError?.(new Error('img fail'))
+        return
+      }
+      onLoad?.({ width: 16, height: 16 } as HTMLImageElement)
+    })
+    return {} as HTMLImageElement
+  }
+
+  try {
+    // 1. Staged mode loads only CRITICAL_ART_KEYS up front.
+    const progress: [number, number][] = []
+    const staged = await loadArtStaged({
+      onProgress: (loaded, total) => progress.push([loaded, total]),
+      anisotropy: 2,
+    })
+    assert.equal(texCalls.length, CRITICAL_ART_KEYS.length)
+    assert.deepEqual(progress.at(-1), [CRITICAL_ART_KEYS.length, CRITICAL_ART_KEYS.length])
+    assert.equal(staged.art.rock.userData.deferredPending, undefined)
+    assert.equal(staged.art.saiLogo.userData.deferredPending, undefined)
+    assert.equal(staged.art.cspLogo.userData.deferredPending, undefined)
+    for (const key of DEFERRED_ART_KEYS)
+      assert.equal(staged.art[key].userData.deferredPending, true)
+
+    // 2. Aborted signal performs no fetches.
+    const aborted = new AbortController()
+    aborted.abort()
+    await staged.loadDeferred({ signal: aborted.signal })
+    assert.equal(imgCalls.size, 0)
+
+    // 3. Concurrent loadDeferred() calls deduplicate and invoke onTextureReady; failing texture retries at most twice.
+    failUrl = 'valaxy.png'
+    const ready: Texture[] = []
+    await Promise.all([
+      staged.loadDeferred({ onTextureReady: t => ready.push(t) }),
+      staged.loadDeferred({ onTextureReady: t => ready.push(t) }),
+    ])
+    assert.equal(ready.length, DEFERRED_ART_KEYS.length - 1)
+    assert.equal(staged.art.turf.userData.deferredPending, false)
+    assert.equal(staged.art.blog.userData.deferredPending, true)
+
+    // Retry failing texture twice total, never a third time.
+    await staged.loadDeferred()
+    await staged.loadDeferred()
+    const blogEntry = [...imgCalls.entries()].find(([url]) => url.includes('valaxy.png'))
+    assert.ok(blogEntry)
+    assert.equal(blogEntry[1], 2)
+
+    // 4. eagerAll loads all 21 textures up front.
+    texCalls.length = 0
+    const eager = await loadArtStaged({ eagerAll: true })
+    assert.equal(texCalls.length, CRITICAL_ART_KEYS.length + DEFERRED_ART_KEYS.length)
+    assert.equal(eager.art.turf.userData.deferredPending, undefined)
+    await eager.loadDeferred()
+
+    // 5. Per-texture timeout unblocks batch & subsequent preloader stages, allowing grass.webp to retry cleanly.
+    imgCalls.clear()
+    let failGrassOnce = true
+    ImageLoader.prototype.load = function (url, onLoad, _onProgress, onError) {
+      imgCalls.set(url, (imgCalls.get(url) ?? 0) + 1)
+      if (url.includes('together.webp'))
+        return {} as HTMLImageElement
+      queueMicrotask(() => {
+        if (failGrassOnce && url.includes('grass.webp')) {
+          failGrassOnce = false
+          onError?.(new Error('transient'))
+          return
+        }
+        onLoad?.({ width: 16, height: 16 } as HTMLImageElement)
+      })
+      return {} as HTMLImageElement
+    }
+    const stalled = await loadArtStaged()
+    const sched = makeFakeScheduler()
+    const stageOrder: string[] = []
+    const preloader = new IdlePreloader([
+      {
+        id: 'deferred-art',
+        delayMs: 100,
+        run: async () => {
+          stageOrder.push('deferred-art')
+          await stalled.loadDeferred({ timeoutMs: 25 })
+        },
+      },
+      {
+        id: 'after-art',
+        delayMs: 100,
+        run: () => {
+          stageOrder.push('after-art')
+        },
+      },
+    ], sched.hooks)
+    preloader.start()
+    sched.flushTimers()
+    sched.flushIdles()
+    await new Promise(resolve => setTimeout(resolve, 60))
+    assert.equal(preloader.isDone('deferred-art'), true)
+    sched.flushTimers()
+    sched.flushIdles()
+    await sched.tickMicrotasks(6)
+    assert.deepEqual(stageOrder, ['deferred-art', 'after-art'])
+    assert.equal(stalled.art.turf.userData.deferredPending, true)
+    assert.equal(stalled.art.photo.userData.deferredPending, true)
+
+    await stalled.loadDeferred({ timeoutMs: 25 })
+    assert.equal(stalled.art.turf.userData.deferredPending, false)
+    const grassEntry = [...imgCalls.entries()].find(([url]) => url.includes('grass.webp'))
+    assert.ok(grassEntry)
+    assert.equal(grassEntry[1], 2)
+
+    // 6. Concurrent caller abort isolation: aborting caller 1 keeps caller 2's download intact; sole aborted caller leaves textures pending.
+    ImageLoader.prototype.load = function (_url, onLoad) {
+      setTimeout(() => onLoad?.({ width: 16, height: 16 } as HTMLImageElement), 10)
+      return {} as HTMLImageElement
+    }
+    const isolated = await loadArtStaged()
+    const firstAbort = new AbortController()
+    let secondReady = 0
+    const concurrent = [
+      isolated.loadDeferred({ signal: firstAbort.signal }),
+      isolated.loadDeferred({ onTextureReady: () => secondReady++ }),
+    ]
+    firstAbort.abort()
+    await Promise.all(concurrent)
+    assert.equal(secondReady, DEFERRED_ART_KEYS.length)
+    for (const key of DEFERRED_ART_KEYS)
+      assert.equal(isolated.art[key].userData.deferredPending, false)
+
+    const sole = await loadArtStaged()
+    const soleAbort = new AbortController()
+    let soleReady = 0
+    const solePromise = sole.loadDeferred({ signal: soleAbort.signal, onTextureReady: () => soleReady++ })
+    soleAbort.abort()
+    await solePromise
+    await new Promise(resolve => setTimeout(resolve, 25))
+    assert.equal(soleReady, 0)
+    for (const key of DEFERRED_ART_KEYS)
+      assert.equal(sole.art[key].userData.deferredPending, true)
+  }
+  finally {
+    TextureLoader.prototype.load = originalTexLoad
+    ImageLoader.prototype.load = originalImgLoad
   }
 })

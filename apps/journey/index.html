@@ -31,22 +31,138 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        background: linear-gradient(#faf9f5 0 54%, #f4f2eb 54% 100%);
+        gap: clamp(8px, 1.8vh, 18px);
+        background:
+          radial-gradient(#7d8f9c18 0.75px, transparent 0.75px) 0 0 / 18px 18px,
+          linear-gradient(to bottom, #faf9f5 0 54%, #f4f2eb 54%, #e9e6dc 100%);
         color: #5c6d78;
         font-family: Georgia, 'Songti SC', 'STSong', serif;
       }
 
       .boot-epigraph {
-        margin-bottom: 14px;
-        font-size: 13px;
+        font-size: clamp(13px, 1.4vw, 16px);
         letter-spacing: 0.16em;
-        opacity: 0.82;
+        opacity: 0.85;
       }
 
-      .boot-horizon {
-        width: min(92vw, 680px);
-        height: 4px;
+      .boot-stage {
+        width: min(92vw, 680px, calc(46dvh * 640 / 280));
+        aspect-ratio: 640 / 280;
+        display: block;
         overflow: visible;
+      }
+
+      .boot-cloud {
+        animation: boot-drift 9s ease-in-out infinite alternate;
+      }
+
+      .boot-ripples path {
+        animation: boot-shimmer 3.8s ease-in-out infinite alternate;
+      }
+
+      .boot-ripples path:nth-child(2n) {
+        animation-delay: -1.8s;
+      }
+
+      .boot-creases {
+        transform-origin: 112px 156px;
+        animation: boot-pulse 2.4s ease-in-out infinite;
+      }
+
+      .boot-scout {
+        animation: boot-glide 3.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+      }
+
+      .boot-copy {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        text-align: center;
+      }
+
+      .boot-slogan {
+        margin: 0;
+        font-family:
+          system-ui,
+          -apple-system,
+          'PingFang SC',
+          sans-serif;
+        font-size: clamp(15px, 1.55vw, 18px);
+        font-weight: 560;
+        letter-spacing: 0.24em;
+        text-indent: 0.24em;
+        color: #2d3f4c;
+      }
+
+      .boot-status {
+        margin: 0;
+        font-family:
+          system-ui,
+          -apple-system,
+          'PingFang SC',
+          sans-serif;
+        font-size: clamp(12.5px, 1.2vw, 14px);
+        letter-spacing: 0.05em;
+        color: #5c6d78;
+      }
+
+      @keyframes boot-drift {
+        from {
+          transform: translateX(-6px);
+        }
+        to {
+          transform: translateX(8px);
+        }
+      }
+
+      @keyframes boot-shimmer {
+        from {
+          opacity: 0.22;
+          transform: translateX(-2px);
+        }
+        to {
+          opacity: 0.46;
+          transform: translateX(3px);
+        }
+      }
+
+      @keyframes boot-pulse {
+        0%,
+        100% {
+          opacity: 0.22;
+          transform: scale(0.96);
+        }
+        50% {
+          opacity: 0.52;
+          transform: scale(1.04);
+        }
+      }
+
+      @keyframes boot-glide {
+        0% {
+          transform: translateX(0);
+          opacity: 0.35;
+        }
+        20% {
+          opacity: 0.95;
+        }
+        80% {
+          opacity: 0.9;
+        }
+        100% {
+          transform: translateX(458px);
+          opacity: 0.2;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .boot-cloud,
+        .boot-ripples path,
+        .boot-creases,
+        .boot-scout {
+          animation: none;
+        }
       }
     </style>
   </head>
@@ -54,9 +170,30 @@
     <div id="app">
       <div class="boot-paper" aria-hidden="true">
         <span class="boot-epigraph">All at sea.</span>
-        <svg class="boot-horizon" viewBox="0 0 640 4" fill="none">
-          <line x1="0" y1="2" x2="640" y2="2" stroke="#8a9ba6" stroke-width="1.2" stroke-opacity="0.7" />
+        <svg class="boot-stage" viewBox="0 0 640 280" fill="none">
+          <g class="boot-cloud" fill="#dfe6ea" opacity="0.62">
+            <path d="M402 82c12-14 36-16 49-4 8-12 29-14 40-3 14-2 26 8 27 20H392c1-7 4-11 10-13Z" />
+            <path d="M120 108c8-9 24-10 33-2 7-7 20-7 27 0 9-1 16 4 17 11h-84c0-5 3-8 7-9Z" opacity="0.68" />
+          </g>
+          <line x1="0" y1="156" x2="640" y2="156" stroke="#8a9ba6" stroke-width="1.15" stroke-opacity="0.58" />
+          <g class="boot-ripples" stroke="#9cafba" stroke-linecap="round">
+            <path d="M48 184 Q108 180 166 184 T286 184" stroke-width="1.05" opacity="0.42" />
+            <path d="M352 192 Q420 187 488 192 T604 191" stroke-width="1" opacity="0.38" />
+            <path d="M138 214 Q212 210 286 214 T438 213" stroke-width="0.95" opacity="0.3" />
+          </g>
+          <g class="boot-creases" stroke="#6e97b8" stroke-width="0.9" stroke-dasharray="3 4" stroke-linecap="round">
+            <line x1="76" y1="156" x2="148" y2="156" />
+            <line x1="112" y1="128" x2="112" y2="184" />
+            <line x1="86" y1="138" x2="138" y2="174" />
+            <line x1="86" y1="174" x2="138" y2="138" />
+          </g>
+          <circle cx="86" cy="156" r="4.2" fill="#37434a" />
+          <circle class="boot-scout" cx="86" cy="156" r="3" fill="#3686d3" stroke="#faf9f5" stroke-width="1.1" />
         </svg>
+        <div class="boot-copy">
+          <p class="boot-slogan">向右，然后向前</p>
+          <p class="boot-status">正在铺开一张宣纸…</p>
+        </div>
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>

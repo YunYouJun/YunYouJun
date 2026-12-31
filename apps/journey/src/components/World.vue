@@ -90,7 +90,7 @@ function pickBag(x: number, y: number) {
   if (hit && bag.getObjectById(hit.object.id))
     emit('openBag')
 }
-defineExpose({ pickBag })
+defineExpose({ pickBag, uploadTexture })
 
 const travel = makeTrail(models, trail, art, quality)
 const { update: updateStreetlights, nearestLampPositions, mountMeadowLamps } = makeStreetlights(models, trail, art, quality)
@@ -170,6 +170,10 @@ let textureBatchStep: (() => void) | undefined
 let textureBatchResume: (() => void) | undefined
 let textureBatchAbort: (() => void) | undefined
 let pendingCloudWarmup = false
+const pendingTextureUploads: Texture[] = []
+const queuedTextureUploads = new Set<Texture>()
+let uploadBatchHandle = 0
+let uploadBatchIsIdle = false
 const textureMapKeys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap'] as const
 
 function clearTextureBatchTimer() {
@@ -208,8 +212,59 @@ function abortTextureBatch() {
 function initTextureOnce(tex: Texture | null | undefined) {
   if (!renderer || contextLost || !tex || initializedTextures.has(tex))
     return
+  if (!tex.image || tex.userData?.deferredPending)
+    return
   initializedTextures.add(tex)
   renderer.initTexture(tex)
+}
+
+function clearUploadBatch() {
+  if (!uploadBatchHandle)
+    return
+  if (uploadBatchIsIdle && typeof cancelIdleCallback === 'function')
+    cancelIdleCallback(uploadBatchHandle)
+  else
+    clearTimeout(uploadBatchHandle)
+  uploadBatchHandle = 0
+}
+
+function scheduleUploadBatch() {
+  if (uploadBatchHandle || unmounted || !renderer || contextLost || props.paused || pendingTextureUploads.length === 0)
+    return
+  const flush = () => {
+    uploadBatchHandle = 0
+    if (unmounted || !renderer || contextLost || props.paused)
+      return
+    let uploaded = 0
+    while (uploaded < 4 && pendingTextureUploads.length > 0) {
+      const tex = pendingTextureUploads.shift()!
+      queuedTextureUploads.delete(tex)
+      if (!tex.image || tex.userData?.deferredPending || initializedTextures.has(tex))
+        continue
+      initTextureOnce(tex)
+      uploaded++
+    }
+    if (uploaded > 0)
+      invalidate()
+    if (pendingTextureUploads.length > 0)
+      scheduleUploadBatch()
+  }
+  if (typeof requestIdleCallback === 'function') {
+    uploadBatchIsIdle = true
+    uploadBatchHandle = requestIdleCallback(flush, { timeout: 500 })
+  }
+  else {
+    uploadBatchIsIdle = false
+    uploadBatchHandle = window.setTimeout(flush, 16)
+  }
+}
+
+function uploadTexture(tex: Texture) {
+  if (unmounted || !tex.image || tex.userData?.deferredPending || initializedTextures.has(tex) || queuedTextureUploads.has(tex))
+    return
+  queuedTextureUploads.add(tex)
+  pendingTextureUploads.push(tex)
+  scheduleUploadBatch()
 }
 
 function initSubtreeTextures(target: Object3D) {
@@ -386,12 +441,14 @@ function syncPreloader() {
   if (contextLost || props.paused || !ready || !props.entered) {
     worldPreloader.pause()
     pauseTextureBatch()
+    clearUploadBatch()
   }
   else {
     worldPreloader.start()
     worldPreloader.resume()
     resumeTextureBatch()
     flushCloudWarmup()
+    scheduleUploadBatch()
   }
 }
 
@@ -552,6 +609,7 @@ function onContextLost(event: Event) {
   event.preventDefault()
   contextLost = true
   pendingCloudWarmup = false
+  clearUploadBatch()
   abortTextureBatch()
   syncPreloader()
   if (raf) {
@@ -626,6 +684,9 @@ onMounted(() => {
 onBeforeUnmount(() => {
   unmounted = true
   pendingCloudWarmup = false
+  clearUploadBatch()
+  pendingTextureUploads.length = 0
+  queuedTextureUploads.clear()
   abortTextureBatch()
   worldPreloader.dispose()
   if (raf) {

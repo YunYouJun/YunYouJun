@@ -5,7 +5,7 @@ import type { IntroPhase } from './game/intro'
 import type { Form, Phase } from './game/journey'
 import type { VitalMoment, WorldlineEdgeId } from './game/level'
 import type { TheatreContext, TheatreCue, TheatreStageState } from './story/theatre'
-import type { Art } from './world/textures'
+import type { Art, StagedArt } from './world/textures'
 import type { Xiaoyun } from './world/xiaoyun'
 import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, ref, shallowRef, watchEffect } from 'vue'
 import lettering from './art/essay.svg'
@@ -33,7 +33,7 @@ import { cities, cityIndexAt, essay, fieldStart, gradHollow, ground, homeInterac
 import { Sounds } from './game/sound'
 import { IdlePreloader, shouldDeferHeavyPrefetch } from './world/preloader'
 import { detectQuality } from './world/quality'
-import { loadArt } from './world/textures'
+import { CRITICAL_ART_KEYS, DEFERRED_ART_KEYS, loadArtStaged } from './world/textures'
 
 const quality = detectQuality()
 
@@ -200,11 +200,13 @@ const introMode = resolveIntroMode({
 const introPhase = ref<IntroPhase>('paper')
 const entered = computed(() => introPhase.value === 'entered')
 const textureLoaded = ref(0)
-const textureTotal = ref(21)
+const textureTotal = ref(preview ? 21 : CRITICAL_ART_KEYS.length)
 const elapsedMs = ref(0)
 const fold = ref(0)
 const targetRect = shallowRef<{ left: number, top: number, width: number, height: number } | null>(null)
 const introStartAt = performance.now()
+const artAbort = new AbortController()
+let loadDeferredArt: StagedArt['loadDeferred'] | undefined
 let introRaf = 0
 let holdTimer = 0
 let leaveTimer = 0
@@ -585,7 +587,32 @@ function preloadTodo(): Promise<Component> {
   return todoPromise
 }
 
+let deferredArtRetrying = false
+
+function isOnline() {
+  return typeof navigator === 'undefined' || navigator.onLine !== false
+}
+
+function hasPendingDeferredArt() {
+  return Boolean(art.value && DEFERRED_ART_KEYS.some(key => art.value![key].userData.deferredPending))
+}
+
+function warmDeferredArt(): Promise<void> {
+  if (!loadDeferredArt || artAbort.signal.aborted || !isOnline())
+    return Promise.resolve()
+  return loadDeferredArt({
+    signal: artAbort.signal,
+    onTextureReady: tex => world.value?.uploadTexture(tex),
+  })
+}
+
 const appPreloader = new IdlePreloader([
+  {
+    id: 'deferred-art',
+    eager: true,
+    delayMs: quality.mobile ? 220 : 100,
+    run: () => warmDeferredArt(),
+  },
   {
     id: 'theatre-chunk',
     delayMs: quality.mobile ? 1200 : 800,
@@ -611,11 +638,30 @@ const appPreloader = new IdlePreloader([
 ], {
   isBusy: () => paused.value || hidden.value || game.phase === 'turn',
 })
+function ensureDeferredArt(allowWhilePaused = false) {
+  if (!entered.value || hidden.value || !isOnline() || (!allowWhilePaused && paused.value))
+    return
+  if (!appPreloader.isDone('deferred-art')) {
+    void appPreloader.triggerNow('deferred-art')
+    return
+  }
+  if (!deferredArtRetrying && hasPendingDeferredArt()) {
+    deferredArtRetrying = true
+    void warmDeferredArt().finally(() => {
+      deferredArtRetrying = false
+    })
+  }
+}
+
 watchEffect(() => {
-  if (paused.value || hidden.value)
+  if (paused.value || hidden.value) {
     appPreloader.pause()
-  else
+  }
+  else {
     appPreloader.resume()
+    if (entered.value && appPreloader.isDone('deferred-art') && hasPendingDeferredArt())
+      ensureDeferredArt()
+  }
 })
 
 function finishEnter() {
@@ -663,13 +709,18 @@ onErrorCaptured((e) => {
   return false
 })
 introRaf = requestAnimationFrame(tickIntro)
-loadArt((loaded, total) => {
-  textureLoaded.value = loaded
-  textureTotal.value = total
-  if (!failed.value && introPhase.value === 'paper')
-    introPhase.value = 'folding'
-}, quality.anisotropy).then((value) => {
-  art.value = value
+loadArtStaged({
+  onProgress: (loaded, total) => {
+    textureLoaded.value = loaded
+    textureTotal.value = total
+    if (!failed.value && introPhase.value === 'paper')
+      introPhase.value = 'folding'
+  },
+  anisotropy: quality.anisotropy,
+  eagerAll: Boolean(preview),
+}).then((staged) => {
+  loadDeferredArt = staged.loadDeferred
+  art.value = staged.art
 }).catch(error)
 
 function onReady() {
@@ -989,6 +1040,8 @@ function step(dt: number) {
   if (Math.abs(nextTitleVis - titleVisibility.value) >= 0.005 || nextTitleVis === 0 || nextTitleVis === 1)
     titleVisibility.value = nextTitleVis
   if (entered.value) {
+    if (game.x > -95 || game.phase !== 'trail')
+      ensureDeferredArt()
     if (!theatreComponent.value && game.x > stations.adv - 25)
       void appPreloader.triggerNow('theatre-chunk')
     if (!todoComponent.value && (game.x > propsX.yunTodo - 25 || game.phase === 'meadow'))
@@ -1208,6 +1261,7 @@ function openBook() {
 }
 
 function travelTo(x: number) {
+  ensureDeferredArt(true)
   closeTheatre(false)
   closeTodo(false)
   takeOver()
@@ -1277,6 +1331,7 @@ function replay(preview: boolean) {
 }
 
 function skipToMeadow(closePause = false) {
+  ensureDeferredArt(true)
   closeTheatre(false)
   closeTodo(false)
   takeOver()
@@ -1344,12 +1399,22 @@ function visibility() {
   }
 }
 
-onMounted(() => document.addEventListener('visibilitychange', visibility))
+function onOnline() {
+  if (entered.value && !paused.value && !hidden.value && hasPendingDeferredArt())
+    ensureDeferredArt()
+}
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', visibility)
+  window.addEventListener('online', onOnline)
+})
 onUnmounted(() => {
   unmounted = true
+  artAbort.abort()
   stopIntroTimers()
   appPreloader.dispose()
   document.removeEventListener('visibilitychange', visibility)
+  window.removeEventListener('online', onOnline)
   disposeFanVoice()
   sounds.dispose()
 })

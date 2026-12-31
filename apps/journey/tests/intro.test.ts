@@ -8,9 +8,12 @@ import {
   INTRO_MIN_HOLD_MS,
   introCaption,
   introLeaveDurationMs,
+  introMilestones,
   introSecretAt,
   introSecrets,
+  introStageAt,
   resolveIntroMode,
+  shouldShowBoopHint,
 } from '../src/game/intro'
 
 test('resolveIntroMode respects preview > reduced > autoplay > full precedence', () => {
@@ -84,4 +87,47 @@ test('introSecretAt returns undefined before tapping and cycles through whispers
   }
   assert.equal(seen.size, introSecrets.length)
   assert.equal(introSecretAt(introSecrets.length + 1), introSecrets[0])
+})
+
+test('computeFoldProgress creeps smoothly past 0.88 while waiting for worldReady, staying strictly below 1', () => {
+  const atPace = computeFoldProgress(1, INTRO_FOLD_PACE_MS, false, 'full')
+  const creepMid = computeFoldProgress(1, INTRO_FOLD_PACE_MS + 1000, false, 'full')
+  const creepLate = computeFoldProgress(1, INTRO_FOLD_PACE_MS + 8000, false, 'full')
+  assert.ok(atPace <= 0.8801 && atPace >= 0.879)
+  assert.ok(creepMid > atPace && creepMid < creepLate)
+  assert.ok(creepLate <= 0.97 && creepLate < 1)
+
+  // Reduced/preview modes do not creep.
+  assert.equal(computeFoldProgress(1, INTRO_FOLD_PACE_MS + 5000, false, 'preview'), 0.2 + 0.7)
+})
+
+test('introMilestones stay ordered and introStageAt maps all four stages cleanly', () => {
+  assert.equal(introMilestones.length, 5)
+  for (let i = 1; i < introMilestones.length; i++) {
+    assert.ok(introMilestones[i].x > introMilestones[i - 1].x)
+    assert.ok(introMilestones[i].at > introMilestones[i - 1].at)
+  }
+
+  const s0 = introStageAt(0.1, false)
+  const s1 = introStageAt(0.4, false)
+  const s2 = introStageAt(0.7, false)
+  const s3Wait = introStageAt(0.999, false)
+  const s3Ready = introStageAt(1, true)
+  assert.equal(s0.index, 0)
+  assert.equal(s1.index, 1)
+  assert.equal(s2.index, 2)
+  assert.equal(s3Wait.index, 3)
+  assert.equal(s3Wait.label, '唤醒 3D 海岸')
+  assert.equal(s3Wait.percent, 99)
+  assert.equal(s3Ready.index, 3)
+  assert.equal(s3Ready.label, '风来了，准备起飞')
+  assert.equal(s3Ready.percent, 100)
+})
+
+test('shouldShowBoopHint appears after 850ms until tapped, leaving, or failed', () => {
+  assert.equal(shouldShowBoopHint(500, 0, false, false), false)
+  assert.equal(shouldShowBoopHint(850, 0, false, false), true)
+  assert.equal(shouldShowBoopHint(1200, 1, false, false), false)
+  assert.equal(shouldShowBoopHint(1200, 0, true, false), false)
+  assert.equal(shouldShowBoopHint(1200, 0, false, true), false)
 })

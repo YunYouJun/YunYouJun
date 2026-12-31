@@ -7,8 +7,30 @@ export interface IntroCaption {
   slowNote?: string
 }
 
+export interface IntroMilestone {
+  id: 'origin' | 'pilot' | 'choice' | 'cloud' | 'infinity'
+  x: number
+  at: number
+  label: string
+}
+
+export interface IntroStage {
+  index: 0 | 1 | 2 | 3
+  label: string
+  milestone: string
+  percent: number
+}
+
 export const INTRO_MIN_HOLD_MS = 760
 export const INTRO_FOLD_PACE_MS = 620
+
+export const introMilestones: readonly IntroMilestone[] = [
+  { id: 'origin', x: 86, at: 0, label: 'q₀ 海边小镇' },
+  { id: 'pilot', x: 172, at: 0.19, label: '2014 ✈' },
+  { id: 'choice', x: 238, at: 0.34, label: '2015 ?' },
+  { id: 'cloud', x: 430, at: 0.75, label: '2023 ☁' },
+  { id: 'infinity', x: 552, at: 0.96, label: '∞' },
+] as const
 
 function clamp01(value: number) {
   if (!Number.isFinite(value))
@@ -55,10 +77,44 @@ export function computeFoldProgress(
     return worldReady ? 1 : clamp01(0.2 + 0.7 * ratio)
 
   const target = worldReady ? 1 : 0.14 + 0.74 * ratio
-  const paced = easeOutCubic(clamp01(Math.max(0, elapsedMs) / INTRO_FOLD_PACE_MS))
+  const safeElapsed = Math.max(0, elapsedMs)
+  const paced = easeOutCubic(clamp01(safeElapsed / INTRO_FOLD_PACE_MS))
   if (worldReady)
     return clamp01(Math.min(target, paced))
-  return clamp01(Math.min(target, Math.max(0.14, paced)))
+
+  const base = Math.min(target, Math.max(0.14, paced))
+  if (ratio >= 1 && safeElapsed > INTRO_FOLD_PACE_MS) {
+    const creep = 0.09 * (1 - Math.exp(-(safeElapsed - INTRO_FOLD_PACE_MS) / 1400))
+    return Math.min(0.97, clamp01(base + creep))
+  }
+  return clamp01(base)
+}
+
+export function introStageAt(progress: number, worldReady: boolean): IntroStage {
+  const p = clamp01(progress)
+  const rawPct = Math.round(p * 100)
+  const percent = worldReady && p >= 0.995 ? 100 : Math.min(99, rawPct)
+  if (p < 0.26)
+    return { index: 0, label: '铺开一张宣纸', milestone: 'q₀ 海边小镇', percent }
+  if (p < 0.56)
+    return { index: 1, label: '把海风折进机翼', milestone: '2014 ✈ 上海', percent }
+  if (p < 0.86)
+    return { index: 2, label: '校准世界线坐标', milestone: '2015 ? · 2023 ☁', percent }
+  return {
+    index: 3,
+    label: worldReady ? '风来了，准备起飞' : '唤醒 3D 海岸',
+    milestone: '∞ 前方',
+    percent,
+  }
+}
+
+export function shouldShowBoopHint(
+  elapsedMs: number,
+  taps: number,
+  failed: boolean,
+  leaving: boolean,
+): boolean {
+  return !failed && !leaving && taps <= 0 && elapsedMs >= 850
 }
 
 export function introCaption(elapsedMs: number, failed: boolean, offline: boolean): IntroCaption {

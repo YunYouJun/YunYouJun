@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import type { IntroMode, IntroPhase } from '../game/intro'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { introCaption, introLeaveDurationMs, introSecretAt } from '../game/intro'
+import {
+  introCaption,
+  introLeaveDurationMs,
+  introMilestones,
+  introSecretAt,
+  introSecrets,
+  introStageAt,
+  shouldShowBoopHint,
+} from '../game/intro'
 
 const props = defineProps<{
   phase: IntroPhase
@@ -25,6 +33,8 @@ const showEpigraphNote = ref(false)
 let boopTimer: number | undefined
 
 const activeSecret = computed(() => introSecretAt(planeTaps.value))
+const seenSecrets = computed(() => Math.min(planeTaps.value, introSecrets.length))
+const allSecretsFound = computed(() => seenSecrets.value >= introSecrets.length)
 
 function boopPlane() {
   if (props.failed || props.phase === 'leaving')
@@ -34,7 +44,7 @@ function boopPlane() {
   window.clearTimeout(boopTimer)
   boopTimer = window.setTimeout(() => {
     boopTimer = undefined
-  }, 520)
+  }, 560)
   emit('boop')
 }
 
@@ -46,9 +56,8 @@ type Pt = [number, number]
 type Poly = [Pt, Pt, Pt]
 
 // Keyframe origami shapes centered around (0, 0) in a 160x100 local viewBox
-// representing (320, 156) on the horizon crease of the main 640x280 stage.
+// cruising along y = 156 of the main 640x280 stage.
 const planeKeys: Record<'leftWing' | 'leftFold' | 'rightFold' | 'rightWing', [Poly, Poly, Poly]> = {
-  // Flat horizontal paper ribbon resting on the horizon
   leftWing: [
     [[-56, 0], [0, -1], [56, 0]],
     [[-40, -14], [0, -28], [40, -14]],
@@ -91,24 +100,30 @@ function lerpPoly(keys: [Poly, Poly, Poly], progress: number): string {
 }
 
 const safeFold = computed(() => clamp01(props.fold))
+const reduced = computed(() => props.mode === 'reduced')
 const leaving = computed(() => props.phase === 'leaving')
 const leaveDuration = computed(() => introLeaveDurationMs(props.mode))
 const caption = computed(() => introCaption(props.elapsedMs, props.failed, props.offline))
+const stage = computed(() => introStageAt(safeFold.value, props.phase === 'ready' || props.phase === 'leaving' || props.phase === 'entered'))
+const showBoopHint = computed(() => shouldShowBoopHint(props.elapsedMs, planeTaps.value, props.failed, leaving.value))
 
 const leftWingPts = computed(() => lerpPoly(planeKeys.leftWing, safeFold.value))
 const leftFoldPts = computed(() => lerpPoly(planeKeys.leftFold, safeFold.value))
 const rightFoldPts = computed(() => lerpPoly(planeKeys.rightFold, safeFold.value))
 const rightWingPts = computed(() => lerpPoly(planeKeys.rightWing, safeFold.value))
 
+const planeX = computed(() => reduced.value ? 320 : lerp(112, 512, safeFold.value))
+const planeLeftPct = computed(() => `${((planeX.value / 640) * 100).toFixed(3)}%`)
+
 const planeHoverY = computed(() => {
-  if (props.failed)
+  if (props.failed || reduced.value)
     return 0
   const lift = Math.max(0, (safeFold.value - 0.25) / 0.75)
   return -lift * 16
 })
 
 const planeTilt = computed(() => {
-  if (props.failed)
+  if (props.failed || reduced.value)
     return 0
   const tilt = Math.max(0, (safeFold.value - 0.4) / 0.6)
   return -tilt * 10
@@ -124,15 +139,42 @@ const ridgePts = computed(() => {
   return `M${tailX.toFixed(1)} ${tailY.toFixed(1)} L${noseX.toFixed(1)} ${noseY.toFixed(1)}`
 })
 
-// State-transition path stroke progression driven monotonically by fold
-const pathProgress = computed(() => clamp01(safeFold.value * 1.15))
+// Walked horizon path & trailing ink dot track directly behind the cruising plane (or progress cleanly under a stationary plane in reduced mode)
+const tailDotX = computed(() => reduced.value ? lerp(86, 544, safeFold.value) : Math.min(544, Math.max(86, planeX.value - 24)))
+const pathProgress = computed(() => clamp01((tailDotX.value - 86) / (544 - 86)))
 const mainPathDashOffset = computed(() => 1 - pathProgress.value)
-const progressDotX = computed(() => 86 + 458 * pathProgress.value)
-const creaseOpacity = computed(() => clamp01(1 - safeFold.value * 1.25) * 0.42)
-const branchOpacity = computed(() => clamp01((safeFold.value - 0.12) / 0.55))
-const stateLabelOpacity = computed(() => clamp01((safeFold.value - 0.3) / 0.5))
-const shadowScale = computed(() => lerp(0.1, 1, safeFold.value))
-const shadowOpacity = computed(() => clamp01((safeFold.value - 0.35) / 0.65) * 0.22)
+const creaseOpacity = computed(() => clamp01(1 - safeFold.value * 1.4) * 0.44)
+const shadowScale = computed(() => lerp(0.18, 1, safeFold.value))
+const shadowOpacity = computed(() => clamp01((safeFold.value - 0.28) / 0.72) * 0.22)
+
+// Watercolor contrail fades in across the back half of flight
+const contrailOpacity = computed(() => clamp01((safeFold.value - 0.42) / 0.45) * 0.78)
+const contrailPath = computed(() => {
+  const endX = tailDotX.value
+  const startX = Math.max(86, endX - 240)
+  const midX = (startX + endX) / 2
+  const rise = lerp(0, -9, clamp01((safeFold.value - 0.4) / 0.6))
+  return `M${startX.toFixed(1)} 156 Q${midX.toFixed(1)} ${(156 - 10 + rise).toFixed(1)} ${endX.toFixed(1)} ${(156 + rise).toFixed(1)}`
+})
+
+function milestoneProgress(at: number): number {
+  if (at <= 0)
+    return 1
+  return clamp01((safeFold.value - at + 0.06) / 0.14)
+}
+
+const pilotReach = computed(() => milestoneProgress(introMilestones[1].at))
+const choiceReach = computed(() => milestoneProgress(introMilestones[2].at))
+const cloudReach = computed(() => milestoneProgress(introMilestones[3].at))
+const infinityReach = computed(() => milestoneProgress(introMilestones[4].at))
+
+const statusPrimary = computed(() => {
+  if (props.failed)
+    return caption.value.secondary
+  if (props.elapsedMs >= 2800)
+    return caption.value.primary
+  return stage.value.label
+})
 
 const progressDots = computed(() => `${props.loaded} / ${props.total}`)
 
@@ -153,7 +195,7 @@ watch(() => props.phase, (next) => {
     const dy = dstCy - srcCy
     const targetScale = Math.max(0.26, Math.min(0.46, (props.targetRect.width * 0.24) / Math.max(src.width, 1)))
     flightStyle.value = {
-      transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${targetScale.toFixed(3)}) rotate(-4deg)`,
+      transform: `translate(-50%, -50%) translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${targetScale.toFixed(3)}) rotate(-4deg)`,
       opacity: '0',
       transition: `transform ${duration}ms cubic-bezier(0.22, 1, 0.36, 1), opacity ${Math.round(duration * 0.42)}ms ease ${Math.round(duration * 0.58)}ms`,
     }
@@ -161,7 +203,7 @@ watch(() => props.phase, (next) => {
   }
 
   flightStyle.value = {
-    transform: 'translate3d(42px, -28px, 0) scale(0.72) rotate(-8deg)',
+    transform: 'translate(-50%, -50%) translate3d(42px, -28px, 0) scale(0.72) rotate(-8deg)',
     opacity: '0',
     transition: `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`,
   }
@@ -196,6 +238,16 @@ watch(() => props.phase, (next) => {
 
       <div class="intro-stage">
         <svg class="stage-svg" viewBox="0 0 640 280" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="intro-contrail-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#3686d3" stop-opacity="0" />
+              <stop offset="28%" stop-color="#3686d3" stop-opacity="0.7" />
+              <stop offset="56%" stop-color="#f2be54" stop-opacity="0.82" />
+              <stop offset="80%" stop-color="#f07c6b" stop-opacity="0.82" />
+              <stop offset="100%" stop-color="#53c798" stop-opacity="0.9" />
+            </linearGradient>
+          </defs>
+
           <!-- Faint ink cloud silhouette drifting softly above the horizon -->
           <g class="ink-cloud" fill="#dfe6ea" opacity="0.62">
             <path d="M402 82c12-14 36-16 49-4 8-12 29-14 40-3 14-2 26 8 27 20H392c1-7 4-11 10-13Z" />
@@ -213,7 +265,13 @@ watch(() => props.phase, (next) => {
             <path d="M262 238 Q326 234 392 238" stroke-width="0.9" opacity="0.24" />
           </g>
 
-          <!-- Faint origami fold-crease guides fading out as the plane takes shape -->
+          <!-- Expanding sea ripples emitted when the viewer taps the paper plane -->
+          <g v-if="!failed && boopTick > 0" :key="`ripple-${boopTick}`" fill="none" stroke-linecap="round">
+            <ellipse class="boop-ripple r1" :cx="planeX" cy="166" rx="18" ry="4" stroke="#3686d3" stroke-width="1.25" />
+            <ellipse class="boop-ripple r2" :cx="planeX" cy="168" rx="22" ry="5" stroke="#53c798" stroke-width="1" />
+          </g>
+
+          <!-- Faint origami fold-crease guides tracking around the folding plane -->
           <g
             v-if="!failed"
             class="fold-creases"
@@ -223,36 +281,84 @@ watch(() => props.phase, (next) => {
             stroke-linecap="round"
             :style="{ opacity: creaseOpacity }"
           >
-            <line x1="258" y1="156" x2="382" y2="156" />
-            <line x1="320" y1="112" x2="320" y2="188" />
-            <line x1="274" y1="126" x2="366" y2="182" />
-            <line x1="274" y1="182" x2="366" y2="126" />
+            <line :x1="planeX - 58" y1="156" :x2="planeX + 58" y2="156" />
+            <line :x1="planeX" y1="118" :x2="planeX" y2="188" />
+            <line :x1="planeX - 42" y1="128" :x2="planeX + 42" y2="182" />
+            <line :x1="planeX - 42" y1="182" :x2="planeX + 42" y2="128" />
           </g>
 
-          <!-- Plan C motif: restrained architectural state-transition diagram -->
+          <!-- State-transition diagram lit progressively as the plane flies across -->
           <g class="state-diagram">
-            <!-- Unchosen dashed worldline branches -->
-            <g
-              class="state-branches"
-              stroke="#8ea2ae"
-              stroke-width="1.1"
-              stroke-dasharray="4 5"
-              stroke-linecap="round"
-              :style="{ opacity: branchOpacity }"
-            >
-              <!-- 2014 pilot flight path -->
-              <path d="M172 156 C192 118 214 90 252 74" />
-              <circle cx="256" cy="72" r="4" fill="#faf9f5" stroke-dasharray="none" />
-              <text x="266" y="75" class="branch-note">2014 ✈</text>
-              <!-- 2015 choice -->
-              <path d="M238 156 C256 130 278 110 306 98" />
-              <circle cx="310" cy="96" r="3.5" fill="#faf9f5" stroke-dasharray="none" />
-              <text x="320" y="99" class="branch-note">2015 ?</text>
-              <!-- Other unrealized branches -->
-              <path d="M430 156 C452 180 474 198 502 206" />
-              <circle cx="506" cy="207" r="3.6" fill="#faf9f5" stroke-dasharray="none" />
-              <text x="515" y="210" class="branch-note">2023 ☁</text>
+            <!-- Unchosen dashed worldline branches drawing out as each node wakes -->
+            <g class="state-branches" stroke="#8ea2ae" stroke-width="1.1" stroke-linecap="round">
+              <path
+                d="M172 156 C192 118 214 90 252 74"
+                pathLength="1"
+                stroke-dasharray="1"
+                :stroke-dashoffset="1 - pilotReach"
+                :style="{ opacity: 0.2 + pilotReach * 0.72 }"
+              />
+              <circle
+                cx="256"
+                cy="72"
+                r="4"
+                fill="#faf9f5"
+                :stroke="pilotReach > 0.65 ? '#3686d3' : '#8ea2ae'"
+                :style="{ opacity: pilotReach }"
+              />
+              <text x="266" y="75" class="branch-note" :style="{ opacity: pilotReach }">
+                2014 ✈
+              </text>
+
+              <path
+                d="M238 156 C256 130 278 110 306 98"
+                pathLength="1"
+                stroke-dasharray="1"
+                :stroke-dashoffset="1 - choiceReach"
+                :style="{ opacity: 0.16 + choiceReach * 0.74 }"
+              />
+              <circle
+                cx="310"
+                cy="96"
+                r="3.5"
+                fill="#faf9f5"
+                :stroke="choiceReach > 0.65 ? '#f2be54' : '#8ea2ae'"
+                :style="{ opacity: choiceReach }"
+              />
+              <text x="320" y="99" class="branch-note" :style="{ opacity: choiceReach }">
+                2015 ?
+              </text>
+
+              <path
+                d="M430 156 C452 180 474 198 502 206"
+                pathLength="1"
+                stroke-dasharray="1"
+                :stroke-dashoffset="1 - cloudReach"
+                :style="{ opacity: 0.16 + cloudReach * 0.74 }"
+              />
+              <circle
+                cx="506"
+                cy="207"
+                r="3.6"
+                fill="#faf9f5"
+                :stroke="cloudReach > 0.65 ? '#53c798' : '#8ea2ae'"
+                :style="{ opacity: cloudReach }"
+              />
+              <text x="515" y="210" class="branch-note" :style="{ opacity: cloudReach }">
+                2023 ☁
+              </text>
             </g>
+
+            <!-- Soft watercolor contrail fading in behind the cruising plane -->
+            <path
+              v-if="!failed"
+              :d="contrailPath"
+              stroke="url(#intro-contrail-grad)"
+              stroke-width="2.1"
+              stroke-dasharray="7 6"
+              stroke-linecap="round"
+              :style="{ opacity: contrailOpacity }"
+            />
 
             <!-- Walked main path along the horizon -->
             <path
@@ -265,9 +371,9 @@ watch(() => props.phase, (next) => {
               :stroke-dashoffset="mainPathDashOffset"
             />
 
-            <!-- Traveling ink progress dot along the walked horizon -->
+            <!-- Traveling ink dot following the plane's tail -->
             <circle
-              :cx="progressDotX"
+              :cx="tailDotX"
               cy="156"
               r="2.8"
               fill="#3686d3"
@@ -280,14 +386,46 @@ watch(() => props.phase, (next) => {
             <circle cx="86" cy="156" r="4.2" fill="#37434a" />
             <text x="86" y="177" text-anchor="middle" class="state-text">q₀ 海边小镇</text>
 
-            <!-- Milestone nodes -->
-            <circle cx="172" cy="156" r="3" fill="#faf9f5" stroke="#536672" stroke-width="1.25" :style="{ opacity: branchOpacity }" />
-            <circle cx="238" cy="156" r="3" fill="#faf9f5" stroke="#536672" stroke-width="1.25" :style="{ opacity: branchOpacity }" />
-            <circle cx="430" cy="156" r="3" fill="#faf9f5" stroke="#536672" stroke-width="1.25" :style="{ opacity: branchOpacity }" />
+            <!-- Milestone nodes lighting up as the plane crosses -->
+            <circle
+              cx="172"
+              cy="156"
+              :r="3 + pilotReach * 0.9"
+              :fill="pilotReach > 0.65 ? '#3686d3' : '#faf9f5'"
+              :stroke="pilotReach > 0.65 ? '#3686d3' : '#536672'"
+              stroke-width="1.25"
+              :style="{ opacity: 0.35 + pilotReach * 0.65 }"
+            />
+            <circle
+              cx="238"
+              cy="156"
+              :r="3 + choiceReach * 0.9"
+              :fill="choiceReach > 0.65 ? '#f2be54' : '#faf9f5'"
+              :stroke="choiceReach > 0.65 ? '#d99e26' : '#536672'"
+              stroke-width="1.25"
+              :style="{ opacity: 0.35 + choiceReach * 0.65 }"
+            />
+            <circle
+              cx="430"
+              cy="156"
+              :r="3 + cloudReach * 0.9"
+              :fill="cloudReach > 0.65 ? '#53c798' : '#faf9f5'"
+              :stroke="cloudReach > 0.65 ? '#2da572' : '#536672'"
+              stroke-width="1.25"
+              :style="{ opacity: 0.35 + cloudReach * 0.65 }"
+            />
 
             <!-- Open infinite diamond destination -->
-            <g transform="translate(552 156)" :style="{ opacity: stateLabelOpacity }">
-              <polygon points="0,-6 6,0 0,6 -6,0" fill="#faf9f5" stroke="#465864" stroke-width="1.25" />
+            <g
+              :transform="`translate(552 156) scale(${(0.88 + infinityReach * 0.24).toFixed(3)})`"
+              :style="{ opacity: 0.32 + infinityReach * 0.68 }"
+            >
+              <polygon
+                points="0,-6 6,0 0,6 -6,0"
+                :fill="infinityReach > 0.65 ? '#eef7ff' : '#faf9f5'"
+                :stroke="infinityReach > 0.65 ? '#3686d3' : '#465864'"
+                stroke-width="1.25"
+              />
               <text x="0" y="21" text-anchor="middle" class="state-text state-inf">∞</text>
             </g>
 
@@ -296,7 +434,7 @@ watch(() => props.phase, (next) => {
               y="228"
               text-anchor="end"
               class="state-text state-caption"
-              :style="{ opacity: stateLabelOpacity * 0.72 }"
+              :style="{ opacity: 0.26 + Math.max(pilotReach, choiceReach) * 0.46 }"
             >
               非确定无限状态机
             </text>
@@ -304,7 +442,7 @@ watch(() => props.phase, (next) => {
             <!-- Discreet miniature vermilion 未完 seal -->
             <g
               transform="translate(552 214)"
-              :style="{ opacity: stateLabelOpacity * 0.72 }"
+              :style="{ opacity: 0.26 + Math.max(pilotReach, choiceReach) * 0.46 }"
             >
               <rect x="0" y="0" width="18" height="18" rx="2.5" fill="none" stroke="#bc4035" stroke-width="1.2" />
               <text x="9" y="8.4" text-anchor="middle" class="seal-glyph">未</text>
@@ -312,10 +450,10 @@ watch(() => props.phase, (next) => {
             </g>
           </g>
 
-          <!-- Faint horizon shadow under the hovering plane -->
+          <!-- Horizon shadow tracks directly beneath the cruising plane -->
           <ellipse
             v-if="!failed"
-            cx="320"
+            :cx="planeX"
             cy="160"
             rx="30"
             ry="3.6"
@@ -323,25 +461,26 @@ watch(() => props.phase, (next) => {
             :style="{
               opacity: shadowOpacity,
               transform: `scaleX(${shadowScale})`,
-              transformOrigin: '320px 160px',
+              transformOrigin: `${planeX.toFixed(1)}px 160px`,
             }"
           />
         </svg>
 
-        <!-- HTML-positioned origami plane wrapper so FLIP translate3d uses exact screen pixels -->
+        <!-- HTML-positioned origami plane wrapper cruising along the horizon -->
         <div
           v-if="!failed"
           ref="planeEl"
           class="intro-plane-wrap"
           :class="{ 'is-interactive': !leaving }"
-          :style="flightStyle"
+          :style="{ left: planeLeftPct, ...flightStyle }"
           role="button"
           tabindex="0"
-          aria-label="轻点纸飞机查看小提示"
+          aria-label="轻点纸飞机借它一阵风"
           @click="boopPlane"
           @keydown.enter.prevent="boopPlane"
           @keydown.space.prevent="boopPlane"
         >
+          <span v-if="showBoopHint" class="plane-beacon" aria-hidden="true" />
           <svg
             :key="boopTick"
             class="plane-svg"
@@ -366,6 +505,8 @@ watch(() => props.phase, (next) => {
             <i class="spark s1" />
             <i class="spark s2" />
             <i class="spark s3" />
+            <i class="spark s4" />
+            <i class="spark s5" />
           </span>
         </div>
 
@@ -386,19 +527,21 @@ watch(() => props.phase, (next) => {
           {{ failed ? caption.primary : caption.secondary }}
         </p>
         <p class="intro-status">
-          <template v-if="failed">
-            {{ caption.secondary }}
-          </template>
-          <template v-else>
-            {{ caption.primary }}
-            <span v-if="total > 0" class="intro-count" aria-hidden="true">{{ progressDots }}</span>
-          </template>
+          {{ statusPrimary }}
+          <span v-if="!failed" class="intro-percent" aria-hidden="true">{{ stage.percent }}%</span>
+          <span v-if="!failed && total > 0" class="intro-count" aria-hidden="true">{{ progressDots }}</span>
+        </p>
+        <p v-if="!failed && showBoopHint" class="intro-boop-hint">
+          轻点纸飞机，借它一阵风
         </p>
         <p v-if="!failed && caption.slowNote" class="intro-slow">
           {{ caption.slowNote }}
         </p>
         <p v-if="!failed && activeSecret" :key="planeTaps" class="intro-secret" role="status">
-          {{ activeSecret }}
+          <span>{{ activeSecret }}</span>
+          <span class="intro-secret-count" :class="{ 'is-complete': allSecretsFound }">
+            {{ seenSecrets }}/{{ introSecrets.length }}
+          </span>
         </p>
         <button v-if="failed" type="button" class="intro-retry" @click="$emit('retry')">
           再试一次
@@ -559,6 +702,20 @@ watch(() => props.phase, (next) => {
   animation-delay: -2.1s;
 }
 
+.boop-ripple {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+}
+
+.boop-ripple.r1 {
+  animation: ripple-expand 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.boop-ripple.r2 {
+  animation: ripple-expand 0.68s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+
 .state-text {
   font-family: ui-monospace, SFMono-Regular, Menlo, 'PingFang SC', 'Hiragino Sans GB', sans-serif;
   font-size: 11px;
@@ -616,6 +773,19 @@ watch(() => props.phase, (next) => {
   filter: drop-shadow(0 0 6px #3686d377);
 }
 
+.plane-beacon {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  width: 58%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1.5px solid #3686d355;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  animation: beacon-pulse 1.9s ease-out infinite;
+}
+
 .plane-svg,
 .boat-svg {
   width: 100%;
@@ -661,7 +831,26 @@ watch(() => props.phase, (next) => {
   right: 34%;
   width: 4px;
   height: 4px;
+  background: #f07c6b;
   animation: spark-pop-c 0.52s ease-out 0.06s both;
+}
+
+.spark.s4 {
+  top: 34%;
+  left: 16%;
+  width: 4px;
+  height: 4px;
+  background: #53c798;
+  animation: spark-pop-d 0.54s ease-out 0.05s both;
+}
+
+.spark.s5 {
+  top: 10%;
+  left: 52%;
+  width: 4px;
+  height: 4px;
+  background: #a48ce6;
+  animation: spark-pop-e 0.52s ease-out 0.07s both;
 }
 
 .intro-boat-wrap {
@@ -695,12 +884,30 @@ watch(() => props.phase, (next) => {
   color: #5c6d78;
 }
 
-.intro-count {
+.intro-percent {
   margin-left: 0.55em;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.88em;
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: #3686d3;
+}
+
+.intro-count {
+  margin-left: 0.45em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85em;
   font-variant-numeric: tabular-nums;
   color: #8496a3;
+}
+
+.intro-boop-hint {
+  margin: -2px 0 0;
+  font-family: 'Kaiti SC', 'STKaiti', 'KaiTi', 'Songti SC', serif;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: #6b88a1;
+  animation: secret-fade 0.35s ease-out both;
 }
 
 .intro-slow {
@@ -713,11 +920,32 @@ watch(() => props.phase, (next) => {
 
 .intro-secret {
   margin: 2px 0 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-family: 'Kaiti SC', 'STKaiti', 'KaiTi', 'Songti SC', serif;
   font-size: clamp(12px, 1.15vw, 13.5px);
   letter-spacing: 0.08em;
   color: #2c6fb3;
   animation: secret-fade 0.3s ease-out both;
+}
+
+.intro-secret-count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid #3686d344;
+  background: #ffffffaa;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: #3686d3;
+}
+
+.intro-secret-count.is-complete {
+  border-color: #d99e2680;
+  background: #fff6dc;
+  color: #a97009;
 }
 
 .intro-retry {
@@ -769,6 +997,28 @@ watch(() => props.phase, (next) => {
   }
 }
 
+@keyframes beacon-pulse {
+  0% {
+    opacity: 0.65;
+    transform: translate(-50%, -50%) scale(0.72);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.42);
+  }
+}
+
+@keyframes ripple-expand {
+  0% {
+    opacity: 0.72;
+    transform: scale(0.45);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.55);
+  }
+}
+
 @keyframes plane-flutter {
   0% {
     scale: 1;
@@ -817,6 +1067,28 @@ watch(() => props.phase, (next) => {
   }
 }
 
+@keyframes spark-pop-d {
+  0% {
+    opacity: 0.9;
+    transform: translate(0, 0) scale(0.75);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-22px, 6px) scale(0.2);
+  }
+}
+
+@keyframes spark-pop-e {
+  0% {
+    opacity: 0.9;
+    transform: translate(0, 0) scale(0.75);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(4px, -22px) scale(0.2);
+  }
+}
+
 @keyframes secret-fade {
   from {
     opacity: 0;
@@ -846,8 +1118,11 @@ watch(() => props.phase, (next) => {
   .ink-cloud,
   .intro-boat-wrap,
   .water-ripples path,
+  .boop-ripple,
+  .plane-beacon,
   .plane-flutter,
   .spark,
+  .intro-boop-hint,
   .intro-secret,
   .intro-epigraph-note {
     animation: none;
