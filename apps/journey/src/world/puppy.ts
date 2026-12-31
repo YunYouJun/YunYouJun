@@ -29,6 +29,7 @@ import {
 import { clamp, floorAt, ground, propsX, resolveHomeWalls, seaEdge, smooth, trailFacing } from '../game/level'
 import { inTrailRange } from './cull'
 import { group } from './models'
+import { passengerSeat, scooterScale } from './scooter'
 
 type Point = [number, number, number]
 const { abs, cos, exp, min, max, PI, sin, sqrt } = Math
@@ -368,7 +369,42 @@ function buildPuppyModel(m: Models, parent: Group) {
   puppy.scale.setScalar(0.18)
   puppy.add(rootMesh)
   const eyes = accessories(m, head, spine)
-  return { root, pelvis, spine, head, tail, sides, eyes, hipHeight: pelvis.position.y }
+  const paws = huggingPaws(m, spine)
+  return { root, pelvis, spine, head, tail, sides, eyes, paws, hipHeight: pelvis.position.y }
+}
+
+// Fixed-size, rounded forepaws pivot from the short upper arms. Keep them
+// tucked into the chest until the dog is close enough to hold on.
+function huggingPaws(m: Models, spine: Bone) {
+  const paws = group(spine)
+  paws.name = 'HugPaws'
+  const tips = [-1, 1].map((s) => {
+    const shape = drop(0, 0, 0, 0.29, 0.28, 0.55, 0, 0, 0, (x, y, z) => [
+      x * (1 + 0.06 * z) + s * 0.18 * (1 - z * z),
+      y - 0.14 * (1 - z * z),
+      z * (1.34 - 0.34 * z * z),
+    ], m.mobile ? 12 : 18)
+    const paw = m.mesh(paws, shape, '#fff6ed', [0, 0, 0])
+    paw.userData.ownedGeo = true
+    return { s, paw }
+  })
+  paws.visible = false
+  return (hug: number, riding: boolean, nuzzle: number) => {
+    paws.visible = hug > 0.01
+    if (!paws.visible)
+      return
+    for (const { s, paw } of tips) {
+      const angle = riding ? 0.59 : 0.14
+      const spread = riding ? 0.965 : 0.54
+      const reach = riding ? 0.585 : 0.555
+      paw.rotation.set(-0.36 * hug, s * MathUtils.lerp(1.3, angle, hug), 0, 'YXZ')
+      paw.position.set(
+        s * MathUtils.lerp(0.21, spread - nuzzle * 0.01, hug),
+        0.05 + 0.235 * hug,
+        reach * hug,
+      )
+    }
+  }
 }
 
 function accessories(m: Models, head: Bone, spine: Bone) {
@@ -828,6 +864,10 @@ function buildCushion(m: Models, scene: Group) {
   return bed
 }
 
+function gesture(time: number, start: number, duration: number) {
+  return sin(PI * clamp((time - start) / duration)) ** 2
+}
+
 export function makePuppy(m: Models, scene: Group, softShadow?: Texture, passengerMount?: Object3D) {
   const bed = buildCushion(m, scene)
   const bedY = floorAt(propsX.puppy, 1)
@@ -857,12 +897,16 @@ export function makePuppy(m: Models, scene: Group, softShadow?: Texture, passeng
   let mountHop = 0
   let prevGameX: number = propsX.puppy
   const worldSeatPos = new Vector3()
-  const seatFallbackY = 0.525 * 1.38
-  const seatFallbackBack = 0.478 * 1.38
+  const seatFallbackY = passengerSeat.height * scooterScale
+  const seatFallbackBack = passengerSeat.back * scooterScale
 
   let wag = 0
   let stride = 0
   let flight = 0
+  let idleTime = 0
+  let idleBlend = 0
+  let peek = -1
+  let cuddle = 0
 
   function pose(game: Journey, t: number, dt: number, speed: number, jumping: boolean, seated: boolean, riding = false) {
     stride = MathUtils.damp(stride, speed, 14, dt)
@@ -872,6 +916,14 @@ export function makePuppy(m: Models, scene: Group, softShadow?: Texture, passeng
     const pulse = game.pulse('puppy', 1.1)
     const spring = pulse * sin((1 - pulse) * PI * 3.5)
     const joy = max(flight, pulse)
+    const hug = riding ? 1 - MathUtils.smoothstep(mountHop, 0, 0.58) : MathUtils.smoothstep(cuddle, 0.55, 1)
+    const rest = idleBlend * (1 - joy)
+    const phase = idleTime % 12
+    const curious = rest * gesture(phase, 0.45, 1.85)
+    const perk = rest * (gesture(phase, 0.92, 0.32) + 0.7 * gesture(phase, 1.31, 0.26))
+    const sniff = rest * (gesture(phase, 2.9, 0.6) + gesture(phase, 3.55, 0.52))
+    const wave = rest * gesture(phase, 4.8, 1.86)
+    const nuzzle = rest * gesture(phase, 7.9, 2.2)
     const swing = sin(gait) * stride
     const bounce = (1 - cos(2 * gait)) * stride * 0.5
     const breath = sin(t * 2.6)
@@ -881,31 +933,38 @@ export function makePuppy(m: Models, scene: Group, softShadow?: Texture, passeng
       ? model.hipHeight + 0.08 + 0.06 * sin(t * 7.5) * game.run + max(0, spring) * 0.6
       : model.hipHeight + 0.19 * bounce + max(0, spring) * 0.7
     model.pelvis.rotation.y = riding ? 0 : -0.12 * swing
-    model.spine.position.y = 0.13 + breath * 0.021 + 0.04 * bounce
+    model.spine.position.y = 0.13 + breath * 0.021 + 0.04 * bounce - 0.06 * sniff
+    model.spine.position.z = (riding ? 0.29 + 0.18 * game.run : 0.18) * hug
     model.spine.scale.y = 1 + 0.013 * breath - 0.035 * stride * cos(2 * gait)
     model.spine.rotation.z = riding ? -game.steer * 0.14 * game.run : 0.052 * swing
-    model.tail.rotation.y = sin(wag) * (riding ? 0.52 + game.run * 0.18 : 0.46 + stride * 0.16 + joy * 0.2)
+    model.tail.rotation.y = sin(wag) * (0.25 * wave + 0.16 * nuzzle + (riding ? 0.52 + game.run * 0.18 : 0.46 + stride * 0.16 + joy * 0.2))
     model.tail.rotation.x = 0.14 + 0.16 * cos(wag)
+    // Peek around the rider's near side while the paws stay on both sides of the waist.
+    model.paws(hug, riding, nuzzle)
+    model.head.position.x = peek * hug * 0.38
+    model.head.position.z = -model.spine.position.z - 0.07 * hug
     if (riding) {
-      model.head.rotation.y = 0.16 * sin(t * 1.5) + game.steer * 0.35
-      model.head.rotation.z = -game.steer * 0.32 * game.run + 0.05 * sin(t * 2.2)
+      model.head.rotation.y = peek * 0.55 * hug + 0.09 * sin(t * 1.5) + game.steer * 0.35
+      model.head.rotation.z = -peek * 0.17 * hug - game.steer * 0.32 * game.run + 0.05 * sin(t * 2.2)
       model.head.rotation.x = -0.06 - 0.07 * joy
     }
     else {
-      model.head.rotation.y = 0
+      model.head.rotation.y = peek * 0.89 * hug
       model.head.rotation.z = 0.13 * sin(t * 1.5) ** 5 * (1 - stride) - 0.075 * swing
       model.head.rotation.x = (game.inSea ? 0.12 : -0.045) - 0.12 * joy + 0.055 * stride * sin(2 * gait - 0.6)
     }
-    const blink = max(0, cos(t * 1.86)) ** 110
+    model.head.rotation.y += peek * (0.28 * curious + 0.18 * wave - 0.16 * nuzzle)
+    model.head.rotation.z += peek * (0.3 * curious - 0.12 * wave - 0.16 * nuzzle)
+    model.head.rotation.x += 0.21 * sniff - 0.14 * curious - (riding ? 0 : 0.22 * hug)
+    const blink = max(max(0, cos(t * 1.86)) ** 110, 0.76 * nuzzle)
     for (const eye of model.eyes)
       eye.scale.y = 1 - 0.62 * blink
     for (const { s, ear, arm, leg } of model.sides) {
+      const near = s * peek > 0
       if (riding) {
         ear.rotation.x = -0.22 - 0.24 * game.run - 0.1 * joy
         ear.rotation.z = s * (0.24 + 0.22 * game.run + 0.12 * sin(t * (8 + 10 * game.run)) + 0.18 * joy)
-        arm.rotation.y = 0
-        arm.rotation.x = -0.52
-        arm.rotation.z = s * (0.32 + 0.16 * game.run + 0.2 * joy)
+        arm.rotation.set(-0.52, 0, s * 0.32)
         leg.rotation.x = -0.82
         leg.position.y = -0.02
       }
@@ -918,6 +977,15 @@ export function makePuppy(m: Models, scene: Group, softShadow?: Texture, passeng
         leg.rotation.x = (seated ? -0.23 : 0) - s * 0.55 * swing - 0.29 * joy
         leg.position.y = -0.03 + 0.12 * max(0, s * cos(gait)) * stride
       }
+      ear.rotation.z += s * (near ? 0.42 * perk + 0.16 * curious : -0.12 * curious)
+      ear.rotation.x += (near ? -0.15 : 0.1) * wave
+      const lift = near && !riding ? wave : 0
+      arm.rotation.y -= s * 0.68 * lift
+      arm.rotation.z += s * lift * (0.52 + 0.24 * sin(phase * 15))
+      arm.position.set(s * (0.36 + (riding ? 0.14 : 0.025) * hug + 0.18 * lift), 0.02 + 0.045 * hug + 0.12 * lift, 0.05 + 0.11 * hug + 0.12 * lift)
+      arm.rotation.x = MathUtils.lerp(arm.rotation.x, -0.055, hug)
+      arm.rotation.y = MathUtils.lerp(arm.rotation.y, -s * (riding ? 0.72 : 1.3), hug)
+      arm.rotation.z = MathUtils.lerp(arm.rotation.z, -s * 0.46, hug)
     }
   }
 
@@ -925,6 +993,15 @@ export function makePuppy(m: Models, scene: Group, softShadow?: Texture, passeng
     const following = game.puppyAdopted && game.puppyFollowing
     const snap = !dt || reduced || Math.abs(game.x - prevGameX) > 4.5 || game.time === 0
     prevGameX = game.x
+    const side = game.phase === 'trail' && game.facing < 0 ? 1 : -1
+    peek = snap ? side : MathUtils.damp(peek, side, 10, dt)
+    const resting = !following || (game.grounded && !game.inSea && !game.climbing && game.run < 0.03 && stride < 0.1 && !mountHop)
+    idleBlend = reduced ? 0 : MathUtils.damp(idleBlend, Number(resting), 11, dt)
+    idleTime = idleBlend < 0.01 ? 0 : idleTime + dt
+    const canCuddle = following && !reduced && !game.riding && game.form === 'traveller'
+      && game.phase !== 'turn' && game.grounded && !game.inSea && !game.climbing
+    if (!canCuddle || game.time === 0)
+      cuddle = 0
 
     bed.visible = inTrailRange(game.x, propsX.puppy)
 
@@ -1141,12 +1218,36 @@ export function makePuppy(m: Models, scene: Group, softShadow?: Texture, passeng
 
     pet.position.set(px, py, pz)
     pet.rotation.set(0, yaw, 0)
+    // Hop over to the nearer shin, then back to the same follow position.
+    // Keep the hop out of the gait solver so it can't pull the dog off a ledge.
+    if (canCuddle) {
+      const rx = px - game.x
+      const rz = pz - game.z
+      const distance = Math.hypot(rx, rz)
+      const phase = idleTime % 12
+      const pat = game.pulse('puppy', 3.5)
+      const flat = !gapHop && abs(py - game.y) < 0.07 && distance > 0.35 && distance < 1.4
+      const approach = resting && flat && ((phase > 7.5 && phase < 10) || (pat > 0 && pat < 0.78))
+      cuddle = clamp(cuddle + dt * (approach ? 1.9 : resting ? -2.3 : -7))
+      if (cuddle > 0) {
+        const amount = smooth(cuddle)
+        const leg = rx * cos(game.facing) - rz * sin(game.facing) > 0 ? 1 : -1
+        const direction = game.facing - leg * 1.08
+        const ankleX = game.x + leg * (0.112 * cos(game.facing) + 0.054 * sin(game.facing))
+        const ankleZ = game.z + leg * (0.054 * cos(game.facing) - 0.112 * sin(game.facing))
+        pet.position.x = MathUtils.lerp(px, ankleX - sin(direction) * 0.30, amount)
+        pet.position.z = MathUtils.lerp(pz, ankleZ - cos(direction) * 0.30, amount)
+        pet.position.y += 0.1 * sin(PI * amount)
+        const turn = direction - yaw
+        pet.rotation.y += Math.atan2(sin(turn), cos(turn)) * amount
+      }
+    }
     pose(game, t, dt, moveStep > 0.002 ? speedRatio : 0, gapHop, false, false)
 
     if (shadow) {
       shadow.visible = Number.isFinite(floorHere)
-      shadow.position.set(px, (Number.isFinite(floorHere) ? floorHere : py) + 0.036, pz)
-      shadow.material.opacity = 0.44 / Math.max(1, py - (Number.isFinite(floorHere) ? floorHere : py) + 1)
+      shadow.position.set(pet.position.x, (Number.isFinite(floorHere) ? floorHere : py) + 0.036, pet.position.z)
+      shadow.material.opacity = 0.44 / Math.max(1, pet.position.y - (Number.isFinite(floorHere) ? floorHere : py) + 1)
     }
   }
 

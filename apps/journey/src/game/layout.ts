@@ -111,6 +111,7 @@ export const propsX = {
   tatami: -93.45,
   elementPr: stations.elementPr,
   foxtail: -90.15,
+  yunlefun: -87.95,
   electricFan: stations.cooling + 2.35,
   fishing: stations.landing + 0.42,
   ac: stations.landing + 1.55,

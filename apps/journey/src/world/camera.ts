@@ -44,6 +44,7 @@ export class FollowCamera {
   yaw = 0
   pitch = 0
   reveal = 0
+  turnPan = 0
 
   update(camera: PerspectiveCamera, game: Journey, aspect: number, dt: number, reduced: boolean, watching = false) {
     const portrait = clamp((1.35 - aspect) / 0.88)
@@ -77,7 +78,7 @@ export class FollowCamera {
       return
     }
     const t = reduced ? Number(game.turn >= 0.5) : game.turn
-    const pan = smooth((t - 0.065) / 0.89)
+    this.turnPan = smooth((t - 0.065) / 0.89)
     this.reveal = smooth(t / 0.69)
     const r = this.reveal
     const crane = reduced ? 0 : Math.sin(t * Math.PI) ** 2
@@ -117,7 +118,7 @@ export class FollowCamera {
     this.pitch = lerp(0.081, game.pitch, r) + crane * 0.105 - 0.008 * push + home * 0.09
     // Return via the shortest arc, even after several full orbits.
     const bearing = game.returning ? Math.atan2(Math.sin(game.yaw), Math.cos(game.yaw)) : viewDirection
-    this.yaw = game.phase === 'meadow' ? game.yaw - 1.12 * home : bearing * pan
+    this.yaw = game.phase === 'meadow' ? game.yaw - 1.12 * home : bearing * this.turnPan
 
     // Follow the trail, not every bob of a jump. Stop looking ahead before
     // the last step so that the orbit starts on the traveller's feet.

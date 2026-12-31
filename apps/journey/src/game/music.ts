@@ -257,7 +257,7 @@ export class Music {
     gain.setTargetAtTime(baseMix, now + Math.max(0.08, duration * 0.45), 0.18)
   }
 
-  sync(game: Journey) {
+  sync(game: Journey, suppressScore = false) {
     if (this.muted)
       return
     const now = this.ctx.currentTime
@@ -266,6 +266,10 @@ export class Music {
       this.air = air
       this.breeze.gain.cancelScheduledValues(now)
       this.breeze.gain.setTargetAtTime(air === 'sea' ? 0.2 : air === 'grass' ? 0.12 : 0, now, 0.35)
+    }
+    if (suppressScore) {
+      this.pulse = undefined
+      return
     }
     const pulse = nextPulse(this.pulse, moodFor(game), now)
     if (!pulse)

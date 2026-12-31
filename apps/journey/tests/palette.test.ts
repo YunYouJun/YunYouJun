@@ -276,6 +276,38 @@ test('the procedural sky and one fading puff batch share the scenery palette', (
   palette.dispose()
 })
 
+test('night sky exposure follows the camera pan and skips the sweep with reduced motion', () => {
+  const { root, trail, meadow } = scene()
+  const palette = makePalette(root, trail, meadow)
+  const sky = backdrop(root, {} as Art, palette.uniforms)
+  const layer = root.children.find(child => child instanceof Mesh && child.material.uniforms?.spin)
+  assert.ok(layer instanceof Mesh)
+  const { exposure, spin, skyPan } = layer.material.uniforms
+  const camera = new FollowCamera()
+  const view = new PerspectiveCamera()
+  const game = new Journey()
+  game.visit(stations.threshold)
+  game.depart()
+  function sample(turn: number, reduced = false) {
+    game.turn = turn
+    camera.update(view, game, 16 / 9, 1 / 60, reduced)
+    sky(game, camera, 16 / 9, view, 0, 1)
+    return Math.atan2(spin.value.y, spin.value.x)
+  }
+  assert.equal(sample(0), 0)
+  assert.equal(exposure.value, 0)
+  const middle = sample(0.5)
+  assert.ok(middle > 0 && exposure.value > 0.99)
+  const end = sample(1)
+  assert.ok(end > middle && Math.abs(skyPan.value.x) < 1e-6)
+  assert.equal(exposure.value, 0)
+  assert.equal(sample(0.5), middle)
+  assert.equal(sample(0.4, true), 0)
+  assert.equal(sample(0.6, true), end)
+  assert.equal(exposure.value, 0)
+  palette.dispose()
+})
+
 function compile(material: Material, fragmentShader = ShaderLib.lambert.fragmentShader) {
   const shader = { vertexShader: ShaderLib.lambert.vertexShader, fragmentShader, uniforms: {} } as WebGLProgramParametersWithUniforms
   material.onBeforeCompile(shader, {} as WebGLRenderer)

@@ -23,6 +23,9 @@ export interface IntroStage {
 
 export const INTRO_MIN_HOLD_MS = 760
 export const INTRO_FOLD_PACE_MS = 620
+export const INTRO_3D_FOLD_DURATION_MS = 1320
+export const INTRO_3D_MIN_HOLD_MS = 1480
+export const INTRO_3D_MAX_TOTAL_HOLD_MS = 2400
 
 export const introMilestones: readonly IntroMilestone[] = [
   { id: 'origin', x: 86, at: 0, label: 'q₀ 海边小镇' },
@@ -64,6 +67,37 @@ export function computeRevealDelayMs(elapsedMs: number, mode: IntroMode): number
   if (mode !== 'full')
     return 0
   return Math.max(0, INTRO_MIN_HOLD_MS - Math.max(0, elapsedMs))
+}
+
+export function computeIntroHoldDelayMs(opts: {
+  elapsedMs: number
+  plane3dReadyElapsedMs: number | null
+  mode: IntroMode
+}): number {
+  if (opts.mode !== 'full')
+    return 0
+  if (opts.plane3dReadyElapsedMs === null)
+    return computeRevealDelayMs(opts.elapsedMs, opts.mode)
+  const remaining3d = Math.max(0, INTRO_3D_MIN_HOLD_MS - Math.max(0, opts.plane3dReadyElapsedMs))
+  const remainingCap = Math.max(0, INTRO_3D_MAX_TOTAL_HOLD_MS - Math.max(0, opts.elapsedMs))
+  return Math.min(remaining3d, remainingCap)
+}
+
+export function compute3dOrigamiFold(
+  elapsedSince3dReadyMs: number,
+  loadFold: number,
+  worldReady: boolean,
+  mode: IntroMode,
+): number {
+  const safeLoad = clamp01(loadFold)
+  if (mode === 'reduced' || mode === 'preview')
+    return safeLoad
+  const t = clamp01(Math.max(0, elapsedSince3dReadyMs) / INTRO_3D_FOLD_DURATION_MS)
+  const smoothT = t * t * (3 - 2 * t)
+  const eased = 0.15 * t + 0.85 * smoothT
+  if (worldReady)
+    return clamp01(eased)
+  return clamp01(Math.min(0.97, Math.max(0.14, eased)))
 }
 
 export function computeFoldProgress(

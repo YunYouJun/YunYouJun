@@ -39,7 +39,8 @@ function tape(m: Models, bag: Group, guide: XYZ[], width: number, padding: numbe
 // A single soft-sided case with boxed corners and a continuous zip. The
 // mottling is baked into the vertex colours, independent of the source photo.
 export function backpack(m: Models, body: Group) {
-  const bag = group(body, 0, 0.814, -0.298)
+  const back = group(body, 0, 0.814, -0.298)
+  const bag = group(back)
   bag.name = 'Backpack'
   const rng = randomSource(1209)
   const fabric = new Color(cloudGrey)
@@ -119,18 +120,39 @@ export function backpack(m: Models, body: Group) {
     m.box(bag, '#2e3138', [k * 0.018, 0.272, 0.022], [0.03, 0.018, 0.031], 0.006)
     m.box(bag, charcoal, [k * 0.024, 0.272, -0.02], [0.019, 0.01, 0.071], 0.004).rotation.y = -k * 0.16
 
-    // Shoulder straps curve in from the back, then flatten against the coat.
-    const x = 0.179 * k
-    tape(m, bag, [[x * 0.73, 0.191, 0.107], [x, 0.282, 0.209], [x, 0.309, 0.33], [x * 0.97, 0.236, 0.429], [x * 0.97, 0.133, 0.462], [x * 1.14, -0.038, 0.439]], 0.038, 0.015, pewter)
-    tape(m, bag, [[x * 1.13, -0.011, 0.439], [k * 0.246, -0.085, 0.396], [k * 0.245, -0.144, 0.235], [k * 0.188, -0.205, 0.076]], 0.022, 0.009, graphite)
-    m.box(bag, charcoal, [x * 1.082, 0.015, 0.461], [0.073, 0.061, 0.025], 0.011).rotation.z = 0.21 * k
-    m.box(bag, '#b8b9bd', [x * 1.082, 0.02, 0.473], [0.05, 0.011, 0.006]).rotation.z = 0.21 * k
     const y = k === 1 ? 0.073 : 0.114
     m.box(bag, steel, [k * 0.229, y, 0.028], [0.021, 0.049, 0.025], 0.009)
     m.box(bag, '#292c37', [k * 0.239, y - 0.043, 0.016], [0.015, 0.078, 0.029], 0.006).rotation.x = 0.22
     m.box(bag, steel, [k * 0.249, y - 0.027, 0.021], [0.006, 0.02, 0.011])
   }
-  paint(m, bag, { line: 0.0032, ink: '#282d40', light: 0.82 })
+  const finish = { line: 0.0032, ink: '#282d40', light: 0.82 }
+  paint(m, bag, finish)
+
+  // Keep the shoulder loops separate so they can lie flat against the hanging bag.
+  const straps = group(bag)
+  straps.name = 'ShoulderStraps'
+  for (const k of [-1, 1]) {
+    const x = 0.179 * k
+    tape(m, straps, [[x * 0.73, 0.191, 0.107], [x, 0.282, 0.209], [x, 0.309, 0.33], [x * 0.97, 0.236, 0.429], [x * 0.97, 0.133, 0.462], [x * 1.14, -0.038, 0.439]], 0.038, 0.015, pewter)
+    tape(m, straps, [[x * 1.13, -0.011, 0.439], [k * 0.246, -0.085, 0.396], [k * 0.245, -0.144, 0.235], [k * 0.188, -0.205, 0.076]], 0.022, 0.009, graphite)
+    m.box(straps, charcoal, [x * 1.082, 0.015, 0.461], [0.073, 0.061, 0.025], 0.011).rotation.z = 0.21 * k
+    m.box(straps, '#b8b9bd', [x * 1.082, 0.02, 0.473], [0.05, 0.011, 0.006]).rotation.z = 0.21 * k
+  }
+  paint(m, straps, finish)
+
+  function hang(mount = back) {
+    if (bag.parent === mount)
+      return
+    mount.add(bag)
+    if (mount === back) {
+      straps.position.z = 0
+      straps.scale.setScalar(1)
+    }
+    else {
+      straps.position.z = 0.12
+      straps.scale.set(0.85, 0.8, 0.13)
+    }
+  }
 
   const slider = group(bag, 0.135, seam, -0.155)
   slider.name = 'PocketSlider'
@@ -178,5 +200,5 @@ export function backpack(m: Models, body: Group) {
     pocket.scale.setScalar(open)
   }
   zip(0, 0)
-  return zip
+  return { zip, hang }
 }

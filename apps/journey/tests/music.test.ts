@@ -3,6 +3,7 @@ import type { Mood } from '../src/game/music'
 import { strict as assert } from 'node:assert'
 // eslint-disable-next-line test/no-import-node-test -- Keep the score tests on the built-in runner.
 import { test } from 'node:test'
+import { trailBgmConfig, turnClimaxConfig } from '../src/game/audioConfig'
 import { Journey } from '../src/game/journey'
 import { landmarks, start, stations } from '../src/game/level'
 import { bpm, breezeFor, moodFor, Music, nextPulse, notesAt } from '../src/game/music'
@@ -244,6 +245,52 @@ class FakeOscillatorNode extends FakeSourceNode {
   detune = createFakeAudioParam(0)
 }
 
+class FakeAudio {
+  crossOrigin = ''
+  loop = false
+  preload = ''
+  src = ''
+  paused = true
+  currentTime = 0
+  playCount = 0
+  pauseCount = 0
+  private listeners = new Map<string, Set<() => void>>()
+
+  addEventListener(event: string, cb: () => void) {
+    let set = this.listeners.get(event)
+    if (!set) {
+      set = new Set()
+      this.listeners.set(event, set)
+    }
+    set.add(cb)
+  }
+
+  removeEventListener(event: string, cb: () => void) {
+    this.listeners.get(event)?.delete(cb)
+  }
+
+  removeAttribute(name: string) {
+    if (name === 'src')
+      this.src = ''
+  }
+
+  play() {
+    this.paused = false
+    this.playCount++
+    return Promise.resolve()
+  }
+
+  pause() {
+    this.paused = true
+    this.pauseCount++
+  }
+
+  emitError() {
+    for (const cb of this.listeners.get('error') ?? [])
+      cb()
+  }
+}
+
 class FakeAudioContext {
   currentTime = 0
   state: AudioContextState = 'running'
@@ -252,12 +299,23 @@ class FakeAudioContext {
   gains: FakeGainNode[] = []
   oscillators: FakeOscillatorNode[] = []
   bufferSources: FakeSourceNode[] = []
+  mediaSources: FakeNode[] = []
   filters: FakeFilterNode[] = []
   compressors: FakeCompressorNode[] = []
   buffers: { length: number }[] = []
   suspendCount = 0
   resumeCount = 0
   closed = false
+
+  createMediaElementSource(_el: unknown) {
+    const node = new FakeNode()
+    this.mediaSources.push(node)
+    return node
+  }
+
+  async decodeAudioData(_data: ArrayBuffer) {
+    return { duration: 180 } as unknown as AudioBuffer
+  }
 
   createGain() {
     const node = new FakeGainNode()
@@ -635,4 +693,276 @@ test('Sounds.sync plays footsteps when walking even with musicMuted, stays silen
     for (const source of [scooterOsc, scooterLfo, scooterNoise, scooterWhine])
       assert.equal(source.stopped, true)
   })
+})
+
+function withFakeAudio<T>(run: (getAudios: () => FakeAudio[]) => T | Promise<T>): T | Promise<T> {
+  const prev = (globalThis as { Audio?: unknown }).Audio
+  const created: FakeAudio[] = []
+  class TrackedFakeAudio extends FakeAudio {
+    constructor() {
+      super()
+      created.push(this)
+    }
+  }
+  ;(globalThis as { Audio?: unknown }).Audio = TrackedFakeAudio
+  const restore = () => {
+    if (prev === undefined)
+      delete (globalThis as { Audio?: unknown }).Audio
+    else
+      (globalThis as { Audio?: unknown }).Audio = prev
+  }
+  try {
+    const result = run(() => created)
+    if (result instanceof Promise)
+      return result.finally(restore)
+    restore()
+    return result
+  }
+  catch (err) {
+    restore()
+    throw err
+  }
+}
+
+test('TrailBgm plays on 2D trail, suppresses procedural score while keeping sea breeze, and falls back on error', () => {
+  withFakeAudioContext(getCtx => withFakeAudio((getAudios) => {
+    const sounds = new Sounds()
+    const game = new Journey()
+    sounds.unlock()
+    const ctx = getCtx()
+
+    sounds.sync(game)
+    const audio = getAudios()[0]
+    assert.ok(audio, 'expected TrailBgm Audio element to be created')
+    assert.equal(audio.loop, true)
+    assert.equal(audio.crossOrigin, 'anonymous')
+    assert.equal(audio.paused, false)
+    assert.equal(audio.playCount, 1)
+    // Procedural Music notes are suppressed while TrailBgm is active, but sea breeze wind still runs.
+    assert.equal(ctx.oscillators.length, 0)
+    assert.equal(ctx.bufferSources.length, 1)
+
+    // Verify edge proximity hush near stations.threshold.
+    const filter = ctx.filters[0]
+    const envGain = ctx.gains[1]
+    game.x = stations.threshold - 0.1
+    sounds.sync(game)
+    const edgeGainCall = envGain.gain.calls.findLast(call => call.op === 'setTargetAtTime')
+    const edgeCutoffCall = filter.frequency.calls.findLast(call => call.op === 'setTargetAtTime')
+    assert.ok((edgeGainCall?.value ?? 1) < trailBgmConfig.volume * 0.8)
+    assert.ok((edgeCutoffCall?.value ?? 14000) < 4000)
+
+    // Verify reading mode and voice ducking lower gain further.
+    game.x = start
+    sounds.setReadingMode(true)
+    sounds.sync(game)
+    const readingGain = envGain.gain.calls.findLast(call => call.op === 'setTargetAtTime')?.value ?? 1
+    assert.ok(Math.abs(readingGain - trailBgmConfig.volume * trailBgmConfig.readingDuckGain) < 0.01)
+
+    sounds.setVoiceDuck(true)
+    sounds.sync(game)
+    const voiceGain = envGain.gain.calls.findLast(call => call.op === 'setTargetAtTime')?.value ?? 1
+    assert.ok(Math.abs(voiceGain - trailBgmConfig.volume * trailBgmConfig.voiceDuckGain) < 0.01)
+
+    sounds.setReadingMode(false)
+    sounds.setVoiceDuck(false)
+
+    // Erhu ducks TrailBgm via its dedicated duckGain node.
+    const duckGain = ctx.gains[2]
+    ctx.currentTime += 1
+    sounds.play('erhu')
+    const erhuDuck = duckGain.gain.calls.findLast(call => call.op === 'setTargetAtTime' && (call.value ?? 1) < 0.5)
+    assert.ok(erhuDuck && Math.abs((erhuDuck.value ?? 1) - 0.16) < 0.01)
+
+    // On error, TrailBgm marks itself inactive and procedural Music resumes seamlessly.
+    audio.emitError()
+    assert.equal(audio.paused, true)
+    const oscsBeforeFallback = ctx.oscillators.length
+    ctx.currentTime += 1
+    sounds.sync(game)
+    assert.ok(ctx.oscillators.length > oscsBeforeFallback, 'expected procedural Music fallback notes after TrailBgm error')
+
+    sounds.dispose()
+  }))
+})
+
+test('forward turn sweeps out TrailBgm and schedules climax BGM at crane-peak beat sync offset', async () => {
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = (async () => new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 })) as typeof fetch
+  try {
+    await withFakeAudioContext(getCtx => withFakeAudio(async (getAudios) => {
+      const sounds = new Sounds()
+      const game = new Journey()
+      sounds.unlock()
+      await sounds.warmTurnAudio()
+      const ctx = getCtx()
+
+      sounds.sync(game)
+      const audio = getAudios()[0]
+      assert.ok(audio)
+      const filter = ctx.filters[0]
+      const envGain = ctx.gains[1]
+
+      const startTimes: number[] = []
+      const origCreateBufferSource = ctx.createBufferSource.bind(ctx)
+      ctx.createBufferSource = () => {
+        const node = origCreateBufferSource()
+        const origStart = node.start.bind(node)
+        node.start = (when = 0, _offset?: number, _dur?: number) => {
+          startTimes.push(when)
+          origStart(when)
+        }
+        return node
+      }
+
+      game.toEdge()
+      game.depart()
+      ctx.currentTime = 10
+      sounds.play('turn')
+
+      // TrailBgm immediately ramps down gain & lowpass cutoff over turnFadeOutSec.
+      const sweepGain = envGain.gain.calls.findLast(call => call.op === 'exponentialRampToValueAtTime')
+      const sweepCutoff = filter.frequency.calls.findLast(call => call.op === 'exponentialRampToValueAtTime')
+      assert.ok(sweepGain && Math.abs(sweepGain.time - (10 + trailBgmConfig.turnFadeOutSec)) < 0.01)
+      assert.ok(sweepCutoff && sweepCutoff.value === trailBgmConfig.turnCutoffHz)
+
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+
+      // Climax source is scheduled at now + delaySec so 69.0s drop hits crane peak at ~2.6s.
+      assert.ok(
+        startTimes.some(t => Math.abs(t - (10 + turnClimaxConfig.delaySec)) < 0.01),
+        `expected climax start at ${10 + turnClimaxConfig.delaySec}, got ${JSON.stringify(startTimes)}`,
+      )
+
+      // Returning from meadow brings TrailBgm back to play smoothly.
+      game.toMeadow(false)
+      game.returnToTrail()
+      game.turn = 0.2
+      audio.pause()
+      sounds.sync(game)
+      assert.equal(audio.paused, false)
+
+      // stop() resets currentTime, and dispose() cleans up cleanly.
+      audio.currentTime = 42
+      sounds.stop()
+      assert.equal(audio.paused, true)
+      assert.equal(audio.currentTime, 0)
+
+      sounds.dispose()
+    }))
+  }
+  finally {
+    globalThis.fetch = prevFetch
+  }
+})
+
+test('Sounds.getLyricPlayback tracks trail, erhu fade, turn climax, mute/pause, and custom URLs', async () => {
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = (async () => new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 })) as typeof fetch
+  try {
+    await withFakeAudioContext(getCtx => withFakeAudio(async (getAudios) => {
+      const sounds = new Sounds()
+      const game = new Journey()
+      sounds.unlock()
+      await sounds.warmTurnAudio()
+      const ctx = getCtx()
+
+      // Normal trail playback reports trail currentTime without fadingOut.
+      sounds.sync(game)
+      const audio = getAudios()[0]
+      assert.ok(audio)
+      audio.currentTime = 18.2
+      assert.deepEqual(sounds.getLyricPlayback(), { trackId: 'trail', currentTime: 18.2, fadingOut: false })
+
+      // Playing erhu sets fadingOut to true while the solo runs.
+      sounds.play('erhu')
+      assert.deepEqual(sounds.getLyricPlayback(), { trackId: 'trail', currentTime: 18.2, fadingOut: true })
+
+      // Forward turn climax takes priority once its startAt is reached.
+      game.toEdge()
+      game.depart()
+      ctx.currentTime = 10
+      sounds.play('turn')
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+
+      // Before delaySec elapses, no climax lyric is reported.
+      assert.equal(sounds.getLyricPlayback(), null)
+
+      ctx.currentTime = 10 + turnClimaxConfig.delaySec + 2.0
+      const climaxState = sounds.getLyricPlayback()
+      assert.ok(climaxState)
+      assert.equal(climaxState.trackId, 'climax')
+      assert.ok(Math.abs(climaxState.currentTime - (turnClimaxConfig.startSec + 2.0)) < 0.01)
+      assert.equal(climaxState.fadingOut, false)
+
+      // Final 1.2s sets fadingOut to true.
+      ctx.currentTime = 10 + turnClimaxConfig.delaySec + turnClimaxConfig.durationSec - 0.6
+      const fadingState = sounds.getLyricPlayback()
+      assert.ok(fadingState)
+      assert.equal(fadingState.trackId, 'climax')
+      assert.equal(fadingState.fadingOut, true)
+
+      // Muted, musicMuted, and paused all suppress lyric playback.
+      sounds.setMusicMuted(true)
+      assert.equal(sounds.getLyricPlayback(), null)
+      sounds.setMusicMuted(false)
+
+      sounds.muted = true
+      assert.equal(sounds.getLyricPlayback(), null)
+      sounds.muted = false
+      sounds.unlock()
+
+      sounds.pause()
+      assert.equal(sounds.getLyricPlayback(), null)
+
+      sounds.dispose()
+    }))
+
+    // Custom query URLs disable built-in lyrics.
+    const prevWindow = (globalThis as { window?: unknown }).window
+    ;(globalThis as { window?: unknown }).window = {
+      location: {
+        search: '?bgmUrl=https%3A%2F%2Fcdn.example.com%2Fother.mp3&climaxUrl=https%3A%2F%2Fcdn.example.com%2Fclimax.mp3',
+        protocol: 'https:',
+      },
+    }
+    try {
+      await withFakeAudioContext(getCtx => withFakeAudio(async (getAudios) => {
+        const sounds = new Sounds()
+        const game = new Journey()
+        sounds.unlock()
+        await sounds.warmTurnAudio()
+        sounds.sync(game)
+        const audio = getAudios()[0]
+        assert.ok(audio)
+        audio.currentTime = 20
+        assert.equal(sounds.getLyricPlayback(), null)
+
+        const ctx = getCtx()
+        game.toEdge()
+        game.depart()
+        ctx.currentTime = 5
+        sounds.play('turn')
+        await Promise.resolve()
+        await Promise.resolve()
+        await Promise.resolve()
+        ctx.currentTime = 5 + turnClimaxConfig.delaySec + 1.0
+        assert.equal(sounds.getLyricPlayback(), null)
+        sounds.dispose()
+      }))
+    }
+    finally {
+      if (prevWindow === undefined)
+        delete (globalThis as { window?: unknown }).window
+      else
+        (globalThis as { window?: unknown }).window = prevWindow
+    }
+  }
+  finally {
+    globalThis.fetch = prevFetch
+  }
 })

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Material, Object3D } from 'three'
 import type { Journey } from '../game/journey'
+import type { FrameAnchors } from '../world/anchors'
 import type { QualityProfile } from '../world/quality'
 import type { Art } from '../world/textures'
 import type { Xiaoyun } from '../world/xiaoyun'
@@ -26,6 +27,7 @@ import {
   WebGLRenderer,
 } from 'three'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { heroHeadWorldAnchor, interactableWorldAnchor, projectWorldToScreen } from '../world/anchors'
 import { backdrop, disposeWorld } from '../world/art'
 import { FollowCamera } from '../world/camera'
 import { clearCloudModelCache, whenCloudModelLoaded } from '../world/cloudModel'
@@ -53,6 +55,7 @@ const props = defineProps<{
   colorReveal: boolean
   watching: boolean
   reduced: boolean
+  onAnchors?: (anchors: FrameAnchors) => void
 }>()
 const emit = defineEmits<{ step: [seconds: number], ready: [], openBag: [], bagReady: [], error: [err: unknown] }>()
 const { game, art, quality } = props
@@ -69,12 +72,21 @@ const meadow = group(root)
 const puppyGroup = group(root)
 const homeInterior = group(root)
 homeInterior.visible = false
-const { walk, hero, passengerMount } = makePlayer(models, root, art.soft, cloudUrl)
+const { walk, hero, scooter, passengerMount } = makePlayer(models, root, art.soft, cloudUrl)
 const bag = hero.getObjectByName('Backpack')!
 const focus = new Vector3()
 const zoom = new Matrix4()
 const nearVec = new Vector3()
 const dirVec = new Vector3()
+const anchorWorld = new Vector3()
+const heroWorld = new Vector3()
+const frameAnchors: FrameAnchors = {
+  interact: { x: 0, y: 0, visible: false },
+  hero: { x: 0, y: 0, visible: false },
+  wish: { x: 0, y: 0, visible: false },
+  width: 1,
+  height: 1,
+}
 const raycaster = new Raycaster()
 let renderer: WebGLRenderer | undefined
 
@@ -86,7 +98,7 @@ function pickBag(x: number, y: number) {
   nearVec.set(x, y, -1).unproject(cam)
   dirVec.set(x, y, 1).unproject(cam).sub(nearVec).normalize()
   raycaster.set(nearVec, dirVec)
-  const hit = raycaster.intersectObject(hero)[0]
+  const hit = game.riding ? raycaster.intersectObjects([hero, scooter.root])[0] : raycaster.intersectObject(hero)[0]
   if (hit && bag.getObjectById(hit.object.id))
     emit('openBag')
 }
@@ -95,7 +107,7 @@ defineExpose({ pickBag, uploadTexture })
 const travel = makeTrail(models, trail, art, quality)
 const { update: updateStreetlights, nearestLampPositions, mountMeadowLamps } = makeStreetlights(models, trail, art, quality)
 const flightGroup = group(root)
-const { update: fly, plane } = makeFlight(models, flightGroup, quality)
+const { update: fly, plane, wishPlane } = makeFlight(models, flightGroup, quality)
 let explore: ReturnType<typeof makeMeadow> | undefined
 let exploreHome: ReturnType<typeof makeHomeInterior> | undefined
 let updatePuppy: ReturnType<typeof makePuppy>['update'] | undefined
@@ -536,7 +548,7 @@ function render(now: number) {
     ensureMeadow()
   rig.update(cam, game, aspect, dt, props.reduced, props.watching)
   if (!inHome)
-    fly(game, t, dt, rig, cam)
+    fly(game, t, dt, rig, cam, props.reduced)
   flightGroup.visible = !inHome
   palette.update(game, dt, props.colorReveal, props.reduced, plane)
   sky(game, rig, aspect, cam, t, nightBlend)
@@ -587,6 +599,31 @@ function render(now: number) {
     shade.material.opacity = 0.76 / Math.max(1, game.y - floor + 1)
   }
   renderer.render(scene, cam)
+  if (props.onAnchors) {
+    cam.updateMatrixWorld()
+    frameAnchors.width = lastWidth
+    frameAnchors.height = lastHeight
+    const activeInteract = game.interactable
+    if (activeInteract) {
+      interactableWorldAnchor(game, activeInteract.id, anchorWorld)
+      projectWorldToScreen(anchorWorld, cam, lastWidth, lastHeight, frameAnchors.interact)
+    }
+    else {
+      frameAnchors.interact.visible = false
+    }
+    if (activeInteract || game.eggId || game.boundaryNotice) {
+      heroHeadWorldAnchor(game, heroWorld)
+      projectWorldToScreen(heroWorld, cam, lastWidth, lastHeight, frameAnchors.hero)
+    }
+    else {
+      frameAnchors.hero.visible = false
+    }
+    if (!inHome && wishPlane.active)
+      projectWorldToScreen(wishPlane.position, cam, lastWidth, lastHeight, frameAnchors.wish)
+    else
+      frameAnchors.wish.visible = false
+    props.onAnchors(frameAnchors)
+  }
   if (!ready) {
     ready = true
     if (props.xiaoyun)
@@ -594,7 +631,7 @@ function render(now: number) {
     syncPreloader()
     emit('ready')
   }
-  const animating = game.form === 'traveller' && progress !== Number(props.bagOpen)
+  const animating = game.form === 'traveller' && !game.riding && progress !== Number(props.bagOpen)
   if (opening && !animating) {
     opening = false
     emit('bagReady')

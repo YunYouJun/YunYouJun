@@ -3,9 +3,9 @@ import type { Journey } from '../game/journey'
 import type { FollowCamera } from './camera'
 import type { Models } from './models'
 import type { QualityProfile } from './quality'
-import { BufferGeometry, Color, DodecahedronGeometry, DoubleSide, Float32BufferAttribute, InstancedMesh, MathUtils, MeshBasicMaterial, Object3D, Vector3 } from 'three'
+import { BufferGeometry, Color, DodecahedronGeometry, DoubleSide, Float32BufferAttribute, InstancedMesh, MathUtils, MeshBasicMaterial, Object3D, OctahedronGeometry, Vector3 } from 'three'
 import cloudUrl from '../art/models/cloud.glb?url'
-import { fieldStart, propsX, smooth, start, stations } from '../game/level'
+import { clamp, fieldStart, propsX, smooth, start, stations } from '../game/level'
 import { loadCloudScene } from './cloudModel'
 import { group, randomSource } from './models'
 import { halo } from './parts'
@@ -13,7 +13,7 @@ import { desktopQuality } from './quality'
 
 export { cloudUrl }
 
-function paperPlane(m: Models, root: Group) {
+function paperPlane(m: Models, root: Group, gold = false) {
   const plane = group(root)
   const geo = new BufferGeometry()
   const sides = [
@@ -30,11 +30,11 @@ function paperPlane(m: Models, root: Group) {
     const tint = [[1, 1, 1], [0.034, 0.15, 0.44], [0.09, 0.36, 0.72], [0.61, 0.9, 1]][i]
     colors.push(...tint, ...tint, ...tint)
     if (i === 0 || i === 3) {
-      // A folded blue hem along the two outer edges, in the same draw call.
+      // A folded hem along the two outer edges, in the same draw call.
       const tip = sides[i === 0 ? 0 : 4]
-      const blue = [0.025, 0.26, 0.74]
-      points.push(0.76, 0.07, 0, ...tip, tip[0], tip[1] - 0.018, tip[2])
-      colors.push(...blue, ...blue, ...blue)
+      const hem = gold ? [1, 0.56, 0.055] : [0.025, 0.26, 0.74]
+      points.push(0.76, 0.07, 0, ...tip, tip[0], tip[1] - (gold ? 0.06 : 0.018), tip[2])
+      colors.push(...hem, ...hem, ...hem)
     }
   }
   geo.setAttribute('position', new Float32BufferAttribute(points, 3))
@@ -181,6 +181,94 @@ function courier(m: Models, root: Group) {
   return { update, plane: live }
 }
 
+function wishCourier(m: Models, root: Group) {
+  const flight = group(root)
+  flight.userData.keepColor = true
+  flight.visible = false
+  const plane = paperPlane(m, flight, true)
+  plane.name = 'WishPlane'
+  const glow = halo(m, flight, 0, 0, 1.1, '#ffe799')
+  const wake = new InstancedMesh(new OctahedronGeometry(), new MeshBasicMaterial(), m.mobile ? 12 : 24)
+  wake.name = 'WishWake'
+  wake.userData.keepColor = true
+  wake.frustumCulled = false
+  flight.add(wake)
+  const colors = ['#ffbf39', '#fff9ce', '#75e6ff']
+  for (let i = 0; i < wake.count; i++)
+    wake.setColorAt(i, new Color(colors[i % colors.length]))
+  const dot = new Object3D()
+  const tangent = new Vector3()
+  const live = { position: new Vector3(), active: false }
+  let sequence = -1
+  let yaw = 0
+  let width = 1
+
+  // Sample the same launch-relative path for the nose and older wake points.
+  // No frame history to flush on a second wish or advance while paused.
+  function sample(out: Vector3, origin: Journey['wishOrigin'], u: number, reduced: boolean) {
+    const meadow = origin.phase === 'meadow'
+    const sweep = reduced ? 0 : 1.35 * Math.sin(2 * Math.PI * u)
+    const right = width * ((meadow ? 0.5 : 2.6) * u + sweep)
+    const forward = (meadow ? 2.8 : 1.8) * u
+    return out.set(
+      origin.x + right * Math.cos(yaw) + forward * Math.sin(yaw),
+      origin.y + (meadow ? 4.5 : 3.7) * u + (reduced ? 0 : 0.34 * (1 - (1 - u) ** 6)),
+      origin.z + right * Math.sin(yaw) - forward * Math.cos(yaw),
+    )
+  }
+
+  function update(game: Journey, rig: FollowCamera, view: PerspectiveCamera, reduced: boolean) {
+    const origin = game.wishOrigin
+    live.active = game.wishTimer > 0 && Boolean(game.wishText)
+    flight.visible = live.active
+    if (!live.active) {
+      sequence = -1
+      live.position.copy(plane.position)
+      return
+    }
+    if (sequence !== game.wishSeq) {
+      sequence = game.wishSeq
+      yaw = origin.phase === 'meadow' ? rig.yaw : 0
+      width = MathUtils.clamp(view.aspect, 0.55, 1)
+    }
+    const u = 1 - clamp(game.wishTimer / game.wishDuration)
+    const fade = smooth((1 - u) / 0.27)
+    sample(plane.position, origin, u, reduced)
+    live.position.copy(plane.position)
+    sample(tangent, origin, u + 0.001, reduced).sub(plane.position)
+    // The folded nose points along local +X. Roll last, around that axis.
+    plane.rotation.set(
+      reduced ? 0.24 : 0.27 + 0.58 * Math.sin(2 * Math.PI * u),
+      Math.atan2(-tangent.z, tangent.x),
+      Math.atan2(tangent.y, Math.hypot(tangent.x, tangent.z)),
+      'YZX',
+    )
+    const size = (0.32 + 0.48 * smooth(u / 0.13)) * fade
+    plane.scale.setScalar(size)
+    glow.quaternion.copy(view.quaternion)
+    glow.position.set(0, 0, -0.48 * size).applyQuaternion(view.quaternion).add(plane.position)
+    glow.scale.setScalar(size)
+    glow.material.opacity = 0.56 * fade
+
+    for (let i = 0; i < wake.count; i++) {
+      const age = (i / wake.count + u * (reduced ? 2 : 5)) % 1
+      const at = u - age * 0.19
+      sample(dot.position, origin, Math.max(0, at), reduced)
+      const spread = age * (reduced ? 0.08 : 0.34)
+      dot.position.x += spread * Math.cos(i * 2.4)
+      dot.position.z += spread * Math.sin(i * 2.4)
+      dot.position.y -= spread * age
+      dot.rotation.set(i, i * 0.7, reduced ? 0 : age * 4)
+      const radius = (0.035 + 0.012 * (i % 3)) * Math.sin(Math.PI * age) * smooth(at / 0.05) * fade
+      dot.scale.set(radius, radius * 1.65, radius * 0.68)
+      dot.updateMatrix()
+      wake.setMatrixAt(i, dot.matrix)
+    }
+    wake.instanceMatrix.needsUpdate = true
+  }
+  return { update, wishPlane: live }
+}
+
 function littleCloud(m: Models, root: Group) {
   const cloud = group(root)
   const inviteGlow = halo(m, root, propsX.littleCloud, 1.48, 0.92, '#ffe588')
@@ -305,6 +393,7 @@ function littleCloud(m: Models, root: Group) {
 
 export function makeFlight(m: Models, root: Group, quality: QualityProfile = desktopQuality) {
   const { update: send, plane } = courier(m, root)
+  const { update: sendWish, wishPlane } = wishCourier(m, root)
   const first = paperPlane(m, root)
   const float = littleCloud(m, root)
   const random = randomSource(2019)
@@ -317,8 +406,9 @@ export function makeFlight(m: Models, root: Group, quality: QualityProfile = des
     petals.setColorAt(i, new Color(pink ? '#ffd8db' : '#fff9b5'))
     return { pink, dx: random() * 24, dy: random() * 5.4, dz: random() * 9 - 6.5 }
   })
-  function update(game: Journey, t: number, dt: number, camera: FollowCamera, view: PerspectiveCamera) {
+  function update(game: Journey, t: number, dt: number, camera: FollowCamera, view: PerspectiveCamera, reduced = false) {
     send(game, t, dt, view)
+    sendWish(game, camera, view, reduced)
     const launch = smooth((game.x - stations.launch + 0.2) / 6)
     first.visible = launch < 1
     const approach = smooth((game.x - stations.launch + 4) / 3.83)
@@ -340,5 +430,5 @@ export function makeFlight(m: Models, root: Group, quality: QualityProfile = des
     }
     petals.instanceMatrix.needsUpdate = true
   }
-  return { update, plane }
+  return { update, plane, wishPlane }
 }

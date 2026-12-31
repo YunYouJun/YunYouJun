@@ -210,20 +210,29 @@ function hospital(m: Models, scene: Group) {
     return cloth
   })
 
-  // A drawer, a cup of tea and three pieces of fruit on the bedside cabinet.
-  m.box(ward, white, [-0.32, 0.31, 0.23], [1.06, 0.62, 0.49], 0.04)
-  m.box(ward, '#deedf7', [-0.32, 0.44, 0.48], [0.95, 0.24, 0.036], 0.016)
-  m.box(ward, silver, [-0.32, 0.44, 0.51], [0.22, 0.034, 0.051])
-  m.box(ward, white, [-0.32, 0.64, 0.23], [1.15, 0.08, 0.56], 0.026)
-  m.beam(ward, '#ffc26d', [-0.66, 0.68, 0.32], [-0.66, 0.86, 0.32], 0.095)
-  m.beam(ward, '#aa5f32', [-0.66, 0.86, 0.32], [-0.66, 0.865, 0.32], 0.079)
-  m.mesh(ward, new TorusGeometry(0.052, 0.016, 5, 14), '#ffc26d', [-0.76, 0.78, 0.32])
-  m.ball(ward, '#81cbed', [-0.13, 0.746, 0.32], [0.244, 0.086, 0.162])
-  for (const i of [-1, 0, 1]) {
-    const h = i ? 0.844 : 0.937
-    m.ball(ward, i ? '#ff982e' : '#ff6150', [-0.13 + i * 0.115, h, 0.32], [0.1, 0.101, 0.098])
-    m.ball(ward, '#6dac54', [-0.095 + i * 0.115, h + 0.096, 0.32], [0.051, 0.023, 0.033]).rotation.z = 0.52
+  // Keep the bed below the paper crane and the moving curtains.
+  m.box(ward, '#4b7795', [-0.1, 0.34, 0.48], [1.57, 0.12, 0.57], 0.05)
+  m.box(ward, white, [-0.1, 0.47, 0.48], [1.52, 0.16, 0.56], 0.07)
+  m.box(ward, '#f7ffff', [-0.61, 0.62, 0.48], [0.41, 0.18, 0.49], 0.085).rotation.z = -0.22
+  m.box(ward, '#58cfd8', [0.16, 0.59, 0.48], [1.01, 0.24, 0.61], 0.11)
+  m.box(ward, '#b4f4ed', [-0.27, 0.61, 0.48], [0.17, 0.24, 0.63], 0.075)
+  for (const side of [-1, 1]) {
+    const x = -0.1 + side * 0.63
+    m.box(ward, silver, [x, 0.23, 0.68], [0.086, 0.22, 0.09])
+    m.mesh(ward, new TorusGeometry(0.077, 0.034, 6, 16), navy, [x, 0.11, 0.69])
+    m.box(ward, white, [-0.1 + side * 0.79, 0.61, 0.48], [0.083, side < 0 ? 0.69 : 0.52, 0.64], 0.041)
+    m.box(ward, white, [0.08 + side * 0.33, 0.57, 0.82], [0.05, 0.46, 0.05], 0.022)
   }
+  m.box(ward, white, [0.08, 0.8, 0.82], [0.72, 0.065, 0.06], 0.028)
+
+  m.box(ward, white, [0, 2.32, -0.12], [0.65, 0.59, 0.21], 0.1)
+  m.box(ward, '#fa5264', [0, 2.34, 0], [0.41, 0.14, 0.08], 0.025)
+  m.box(ward, '#fa5264', [0, 2.34, 0], [0.14, 0.41, 0.09], 0.025)
+  m.box(ward, white, [-0.72, 1.32, 0.39], [0.67, 0.47, 0.16], 0.06)
+  m.box(ward, '#123750', [-0.72, 1.32, 0.48], [0.58, 0.37, 0.05], 0.024)
+  const trace = [[-0.96, 1.3], [-0.84, 1.3], [-0.79, 1.36], [-0.73, 1.21], [-0.67, 1.45], [-0.61, 1.3], [-0.48, 1.3]]
+  for (let i = 1; i < trace.length; i++)
+    m.beam(ward, '#57ffae', [trace[i - 1][0], trace[i - 1][1], 0.51], [trace[i][0], trace[i][1], 0.51], 0.018)
 
   m.beam(ward, silver, [0.74, 0, 0.32], [0.74, 1.97, 0.32], 0.027)
   m.beam(ward, silver, [0.52, 1.95, 0.32], [0.89, 1.95, 0.32], 0.023)
@@ -257,7 +266,7 @@ function hospital(m: Models, scene: Group) {
       cloth.scale.x = 1 - open * 0.69
     light.material.opacity = 0.16 + 0.43 * open
     drop.position.y = 1.48 - 0.62 * (t * 0.66 % 1)
-    crane.position.set(-0.12 + 0.34 * open, 1.28 + 0.96 * open + 0.078 * Math.sin(pulse * Math.PI * 2), 0.49)
+    crane.position.set(0.04 + 0.28 * open, 1.28 + 0.96 * open + 0.078 * Math.sin(pulse * Math.PI * 2), 0.49)
     crane.rotation.z = -0.24 * Math.sin(pulse * Math.PI * 2)
   }
 }

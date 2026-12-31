@@ -33,7 +33,7 @@ export function buildTraveller(m: Models, scene: Group) {
   const body = group(root)
   body.name = 'Coat'
   const { head, eyes, gradCap } = portrait(m, body)
-  const zip = coat(m, body)
+  const { zip, hang } = coat(m, body)
   const wave = scarf(m, body)
   const joints = [-1, 1].map(k => limbs(m, body, k))
   paint(m, body)
@@ -77,8 +77,10 @@ export function buildTraveller(m: Models, scene: Group) {
       const armZSwim = MathUtils.lerp(MathUtils.lerp(armZWalk, -k * 0.14, ride), k * (0.95 + 0.35 * Math.cos(time * 4.4)), swim)
       const elbowSwim = MathUtils.lerp(MathUtils.lerp(elbowWalk, -0.58, ride), -0.55 - 0.25 * paddle, swim)
       leg.rotation.x = MathUtils.lerp(legSwim, -0.78 - rung * 0.45, climb)
-      leg.rotation.z = k * 0.09 * ride
+      // Spread the knees around the bag but keep the boots facing forward.
+      leg.rotation.z = k * 0.44 * ride
       knee.rotation.x = MathUtils.lerp(kneeSwim, 0.95 + Math.max(0, rung) * 0.48, climb)
+      knee.rotation.y = -k * 0.44 * ride
       foot.rotation.x = MathUtils.lerp(footSwim, 0.14, climb)
       arm.rotation.x = MathUtils.lerp(armSwim, -2.05 + rung * 0.55, climb)
       arm.rotation.z = MathUtils.lerp(armZSwim, k * 0.18, climb)
@@ -87,5 +89,5 @@ export function buildTraveller(m: Models, scene: Group) {
     }
     wave(breath * 4, Math.max(run, flight, ride * (0.28 + 0.85 * run), swim * 0.55, climb * 0.45), turn)
   }
-  return { root, pose }
+  return { root, pose, hangBag: hang }
 }

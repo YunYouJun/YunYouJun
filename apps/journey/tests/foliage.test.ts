@@ -62,3 +62,32 @@ test('grass beside a rock is anchored to its own patch of sloping ground', () =>
   })
   assert.ok(checked > 1000)
 })
+
+test('meadow keeps lush grass while clustering wildflowers below 12%', () => {
+  const meadow = new Group()
+  const plants = new Texture()
+  const art = new Proxy({ plants } as Art, { get: (obj, k: keyof Art) => obj[k] ?? new Texture() })
+  makeMeadow(new Models(), meadow, art)
+  const matrix = new Matrix4()
+  const position = new Vector3()
+  let total = 0
+  let flowers = 0
+  meadow.traverse((mesh) => {
+    if (!(mesh instanceof InstancedMesh) || mesh.material.map !== plants)
+      return
+    const uv = mesh.geometry.attributes.uv
+    const avgU = Array.from({ length: uv.count }, (_, i) => uv.getX(i)).reduce((a, b) => a + b, 0) / uv.count
+    const tileIndex = Math.floor(avgU * 4)
+    const isFlower = tileIndex === 1 || tileIndex === 2
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix)
+      if (position.setFromMatrixPosition(matrix).x < 46)
+        continue
+      total++
+      if (isFlower)
+        flowers++
+    }
+  })
+  assert.ok(total > 4000, `expected lush meadow (> 4000 plants), got ${total}`)
+  assert.ok(flowers / total < 0.12, `expected wildflowers < 12%, got ${(flowers / total * 100).toFixed(1)}% (${flowers}/${total})`)
+})

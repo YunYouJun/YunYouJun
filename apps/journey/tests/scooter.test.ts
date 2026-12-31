@@ -9,8 +9,8 @@ import { Journey } from '../src/game/journey'
 import { stations } from '../src/game/level'
 import { Models } from '../src/world/models'
 import { makePlayer } from '../src/world/player'
+import { makePuppy } from '../src/world/puppy'
 import { createScooter } from '../src/world/scooter'
-import { buildTraveller } from '../src/world/traveller'
 
 test('yunbot-01 scooter builds all articulated nodes, stays grounded, and omits real brand names', () => {
   const { root, steering, wheels, kickstand, scale } = createScooter()
@@ -53,13 +53,22 @@ test('yunbot-01 scooter builds all articulated nodes, stays grounded, and omits 
   assert.ok(kickstand.rotation.x > 0.9)
 })
 
-test('hero seated pose aligns hands near grips, boots above footboard, and backpack clear of backrest', () => {
-  const { root: bike } = createScooter()
-  const { root: hero, pose } = buildTraveller(new Models(), new Group())
+test('the backpack hangs between the rider’s knees and leaves the rear seat to the puppy', () => {
   const rig = new Group()
-  rig.add(bike, hero)
-  hero.position.set(0, 0.135, -0.235)
-  pose({ time: 0, stride: 0, run: 0.6, flight: 0, turn: 0, look: 0, tilt: 0, ride: 1, steer: 0 })
+  const models = new Models()
+  const { hero, walk, scooter, passengerMount } = makePlayer(models, rig)
+  const { update } = makePuppy(models, rig, undefined, passengerMount)
+  const bike = scooter.root
+  const pack = hero.getObjectByName('Backpack')!
+  const game = new Journey()
+  game.visit(stations.scooter)
+  game.adoptPuppy(true)
+  game.mount(true)
+  game.facing = 0 // Keep the bike's +Z forward for the clearance checks.
+  game.rideBounce = 0
+  game.run = 0.6
+  walk(game, 0, true, undefined, false, 0)
+  update(game, 0, 0, true)
   rig.updateMatrixWorld(true)
 
   const gripL = bike.getObjectByName('GripL')!.getWorldPosition(new Vector3())
@@ -71,18 +80,36 @@ test('hero seated pose aligns hands near grips, boots above footboard, and backp
 
   const bootL = new Box3().setFromObject(hero.getObjectByName('LeftBoot')!, true)
   const bootR = new Box3().setFromObject(hero.getObjectByName('RightBoot')!, true)
-  assert.ok(bootL.min.y >= 0.35, `LeftBoot clips below footboard: ${bootL.min.y}`)
-  assert.ok(bootR.min.y >= 0.35, `RightBoot clips below footboard: ${bootR.min.y}`)
+  assert.ok(bootL.min.y >= game.y + 0.35, 'Left boot clips below footboard')
+  assert.ok(bootR.min.y >= game.y + 0.35, 'Right boot clips below footboard')
 
-  const bag = new Box3().setFromObject(hero.getObjectByName('Backpack')!, true)
-  const backrest = new Box3().setFromObject(bike.getObjectByName('Backrest')!, true)
-  assert.ok(bag.min.z > backrest.max.z - 0.15, `Backpack overlaps backrest: bag.min.z=${bag.min.z}, backrest.max.z=${backrest.max.z}`)
+  assert.equal(pack.parent, scooter.bagMount)
+  const bag = new Box3().setFromObject(pack, true)
+  const saddle = new Box3().setFromObject(bike.getObjectByName('Saddle')!, true)
+  const left = new Box3().setFromObject(hero.getObjectByName('LeftShin')!, true)
+  const right = new Box3().setFromObject(hero.getObjectByName('RightShin')!, true)
+  assert.ok(bag.min.z > saddle.max.z, 'pack must clear the whole saddle')
+  assert.ok(bag.min.y > game.y + 0.365 && bag.max.y < gripL.y, 'pack hangs above the footboard and below the grips')
+  assert.ok(bag.min.x > right.max.x && bag.max.x < left.min.x, 'pack and folded straps fit between the legs')
+
+  const pet = new Box3().setFromObject(passengerMount.getObjectByName('NormalPuppy')!, true)
+  assert.ok(pet.max.z < bag.min.z)
+  assert.ok(Math.abs(pet.min.y - game.y - 0.477 * scooter.scale) < 0.025, 'puppy sits on the rear cushion')
+  const paws = passengerMount.getObjectByName('HugPaws')!
+  assert.ok(paws.visible)
+  const reach = new Box3().setFromObject(paws, true)
+  const waist = hero.getWorldPosition(new Vector3())
+  assert.ok(reach.min.x < waist.x - 0.23 && reach.max.x > waist.x + 0.23, 'paws wrap both sides of the coat')
+  assert.ok(reach.min.z < waist.z - 0.18 && reach.max.z > waist.z, 'paws reach forward from the rear seat')
 })
 
 test('makePlayer reparents the scooter and folds/deploys the kickstand on toggle', () => {
   const scene = new Group()
   const game = new Journey()
-  const { walk, scooter, parked } = makePlayer(new Models(), scene)
+  const { walk, hero, scooter, parked } = makePlayer(new Models(), scene)
+  const pack = hero.getObjectByName('Backpack')!
+  const back = pack.parent
+  const straps = pack.getObjectByName('ShoulderStraps')!
   game.visit(stations.scooter)
   walk(game, 0, true, undefined, false, 0)
   assert.equal(scooter.root.parent, parked)
@@ -94,12 +121,25 @@ test('makePlayer reparents the scooter and folds/deploys the kickstand on toggle
   assert.notEqual(scooter.root.parent, parked)
   assert.equal(parked.visible, false)
   assert.ok(scooter.kickstand.rotation.x > 1.0)
+  assert.equal(pack.parent, scooter.bagMount)
+  assert.ok(straps.scale.z < 1)
+
+  game.form = 'cloud'
+  walk(game, 0, true, undefined, false, 0)
+  assert.equal(pack.parent, back)
+  assert.equal(hero.visible, false)
+  game.form = 'traveller'
+  walk(game, 0, true, undefined, false, 0)
+  assert.equal(pack.parent, scooter.bagMount)
 
   game.dismount(true)
   walk(game, 0, true, undefined, false, 0)
   assert.equal(scooter.root.parent, parked)
   assert.equal(parked.visible, true)
   assert.equal(scooter.kickstand.rotation.x, 0)
+  assert.equal(pack.parent, back)
+  assert.equal(straps.scale.z, 1)
+  assert.equal(straps.position.z, 0)
 })
 
 test('Xiaoyun seated pose keeps hands close to grips when local model is available', async (t) => {

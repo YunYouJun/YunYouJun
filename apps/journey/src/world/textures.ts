@@ -1,10 +1,7 @@
 import { DataTexture, ImageLoader, MirroredRepeatWrapping, RepeatWrapping, SRGBColorSpace, Texture, TextureLoader } from 'three'
 import adv from '../art/adv.svg'
-import cocImg from '../art/coc.webp'
 import cook from '../art/cook.svg'
 import cspImg from '../art/csp.png'
-import elementUiSvg from '../art/element-ui.svg'
-import element from '../art/element.svg'
 import fantasyStarImg from '../art/fantasy-star.png'
 import flora from '../art/flora.webp'
 import ghArcticImg from '../art/gh-arctic.webp'
@@ -21,6 +18,9 @@ import together from '../art/together.webp'
 import trees from '../art/trees.webp'
 import valaxy from '../art/valaxy.png'
 import { smooth } from '../game/level'
+import { CRITICAL_ART_KEYS, DEFERRED_ART_KEYS, TOTAL_ART_KEYS } from './artKeys'
+
+export { CRITICAL_ART_KEYS, DEFERRED_ART_KEYS, TOTAL_ART_KEYS }
 
 const artUrls = {
   rock: stone,
@@ -32,12 +32,9 @@ const artUrls = {
   blog: valaxy,
   food: cook,
   photo: together,
-  ep: element,
   paper: plane,
   fantasyStar: fantasyStarImg,
-  elementUi: elementUiSvg,
   pixiLogo: pixiSvg,
-  cocLogo: cocImg,
   cspLogo: cspImg,
   overwatchLogo: overwatchSvg,
   saiLogo: saiImg,
@@ -48,34 +45,11 @@ const artUrls = {
 
 type UrlArtKey = keyof typeof artUrls
 
-export const CRITICAL_ART_KEYS = [
-  'rock',
-  'plants',
-  'woods',
-  'items',
-  'fantasyStar',
-  'cocLogo',
-  'overwatchLogo',
-  'elementUi',
-  'saiLogo',
-  'cspLogo',
-  'ghArctic',
-] as const satisfies readonly UrlArtKey[]
-
-export const DEFERRED_ART_KEYS = [
-  'turf',
-  'novel',
-  'blog',
-  'food',
-  'photo',
-  'ep',
-  'paper',
-  'pixiLogo',
-  'ghPullShark',
-  'ghStarstruck',
-] as const satisfies readonly UrlArtKey[]
-
 type DeferredArtKey = typeof DEFERRED_ART_KEYS[number]
+
+// Compile-time check ensuring artKeys.ts stays in sync with artUrls.
+const _assertArtKeys: readonly UrlArtKey[] = [...CRITICAL_ART_KEYS, ...DEFERRED_ART_KEYS]
+void _assertArtKeys
 
 function createSoftTexture() {
   const pixels = new Uint8Array(64 * 64 * 4)

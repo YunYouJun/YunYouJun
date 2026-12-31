@@ -2,8 +2,13 @@ import { strict as assert } from 'node:assert'
 // eslint-disable-next-line test/no-import-node-test -- Match the journey test runner.
 import { test } from 'node:test'
 import {
+  compute3dOrigamiFold,
   computeFoldProgress,
+  computeIntroHoldDelayMs,
   computeRevealDelayMs,
+  INTRO_3D_FOLD_DURATION_MS,
+  INTRO_3D_MAX_TOTAL_HOLD_MS,
+  INTRO_3D_MIN_HOLD_MS,
   INTRO_FOLD_PACE_MS,
   INTRO_MIN_HOLD_MS,
   introCaption,
@@ -130,4 +135,51 @@ test('shouldShowBoopHint appears after 850ms until tapped, leaving, or failed', 
   assert.equal(shouldShowBoopHint(1200, 1, false, false), false)
   assert.equal(shouldShowBoopHint(1200, 0, true, false), false)
   assert.equal(shouldShowBoopHint(1200, 0, false, true), false)
+})
+
+test('compute3dOrigamiFold visits all four stages evenly and holds below 1 until worldReady', () => {
+  const seenStages = new Set<number>()
+  let prev = 0
+  for (let ms = 0; ms <= INTRO_3D_FOLD_DURATION_MS; ms += 60) {
+    const f = compute3dOrigamiFold(ms, 1, true, 'full')
+    assert.ok(f >= prev)
+    seenStages.add(introStageAt(f, true).index)
+    prev = f
+  }
+  assert.deepEqual([...seenStages].sort(), [0, 1, 2, 3])
+  assert.equal(compute3dOrigamiFold(INTRO_3D_FOLD_DURATION_MS, 1, true, 'full'), 1)
+  assert.ok(compute3dOrigamiFold(INTRO_3D_FOLD_DURATION_MS * 2, 0.9, false, 'full') <= 0.97)
+  assert.equal(compute3dOrigamiFold(0, 0.42, false, 'preview'), 0.42)
+  assert.equal(compute3dOrigamiFold(500, 0.75, false, 'reduced'), 0.75)
+})
+
+test('computeIntroHoldDelayMs bounds 3D showcase hold and falls back cleanly', () => {
+  assert.equal(
+    computeIntroHoldDelayMs({ elapsedMs: 300, plane3dReadyElapsedMs: 0, mode: 'full' }),
+    INTRO_3D_MIN_HOLD_MS,
+  )
+  assert.equal(
+    computeIntroHoldDelayMs({ elapsedMs: 1800, plane3dReadyElapsedMs: 0, mode: 'full' }),
+    INTRO_3D_MAX_TOTAL_HOLD_MS - 1800,
+  )
+  assert.equal(
+    computeIntroHoldDelayMs({ elapsedMs: 2600, plane3dReadyElapsedMs: 0, mode: 'full' }),
+    0,
+  )
+  assert.equal(
+    computeIntroHoldDelayMs({ elapsedMs: 200, plane3dReadyElapsedMs: null, mode: 'full' }),
+    computeRevealDelayMs(200, 'full'),
+  )
+  assert.equal(
+    computeIntroHoldDelayMs({ elapsedMs: 0, plane3dReadyElapsedMs: 0, mode: 'autoplay' }),
+    0,
+  )
+  assert.equal(
+    computeIntroHoldDelayMs({ elapsedMs: 0, plane3dReadyElapsedMs: 0, mode: 'preview' }),
+    0,
+  )
+  assert.equal(
+    computeIntroHoldDelayMs({ elapsedMs: 0, plane3dReadyElapsedMs: 0, mode: 'reduced' }),
+    0,
+  )
 })

@@ -1,7 +1,15 @@
 import type { Effect, Journey } from './journey'
-import { resolveTurnClimaxStart, resolveTurnClimaxUrl, turnClimaxConfig } from './audioConfig'
+import type { LyricTrackId } from './lyrics'
+import { isDefaultTrailBgmUrl, isDefaultTurnClimaxUrl, resolveTrailBgmUrl, resolveTurnClimaxStart, resolveTurnClimaxUrl, turnClimaxConfig } from './audioConfig'
 import { stations } from './level'
 import { Music } from './music'
+import { TrailBgm } from './trailBgm'
+
+export interface LyricPlaybackState {
+  trackId: LyricTrackId
+  currentTime: number
+  fadingOut: boolean
+}
 
 export interface ErhuNote {
   freq: number
@@ -102,10 +110,16 @@ export class Sounds {
   private master?: GainNode
   private limiter?: DynamicsCompressorNode
   private music?: Music
+  private trailBgm?: TrailBgm
+  private trailBgmUrl?: string
+  private climaxPlayback?: { startAt: number, offset: number, duration: number, url: string }
+  private erhuActiveUntil = -1
   private noise?: AudioBuffer
   private playing = new Set<AudioScheduledSourceNode>()
   private erhuStop?: () => void
   private climaxStop?: () => void
+  private readingMode = false
+  private voiceDuck = false
   private turnRawPromise?: Promise<ArrayBuffer | undefined>
   private turnBufferPromise?: Promise<AudioBuffer | undefined>
   private turnFetchAttempts = 0
@@ -144,6 +158,57 @@ export class Sounds {
   setMusicMuted(value: boolean) {
     this.musicMuted = value
     this.music?.setMuted(value)
+    if (value)
+      this.trailBgm?.sync({ active: false, muted: true, edgeProximity: 0, reading: this.readingMode, voice: this.voiceDuck })
+  }
+
+  setReadingMode(active: boolean) {
+    this.readingMode = active
+  }
+
+  setVoiceDuck(active: boolean) {
+    this.voiceDuck = active
+  }
+
+  getLyricPlayback(): LyricPlaybackState | null {
+    if (!this.context || this.muted || this.musicMuted || this.paused)
+      return null
+    const now = this.context.currentTime
+    const climax = this.climaxPlayback
+    if (climax && isDefaultTurnClimaxUrl(climax.url)) {
+      const elapsed = now - climax.startAt
+      if (elapsed >= 0 && elapsed < climax.duration) {
+        const remaining = climax.duration - elapsed
+        return {
+          trackId: 'climax',
+          currentTime: climax.offset + elapsed,
+          fadingOut: remaining <= 1.2,
+        }
+      }
+    }
+    if (this.trailBgm && isDefaultTrailBgmUrl(this.trailBgmUrl)) {
+      const pb = this.trailBgm.playback
+      if (pb.playing) {
+        const erhuPlaying = this.erhuStop !== undefined && now < this.erhuActiveUntil
+        return {
+          trackId: 'trail',
+          currentTime: pb.currentTime,
+          fadingOut: erhuPlaying,
+        }
+      }
+    }
+    return null
+  }
+
+  private canUseTrailBgm(ctx: AudioContext) {
+    return Boolean(resolveTrailBgmUrl())
+      && typeof globalThis.Audio === 'function'
+      && typeof ctx.createMediaElementSource === 'function'
+  }
+
+  private duckBgm(duration: number, ratio?: number) {
+    this.music?.duck(duration, ratio)
+    this.trailBgm?.duck(duration, ratio)
   }
 
   private ensureMaster(context: AudioContext, initialGain: number) {
@@ -231,11 +296,32 @@ export class Sounds {
 
     if (this.musicMuted)
       return
+    if (!this.trailBgm && this.canUseTrailBgm(ctx)) {
+      const url = resolveTrailBgmUrl()
+      if (url) {
+        this.trailBgm = new TrailBgm(ctx, this.master, url)
+        this.trailBgmUrl = url
+      }
+    }
+    const useTrailBgm = Boolean(this.trailBgm?.active)
+      && (game.phase === 'trail' || (game.phase === 'turn' && game.returning && game.turn < 0.45))
+    if (this.trailBgm) {
+      const edgeProximity = game.phase === 'trail'
+        ? (game.atEdge ? 1 : Math.max(0, Math.min(1, (6 - (stations.threshold - game.x)) / 6)))
+        : 0
+      this.trailBgm.sync({
+        active: useTrailBgm,
+        muted: this.musicMuted,
+        edgeProximity,
+        reading: this.readingMode,
+        voice: this.voiceDuck,
+      })
+    }
     if (!this.music) {
       this.music = new Music(ctx, this.master, this.noiseBuffer(ctx))
       this.music.setMuted(false)
     }
-    this.music.sync(game)
+    this.music.sync(game, useTrailBgm)
   }
 
   pause(cue?: boolean | PauseCue) {
@@ -264,6 +350,7 @@ export class Sounds {
       const tailMs = (pauseCue === 'zip' ? 0.24 : 0.22) * 1000 + 50
       this.suspendTimer = globalThis.setTimeout(() => {
         this.suspendTimer = undefined
+        this.trailBgm?.pause()
         if (this.muted)
           this.stop()
         void context.suspend().catch(e => this.report(context, e))
@@ -283,6 +370,7 @@ export class Sounds {
       globalThis.clearTimeout(this.suspendTimer)
     this.suspendTimer = globalThis.setTimeout(() => {
       this.suspendTimer = undefined
+      this.trailBgm?.pause()
       if (this.muted)
         this.stop()
       void context.suspend().catch(e => this.report(context, e))
@@ -502,14 +590,17 @@ export class Sounds {
   stop() {
     this.erhuStop?.()
     this.erhuStop = undefined
+    this.erhuActiveUntil = -1
     this.climaxStop?.()
     this.climaxStop = undefined
+    this.climaxPlayback = undefined
     this.turnTag = undefined
     this.lastStrideStep = -1
     this.lastFootstepTime = -1
     this.lastNightMode = undefined
     this.lastChangeAt = -1
     this.disposeScooter()
+    this.trailBgm?.stop()
     this.music?.dispose()
     this.music = undefined
     for (const source of this.playing) {
@@ -586,7 +677,8 @@ export class Sounds {
     this.erhuStop?.()
     const total = erhuDuration
     const end = start + total
-    this.music?.duck(total, 0.16)
+    this.erhuActiveUntil = end
+    this.duckBgm(total, 0.16)
 
     const out = ctx.createGain()
     out.gain.setValueAtTime(0.0001, start)
@@ -731,8 +823,10 @@ export class Sounds {
       }
       for (const n of nodes)
         n.disconnect()
-      if (this.erhuStop === cleanup)
+      if (this.erhuStop === cleanup) {
         this.erhuStop = undefined
+        this.erhuActiveUntil = -1
+      }
     }
     this.erhuStop = cleanup
     for (const s of sources) {
@@ -800,14 +894,18 @@ export class Sounds {
 
   private playTurnClimax(ctx: AudioContext, progress = 0) {
     this.climaxStop?.()
-    if (resolveTurnClimaxUrl()) {
+    this.trailBgm?.sweepOutForTurn()
+    const climaxUrl = resolveTurnClimaxUrl()
+    if (climaxUrl) {
       let cancelled = false
       let stopSource: (() => void) | undefined
       const cancel = () => {
         cancelled = true
         stopSource?.()
-        if (this.climaxStop === cancel)
+        if (this.climaxStop === cancel) {
           this.climaxStop = undefined
+          this.climaxPlayback = undefined
+        }
       }
       this.climaxStop = cancel
       void this.loadTurnBuffer(ctx).then((buffer) => {
@@ -817,21 +915,30 @@ export class Sounds {
           this.playTurnSynthSwell(ctx, progress)
           return
         }
-        const desiredStart = resolveTurnClimaxStart()
-        const offset = Math.min(desiredStart, Math.max(0, buffer.duration - 6))
-        const dur = Math.min(turnClimaxConfig.durationSec, Math.max(4, buffer.duration - offset))
         const now = ctx.currentTime
+        if (progress < 0.25)
+          this.playNoiseSweep(ctx, this.master, 280, 960, 440, 0.75, now, 1.5, 0.14, 0.25)
+        const elapsed = Math.max(0, progress) * 5.2
+        const delay = Math.max(0, turnClimaxConfig.delaySec - elapsed)
+        const extraOffset = Math.max(0, elapsed - turnClimaxConfig.delaySec)
+        const desiredStart = resolveTurnClimaxStart()
+        const offset = Math.min(desiredStart + extraOffset, Math.max(0, buffer.duration - 6))
+        const dur = Math.min(turnClimaxConfig.durationSec, Math.max(4, buffer.duration - offset))
+        const startAt = now + delay
         const source = ctx.createBufferSource()
         source.buffer = buffer
         const gain = ctx.createGain()
         gain.gain.setValueAtTime(0.0001, now)
-        gain.gain.linearRampToValueAtTime(turnClimaxConfig.volume, now + Math.min(turnClimaxConfig.fadeInSec, dur * 0.35))
-        gain.gain.setValueAtTime(turnClimaxConfig.volume, Math.max(now + 0.5, now + dur - turnClimaxConfig.fadeOutSec))
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + dur)
+        if (delay > 0)
+          gain.gain.setValueAtTime(0.0001, startAt)
+        gain.gain.linearRampToValueAtTime(turnClimaxConfig.volume, startAt + Math.min(turnClimaxConfig.fadeInSec, dur * 0.35))
+        gain.gain.setValueAtTime(turnClimaxConfig.volume, Math.max(startAt + 0.5, startAt + dur - turnClimaxConfig.fadeOutSec))
+        gain.gain.exponentialRampToValueAtTime(0.0001, startAt + dur)
         source.connect(gain).connect(this.master)
-        this.music?.duck(Math.min(dur, 12), 0.12)
+        this.music?.duck(Math.min(dur + delay, 16), 0.08)
         stopSource = () => {
           this.playing.delete(source)
+          this.climaxPlayback = undefined
           try {
             source.stop()
           }
@@ -841,11 +948,14 @@ export class Sounds {
         }
         source.onended = () => {
           stopSource?.()
-          if (this.climaxStop === cancel)
+          if (this.climaxStop === cancel) {
             this.climaxStop = undefined
+            this.climaxPlayback = undefined
+          }
         }
+        this.climaxPlayback = { startAt, offset, duration: dur, url: climaxUrl }
         this.playing.add(source)
-        source.start(now, offset, dur)
+        source.start(startAt, offset, dur)
       })
       return
     }
@@ -929,7 +1039,7 @@ export class Sounds {
     if (!this.master)
       return
     this.climaxStop?.()
-    this.music?.duck(Math.max(1.2, 2.8 * (1 - progress)), 0.68)
+    this.duckBgm(Math.max(1.2, 2.8 * (1 - progress)), 0.68)
     const now = ctx.currentTime
     const dur = Math.max(1.4, 3.0 * (1 - progress))
     const end = now + dur
@@ -1003,7 +1113,7 @@ export class Sounds {
 
     switch (event) {
       case 'jump':
-        this.music?.duck(0.18, 0.78)
+        this.duckBgm(0.18, 0.78)
         this.playTone(ctx, dest, 'triangle', 340, 680, now, 0.18, 0.16, 0.09)
         this.playTone(ctx, dest, 'sine', 680, 1360, now, 0.14, 0.055, 0.08)
         return
@@ -1012,22 +1122,22 @@ export class Sounds {
         this.playNoiseSweep(ctx, dest, 450, 450, 180, 0.7, now, 0.08, 0.16, 0.12)
         return
       case 'star':
-        this.music?.duck(0.48, 0.72)
+        this.duckBgm(0.48, 0.72)
         this.playArpeggio(ctx, dest, [880, 1046.5, 1396.91], now, 0.055, 0.22, 0.48, 0.18, 'sine', true)
         return
       case 'wind':
-        this.music?.duck(1.05, 0.55)
+        this.duckBgm(1.05, 0.55)
         this.playNoiseSweep(ctx, dest, 380, 1350, 620, 0.6, now, 1.05, 0.4, 0.24)
         this.playTone(ctx, dest, 'triangle', 349.23, 349.23, now, 1.05, 0.045, 0.32)
         this.playTone(ctx, dest, 'sine', 523.25, 523.25, now, 1.05, 0.035, 0.32)
         return
       case 'grow':
-        this.music?.duck(1.0, 0.6)
+        this.duckBgm(1.0, 0.6)
         this.playArpeggio(ctx, dest, [349.23, 440, 523.25, 659.25, 698.46], now, 0.075, 0.42, 0.7, 0.18, 'triangle', true)
         this.playNoiseSweep(ctx, dest, 320, 920, 1450, 0.6, now, 0.9, 0.16, 0.28)
         return
       case 'letter':
-        this.music?.duck(0.55, 0.68)
+        this.duckBgm(0.55, 0.68)
         this.playNoiseSweep(ctx, dest, 1600, 1600, 900, 0.7, now, 0.11, 0.3, 0.18)
         this.playNoiseSweep(ctx, dest, 1600, 1600, 900, 0.7, now + 0.11, 0.12, 0.26, 0.18)
         this.playTone(ctx, dest, 'triangle', 523.25, 523.25, now + 0.09, 0.28, 0.15, 0.06)
@@ -1042,29 +1152,29 @@ export class Sounds {
         this.playTurnBack(ctx, 0)
         return
       case 'return':
-        this.music?.duck(0.3, 0.72)
+        this.duckBgm(0.3, 0.72)
         this.playTone(ctx, dest, 'triangle', 329.63, 261.63, now, 0.3, 0.18, 0.09)
         this.playNoiseSweep(ctx, dest, 420, 420, 180, 0.7, now, 0.28, 0.2, 0.16)
         return
       case 'discover':
-        this.music?.duck(0.7, 0.65)
+        this.duckBgm(0.7, 0.65)
         this.playArpeggio(ctx, dest, [349.23, 440, 523.25, 783.99], now, 0.065, 0.32, 0.5, 0.19, 'triangle', true)
         return
       case 'change':
         this.lastChangeAt = now
-        this.music?.duck(0.5, 0.7)
+        this.duckBgm(0.5, 0.7)
         this.playArpeggio(ctx, dest, [523.25, 698.46, 880, 1046.5], now, 0.045, 0.22, 0.36, 0.18, 'sine', true)
         this.playNoiseSweep(ctx, dest, 1100, 2400, 1800, 0.6, now, 0.48, 0.14, 0.2)
         return
       case 'poke': {
-        this.music?.duck(0.22, 0.82)
+        this.duckBgm(0.22, 0.82)
         const pitch = 0.97 + Math.random() * 0.06
         this.playTone(ctx, dest, 'triangle', 698.46 * pitch, 698.46 * pitch, now, 0.11, 0.16, 0.06)
         this.playTone(ctx, dest, 'sine', 880 * pitch, 880 * pitch, now + 0.055, 0.165, 0.17, 0.06)
         return
       }
       case 'check':
-        this.music?.duck(0.24, 0.8)
+        this.duckBgm(0.24, 0.8)
         this.playTone(ctx, dest, 'sine', 783.99, 783.99, now, 0.13, 0.16, 0.06)
         this.playTone(ctx, dest, 'sine', 1046.5, 1046.5, now + 0.055, 0.24, 0.18, 0.06)
         this.playTone(ctx, dest, 'sine', 2093, 2093, now + 0.055, 0.18, 0.045, 0.05)
@@ -1076,7 +1186,7 @@ export class Sounds {
         this.playPage(ctx, dest)
         return
       case 'splash':
-        this.music?.duck(0.52, 0.65)
+        this.duckBgm(0.52, 0.65)
         this.playTone(ctx, dest, 'sine', 260, 85, now, 0.14, 0.22, 0.07)
         this.playNoiseSweep(ctx, dest, 1800, 920, 340, 0.6, now, 0.52, 0.42, 0.09)
         ;[760, 980, 1240].forEach((freq, i) => {
@@ -1084,28 +1194,28 @@ export class Sounds {
         })
         return
       case 'mount':
-        this.music?.duck(0.32, 0.75)
+        this.duckBgm(0.32, 0.75)
         this.playArpeggio(ctx, dest, [587.33, 739.99, 880], now, 0.06, 0.15, 0.26, 0.17, 'triangle', false)
         return
       case 'dismount':
-        this.music?.duck(0.28, 0.78)
+        this.duckBgm(0.28, 0.78)
         this.playTone(ctx, dest, 'sine', 180, 95, now, 0.06, 0.14, 0.08)
         this.playArpeggio(ctx, dest, [880, 698.46, 587.33], now + 0.02, 0.06, 0.15, 0.24, 0.16, 'triangle', false)
         return
       case 'coin':
-        this.music?.duck(0.55, 0.68)
+        this.duckBgm(0.55, 0.68)
         this.playArpeggio(ctx, dest, [987.77, 1318.51, 1661.22, 1975.53, 2637.02], now, 0.055, 0.18, 0.33, 0.18, 'triangle', true)
         return
       case 'erhu':
         this.playErhu(ctx, now)
         return
       case 'door':
-        this.music?.duck(0.48, 0.68)
+        this.duckBgm(0.48, 0.68)
         this.playTone(ctx, dest, 'triangle', 165, 90, now, 0.06, 0.14, 0.08)
         this.playArpeggio(ctx, dest, [523.25, 659.25, 783.99, 1046.5], now + 0.02, 0.065, 0.19, 0.3, 0.18, 'triangle', true)
         return
       case 'doorOut':
-        this.music?.duck(0.42, 0.72)
+        this.duckBgm(0.42, 0.72)
         this.playTone(ctx, dest, 'triangle', 165, 90, now, 0.06, 0.12, 0.08)
         this.playArpeggio(ctx, dest, [1046.5, 783.99, 659.25, 523.25], now + 0.02, 0.065, 0.16, 0.25, 0.16, 'triangle', true)
         return
@@ -1135,6 +1245,9 @@ export class Sounds {
       this.suspendTimer = undefined
     }
     this.stop()
+    this.trailBgm?.dispose()
+    this.trailBgm = undefined
+    this.trailBgmUrl = undefined
     this.master?.disconnect()
     this.master = undefined
     this.limiter?.disconnect()

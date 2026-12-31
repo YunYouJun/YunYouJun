@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import type { Component } from 'vue'
+import type { Texture } from 'three'
+import type { Component, ComponentPublicInstance } from 'vue'
 import type { HairpinChoice } from './game/hairpins'
 import type { IntroPhase } from './game/intro'
 import type { Form, Phase } from './game/journey'
 import type { VitalMoment, WorldlineEdgeId } from './game/level'
+import type { ActiveLyric, LyricTrackId } from './game/lyrics'
+import type { FrameAnchors } from './game/screenLayout'
 import type { TheatreContext, TheatreCue, TheatreStageState } from './story/theatre'
 import type { Art, StagedArt } from './world/textures'
 import type { Xiaoyun } from './world/xiaoyun'
@@ -15,25 +18,34 @@ import ghStarstruck from './art/gh-starstruck.webp'
 import Backpack from './components/Backpack.vue'
 import HairpinPicker from './components/HairpinPicker.vue'
 import IntroLoading from './components/IntroLoading.vue'
+import JourneyTicket from './components/JourneyTicket.vue'
+import LyricBar from './components/LyricBar.vue'
 import PauseMenu from './components/PauseMenu.vue'
 import PrizePop from './components/PrizePop.vue'
 import TitleCalligraphy from './components/TitleCalligraphy.vue'
 import UnfinishedSeal from './components/UnfinishedSeal.vue'
 import VitalsToast from './components/VitalsToast.vue'
-import World from './components/World.vue'
 import Yearbook from './components/Yearbook.vue'
 import { Autoplay } from './game/autoplay'
 import { titleProgressAt, titleVisibilityAt } from './game/calligraphy'
 import { disposeFanVoice, finishMicRecording, playSynthAh, setFanVoiceSpeed, startMicRecording } from './game/fanVoice'
 import { choices } from './game/hairpins'
 import { useInput } from './game/input'
-import { computeFoldProgress, computeRevealDelayMs, introLeaveDurationMs, resolveIntroMode } from './game/intro'
+import { compute3dOrigamiFold, computeFoldProgress, computeIntroHoldDelayMs, introLeaveDurationMs, resolveIntroMode } from './game/intro'
 import { Journey } from './game/journey'
 import { cities, cityIndexAt, essay, fieldStart, gradHollow, ground, homeInteractSpots, homeVideoUrl, landmarks, meadowTodoSpot, memories, narrativeCopy, propsX, resolveMemory, stars, start, stations, storyStops, vitalDuration, worldlineCopy } from './game/level'
+import { lyricTracks, resolveLyricAt } from './game/lyrics'
+import { layoutScreenPrompts, layoutWishRibbon, resolveEggDisplay } from './game/screenLayout'
 import { Sounds } from './game/sound'
+import { buildJourneyTicket } from './game/ticket'
+import { CRITICAL_ART_KEYS, DEFERRED_ART_KEYS, TOTAL_ART_KEYS } from './world/artKeys'
 import { IdlePreloader, shouldDeferHeavyPrefetch } from './world/preloader'
 import { detectQuality } from './world/quality'
-import { CRITICAL_ART_KEYS, DEFERRED_ART_KEYS, loadArtStaged } from './world/textures'
+
+interface WorldHandle {
+  pickBag: (x: number, y: number) => void
+  uploadTexture: (texture: Texture) => void
+}
 
 const quality = detectQuality()
 
@@ -56,6 +68,7 @@ const previewStops = new Map([
   ['hamster', stations.hamster + 0.55],
   ['tatami', propsX.tatami - 0.65],
   ['elementpr', propsX.elementPr - 0.1],
+  ['yunlefun', propsX.yunlefun - 0.78],
   ['gap', gradHollow.left - 0.35],
   ['fan', storyStops.fan],
   ['lab', stations.landing + 0.5],
@@ -93,7 +106,7 @@ const previewStops = new Map([
   ['aicodex', propsX.aiCodexClaude],
   ['puppy', propsX.puppy - 0.5],
   ['aigemini', propsX.aiGemini],
-  ['yuntodo', propsX.yunTodo],
+  ['yuntodo', propsX.yunTodo - 0.48],
   ['yunpad', propsX.yunPad],
   ['bbq', propsX.bbq],
   ['year', stations.yearbook + 0.47],
@@ -106,12 +119,12 @@ if (preview === 'meadow') {
 }
 else if (preview === 'meadowtodo') {
   game.toMeadow(false)
-  game.x = meadowTodoSpot.x - 1.9
-  game.z = meadowTodoSpot.z - 1.9
+  game.x = meadowTodoSpot.x - 0.35
+  game.z = meadowTodoSpot.z - 1.95
   game.y = ground(game.x, game.z)
-  game.yaw = Math.atan2(meadowTodoSpot.z - game.z, meadowTodoSpot.x - game.x)
+  game.yaw = Math.atan2(meadowTodoSpot.x - game.x, -(meadowTodoSpot.z - game.z)) - 0.58
   game.pitch = 0.16
-  game.facing = game.yaw
+  game.facing = Math.atan2(meadowTodoSpot.x - game.x, meadowTodoSpot.z - game.z)
   game.orbited = true
   game.meadowTime = 10
 }
@@ -174,7 +187,10 @@ const posted = ref(game.posted)
 const art = shallowRef<Art>()
 const xiaoyun = shallowRef<Xiaoyun>()
 const unavailable = ref(false)
-const world = shallowRef<InstanceType<typeof World>>()
+const world = shallowRef<WorldHandle>()
+const worldComponent = shallowRef<Component>()
+const introPlane3dComponent = shallowRef<Component>()
+const introPlane3dFailed = ref(false)
 const bookOpen = ref(false)
 const bagOpen = ref(false)
 const bagReady = ref(false)
@@ -185,6 +201,21 @@ const todoOpen = ref(false)
 const todoStatus = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
 const todoComponent = shallowRef<Component>()
 const todoSource = shallowRef<'yunTodo' | 'meadowTodo'>('yunTodo')
+const ticketOpen = ref(false)
+const wishActive = ref(false)
+const wishText = ref('')
+const wishProgress = ref(0)
+const wishSeq = ref(0)
+const latestWishText = ref('')
+const wishesLaunched = ref(0)
+const refusedDecisionCount = ref(0)
+const everFrozeRiver = ref(false)
+const everTransformedYun = ref(false)
+const seaFound = ref(false)
+const birthSeen = ref(false)
+const pokedCount = ref(0)
+const worldline = ref(game.divergenceValue)
+const journeySeconds = ref(0)
 const interactBtn = ref<HTMLButtonElement>()
 const titleRef = ref<InstanceType<typeof TitleCalligraphy>>()
 const worldReady = ref(false)
@@ -192,17 +223,22 @@ const ready = worldReady
 const failed = ref(false)
 const offline = window.location.protocol === 'file:'
 const reduced = ref(matchMedia('(prefers-reduced-motion: reduce)').matches)
+const introPreview = preview === 'intro'
+const rawFoldParam = introPreview && query.has('fold') ? Number(query.get('fold')) : Number.NaN
+const fixedIntroFold = Number.isFinite(rawFoldParam) ? Math.min(1, Math.max(0, rawFoldParam)) : null
 const introMode = resolveIntroMode({
-  preview: Boolean(preview),
+  preview: Boolean(preview) && !introPreview,
   autoplay: Boolean(playback.value),
   reduced: reduced.value,
 })
-const introPhase = ref<IntroPhase>('paper')
+const introPhase = ref<IntroPhase>(fixedIntroFold !== null ? (fixedIntroFold >= 1 ? 'ready' : 'folding') : 'paper')
 const entered = computed(() => introPhase.value === 'entered')
 const textureLoaded = ref(0)
-const textureTotal = ref(preview ? 21 : CRITICAL_ART_KEYS.length)
+const textureTotal = ref(preview && !introPreview ? TOTAL_ART_KEYS : CRITICAL_ART_KEYS.length)
 const elapsedMs = ref(0)
-const fold = ref(0)
+const fold = ref(fixedIntroFold ?? 0)
+const origamiFold = ref(fixedIntroFold ?? 0)
+const plane3dReadyAt = ref<number | null>(null)
 const targetRect = shallowRef<{ left: number, top: number, width: number, height: number } | null>(null)
 const introStartAt = performance.now()
 const artAbort = new AbortController()
@@ -220,6 +256,7 @@ const paused = ref(false)
 const hidden = ref(document.hidden)
 const dialog = ref<HTMLDialogElement>()
 const completedKey = 'yunyoujun:journey:completed:v1'
+const lyricsKey = 'yunyoujun:journey:lyrics:v1'
 function readCompleted() {
   try {
     return window.localStorage.getItem(completedKey) === '1'
@@ -234,6 +271,30 @@ function markCompleted() {
   }
   catch {}
 }
+function readLyricsEnabled() {
+  try {
+    return window.localStorage.getItem(lyricsKey) !== '0'
+  }
+  catch {
+    return true
+  }
+}
+function saveLyricsEnabled(enabled: boolean) {
+  try {
+    window.localStorage.setItem(lyricsKey, enabled ? '1' : '0')
+  }
+  catch {}
+}
+const lyricsEnabled = ref(readLyricsEnabled())
+watchEffect(() => saveLyricsEnabled(lyricsEnabled.value))
+const activeLyric = shallowRef<ActiveLyric | null>(null)
+const lyricDucked = ref(false)
+const nowPlayingTrackId = ref<LyricTrackId | null>(null)
+const nowPlaying = computed(() =>
+  nowPlayingTrackId.value
+    ? { title: lyricTracks[nowPlayingTrackId.value].title, artist: lyricTracks[nowPlayingTrackId.value].artist }
+    : null,
+)
 const hasCompleted = ref(readCompleted())
 let usedShortcut = Boolean(preview)
 const colorReveal = ref(true)
@@ -301,10 +362,73 @@ const earnedBadges = ref<boolean[]>(stars.map(() => false))
 const location = shallowRef(game.landmark)
 const eggRingCircumference = 2 * Math.PI * 15
 const egg = shallowRef(game.egg)
+const eggId = ref<Journey['eggId']>(game.eggId)
 const eggProgress = shallowRef(game.eggProgress)
 const eggPaused = shallowRef(false)
 let eggHovered = false
 let eggFocused = false
+let interactAnchorEl: HTMLElement | null = null
+let speechAnchorEl: HTMLElement | null = null
+let wishAnchorEl: HTMLElement | null = null
+const lastAnchors = {
+  ix: -999,
+  iy: -999,
+  iReady: false,
+  hx: -999,
+  hy: -999,
+  hReady: false,
+  wx: -999,
+  wy: -999,
+  wReady: false,
+}
+
+function applyAnchorEl(el: HTMLElement | null, x: number, y: number, ready: boolean, prevX: number, prevY: number, prevReady: boolean) {
+  if (!el)
+    return false
+  let wrote = false
+  if (!prevReady || Math.abs(x - prevX) >= 0.3) {
+    el.style.setProperty('--ax', `${Math.round(x * 10) / 10}px`)
+    wrote = true
+  }
+  if (!prevReady || Math.abs(y - prevY) >= 0.3) {
+    el.style.setProperty('--ay', `${Math.round(y * 10) / 10}px`)
+    wrote = true
+  }
+  if (ready !== prevReady) {
+    if (ready)
+      el.dataset.ready = '1'
+    else
+      delete el.dataset.ready
+  }
+  return wrote
+}
+
+function bindInteractAnchor(el: Element | ComponentPublicInstance | null) {
+  interactAnchorEl = el instanceof HTMLElement ? el : null
+  if (interactAnchorEl && lastAnchors.iReady) {
+    interactAnchorEl.style.setProperty('--ax', `${Math.round(lastAnchors.ix * 10) / 10}px`)
+    interactAnchorEl.style.setProperty('--ay', `${Math.round(lastAnchors.iy * 10) / 10}px`)
+    interactAnchorEl.dataset.ready = '1'
+  }
+}
+
+function bindSpeechAnchor(el: Element | ComponentPublicInstance | null) {
+  speechAnchorEl = el instanceof HTMLElement ? el : null
+  if (speechAnchorEl && lastAnchors.hReady) {
+    speechAnchorEl.style.setProperty('--ax', `${Math.round(lastAnchors.hx * 10) / 10}px`)
+    speechAnchorEl.style.setProperty('--ay', `${Math.round(lastAnchors.hy * 10) / 10}px`)
+    speechAnchorEl.dataset.ready = '1'
+  }
+}
+
+function bindWishAnchor(el: Element | ComponentPublicInstance | null) {
+  wishAnchorEl = el instanceof HTMLElement ? el : null
+  if (wishAnchorEl && lastAnchors.wReady) {
+    wishAnchorEl.style.setProperty('--ax', `${Math.round(lastAnchors.wx * 10) / 10}px`)
+    wishAnchorEl.style.setProperty('--ay', `${Math.round(lastAnchors.wy * 10) / 10}px`)
+    wishAnchorEl.dataset.ready = '1'
+  }
+}
 
 function syncEggPause() {
   const pausedNow = Boolean(game.eggId) && (eggHovered || eggFocused)
@@ -323,6 +447,7 @@ function dismissEgg() {
   eggFocused = false
   game.dismissEgg()
   egg.value = undefined
+  eggId.value = null
   eggProgress.value = 0
   eggPaused.value = false
 }
@@ -374,16 +499,133 @@ const openWorld = computed(() => meadow.value || inHome.value)
 const turning = computed(() => phase.value === 'turn')
 const theatreVisible = computed(() => theatreOpen.value && !paused.value && !hidden.value && !turning.value)
 const todoVisible = computed(() => todoOpen.value && !paused.value && !hidden.value && !turning.value)
+const ticketVisible = computed(() => ticketOpen.value && !paused.value && !hidden.value && !turning.value)
+const ticketData = computed(() => buildJourneyTicket({
+  activeSeconds: journeySeconds.value,
+  refusedDecisionCount: refusedDecisionCount.value,
+  choice: choice.value,
+  everFrozeRiver: everFrozeRiver.value,
+  puppyAdopted: game.puppyAdopted,
+  everTransformedYun: everTransformedYun.value,
+  cloudObtained: cloudObtained.value,
+  scooterUnlocked: scooterUnlocked.value,
+  seaFound: seaFound.value,
+  birthSeen: birthSeen.value,
+  pokedCount: pokedCount.value,
+  starsEarned: count.value,
+  starsTotal: stars.length,
+  landmarksFound: found.value,
+  landmarksTotal: landmarks.length,
+  worldline: worldline.value,
+  wishesLaunched: wishesLaunched.value,
+  latestWish: latestWishText.value,
+  reachedMeadow: openWorld.value || hasCompleted.value,
+}))
 const isYun = computed(() => form.value === 'xiaoyun')
 const isCloud = computed(() => form.value === 'cloud')
 const boundaryNote = computed(() =>
   boundaryNotice.value ? worldlineCopy[boundaryNotice.value][form.value] : undefined,
 )
-const showBottomDock = computed(() => Boolean(
-  egg.value
-  || (meadow.value && !location.value && boundaryNote.value)
-  || (!playback.value && !atEdge.value && interactable.value),
-))
+const eggDisplay = computed(() => resolveEggDisplay(egg.value, eggId.value))
+const showWorldInteract = computed(() =>
+  !turning.value
+  && !theatreOpen.value
+  && !todoOpen.value
+  && !ticketOpen.value
+  && !cleanCapture
+  && !bagOpen.value
+  && !playback.value
+  && !atEdge.value
+  && Boolean(interactable.value),
+)
+const speechContent = computed(() => {
+  if (egg.value && eggDisplay.value?.mode === 'bubble')
+    return { kind: 'egg' as const, title: egg.value.title, text: egg.value.text }
+  if (meadow.value && !egg.value && !location.value && boundaryNote.value)
+    return { kind: 'worldline' as const, title: boundaryNote.value.title, text: boundaryNote.value.text }
+  return null
+})
+const showSpeechCloud = computed(() =>
+  !turning.value
+  && !theatreOpen.value
+  && !todoOpen.value
+  && !ticketOpen.value
+  && !bareCapture
+  && !bagOpen.value
+  && Boolean(speechContent.value),
+)
+const showStoryCard = computed(() =>
+  !turning.value
+  && !theatreOpen.value
+  && !todoOpen.value
+  && !ticketOpen.value
+  && !bareCapture
+  && !bagOpen.value
+  && Boolean(egg.value && eggDisplay.value?.mode === 'card'),
+)
+const interactSubdued = computed(() =>
+  Boolean(egg.value)
+  && interactable.value?.id !== 'couplets'
+  && interactable.value?.id !== 'electricFan',
+)
+
+function handleFrameAnchors(anchors: FrameAnchors) {
+  const hasInteract = showWorldInteract.value
+  const hasBubble = showSpeechCloud.value
+  const hasWish = wishActive.value && Boolean(wishText.value) && !turning.value && !bareCapture && !bagOpen.value && !ticketOpen.value
+  if (hasWish) {
+    const pos = layoutWishRibbon(anchors.wish, anchors.width, anchors.height, wishProgress.value)
+    applyAnchorEl(wishAnchorEl, pos.x, pos.y, true, lastAnchors.wx, lastAnchors.wy, lastAnchors.wReady)
+    lastAnchors.wx = pos.x
+    lastAnchors.wy = pos.y
+    lastAnchors.wReady = true
+  }
+  else {
+    lastAnchors.wReady = false
+    if (wishAnchorEl)
+      delete wishAnchorEl.dataset.ready
+  }
+  if (!hasInteract && !hasBubble) {
+    if (lastAnchors.iReady) {
+      lastAnchors.iReady = false
+      if (interactAnchorEl)
+        delete interactAnchorEl.dataset.ready
+    }
+    if (lastAnchors.hReady) {
+      lastAnchors.hReady = false
+      if (speechAnchorEl)
+        delete speechAnchorEl.dataset.ready
+    }
+    return
+  }
+  const laid = layoutScreenPrompts(anchors, {
+    hasInteract,
+    hasBubble,
+    compact: anchors.width <= 720,
+  })
+  if (hasInteract) {
+    applyAnchorEl(interactAnchorEl, laid.interactX, laid.interactY, true, lastAnchors.ix, lastAnchors.iy, lastAnchors.iReady)
+    lastAnchors.ix = laid.interactX
+    lastAnchors.iy = laid.interactY
+    lastAnchors.iReady = true
+  }
+  else {
+    lastAnchors.iReady = false
+    if (interactAnchorEl)
+      delete interactAnchorEl.dataset.ready
+  }
+  if (hasBubble) {
+    applyAnchorEl(speechAnchorEl, laid.heroX, laid.heroY, true, lastAnchors.hx, lastAnchors.hy, lastAnchors.hReady)
+    lastAnchors.hx = laid.heroX
+    lastAnchors.hy = laid.heroY
+    lastAnchors.hReady = true
+  }
+  else {
+    lastAnchors.hReady = false
+    if (speechAnchorEl)
+      delete speechAnchorEl.dataset.ready
+  }
+}
 const showDecision = computed(() =>
   !meadow.value
   && !turning.value
@@ -399,6 +641,32 @@ const activeVital = computed(() =>
 )
 const activeVitalTimer = computed(() =>
   meadow.value ? vitalTimer.value : trailVitalTimer.value,
+)
+const lyricVisible = computed(() =>
+  lyricsEnabled.value
+  && Boolean(activeLyric.value)
+  && !lyricDucked.value
+  && entered.value
+  && !muted.value
+  && !musicMuted.value
+  && !paused.value
+  && !hidden.value
+  && !cleanCapture
+  && !bareCapture
+  && !bagOpen.value
+  && !bookOpen.value
+  && !theatreOpen.value
+  && !todoOpen.value
+  && !ticketOpen.value
+  && !showStoryCard.value
+  && !showSpeechCloud.value
+  && !fanTalking.value
+  && !fanAhVisible.value
+  && !cityBanner.value
+  && !location.value
+  && !recovering.value
+  && !fanHint.value
+  && !activeVital.value,
 )
 const memory = computed(() => resolveMemory({
   chapter: chapter.value,
@@ -420,7 +688,7 @@ const directions = [
   { label: 'D', action: 'right', name: '向右' },
 ] as const
 const { read, reset, down, move, up, stick } = useInput(game, {
-  active: () => entered.value && !paused.value && !hidden.value && !theatreOpen.value && !todoOpen.value,
+  active: () => entered.value && !paused.value && !hidden.value && !theatreOpen.value && !todoOpen.value && !ticketOpen.value,
   pause: togglePause,
   toggleBag,
   pickBag: (x, y) => world.value?.pickBag(x, y),
@@ -464,6 +732,8 @@ function syncInteractable() {
 }
 
 function syncEgg() {
+  if (eggId.value !== game.eggId)
+    eggId.value = game.eggId
   const next = game.egg
   const prev = egg.value
   if (
@@ -485,6 +755,7 @@ function watch(fromStart: boolean) {
   takeOver()
   if (fromStart) {
     sounds.stop()
+    activeLyric.value = null
     trailVital.value = null
     game.restart()
     furthest.value = game.furthest
@@ -519,12 +790,58 @@ function tickIntro(now: number) {
     return
   const elapsed = Math.max(0, now - introStartAt)
   elapsedMs.value = elapsed
+  if (fixedIntroFold !== null) {
+    fold.value = fixedIntroFold
+    origamiFold.value = fixedIntroFold
+    introPhase.value = fixedIntroFold >= 1 ? 'ready' : 'folding'
+    return
+  }
   const ratio = textureTotal.value > 0 ? textureLoaded.value / textureTotal.value : 0
-  fold.value = computeFoldProgress(ratio, elapsed, worldReady.value, introMode)
+  const loadFold = computeFoldProgress(ratio, elapsed, worldReady.value, introMode)
+  fold.value = loadFold
+  origamiFold.value = plane3dReadyAt.value !== null
+    ? compute3dOrigamiFold(now - plane3dReadyAt.value, loadFold, worldReady.value, introMode)
+    : loadFold
   if (!worldReady.value && textureLoaded.value > 0 && introPhase.value === 'paper')
     introPhase.value = 'folding'
   if (introPhase.value !== 'leaving')
     introRaf = requestAnimationFrame(tickIntro)
+}
+
+function scheduleLeaveHold() {
+  if (unmounted || failed.value || entered.value || introPreview || introPhase.value === 'leaving')
+    return
+  if (holdTimer) {
+    window.clearTimeout(holdTimer)
+    holdTimer = 0
+  }
+  const now = performance.now()
+  const delay = computeIntroHoldDelayMs({
+    elapsedMs: now - introStartAt,
+    plane3dReadyElapsedMs: plane3dReadyAt.value !== null ? now - plane3dReadyAt.value : null,
+    mode: introMode,
+  })
+  if (delay <= 0)
+    void beginLeave()
+  else
+    holdTimer = window.setTimeout(() => void beginLeave(), delay)
+}
+
+function onPlane3dReady() {
+  if (unmounted || failed.value || reduced.value || introPhase.value === 'leaving' || introPhase.value === 'entered')
+    return
+  plane3dReadyAt.value = performance.now()
+  if (worldReady.value && !introPreview && introPhase.value === 'ready')
+    scheduleLeaveHold()
+}
+
+function onPlane3dFallback() {
+  if (introPlane3dFailed.value)
+    return
+  introPlane3dFailed.value = true
+  plane3dReadyAt.value = null
+  if (worldReady.value && !introPreview && introPhase.value === 'ready')
+    scheduleLeaveHold()
 }
 
 function setThemeColor(color: string) {
@@ -654,6 +971,11 @@ function ensureDeferredArt(allowWhilePaused = false) {
 }
 
 watchEffect(() => {
+  sounds.setReadingMode(theatreOpen.value || todoOpen.value || showStoryCard.value)
+  sounds.setVoiceDuck(fanTalking.value || fanAhVisible.value)
+})
+
+watchEffect(() => {
   if (paused.value || hidden.value) {
     appPreloader.pause()
   }
@@ -681,6 +1003,7 @@ async function beginLeave() {
   if (unmounted || failed.value || entered.value)
     return
   fold.value = 1
+  origamiFold.value = 1
   const duration = introLeaveDurationMs(introMode)
   if (duration <= 0) {
     finishEnter()
@@ -709,24 +1032,51 @@ onErrorCaptured((e) => {
   return false
 })
 introRaf = requestAnimationFrame(tickIntro)
-loadArtStaged({
-  onProgress: (loaded, total) => {
-    textureLoaded.value = loaded
-    textureTotal.value = total
-    if (!failed.value && introPhase.value === 'paper')
-      introPhase.value = 'folding'
-  },
-  anisotropy: quality.anisotropy,
-  eagerAll: Boolean(preview),
-}).then((staged) => {
-  loadDeferredArt = staged.loadDeferred
-  art.value = staged.art
-}).catch(error)
+if (!reduced.value && !failed.value && (introMode === 'full' || introMode === 'autoplay' || introPreview)) {
+  void import('./components/IntroPlane3D.vue')
+    .then((mod) => {
+      if (unmounted || failed.value || reduced.value || introPlane3dFailed.value || introPhase.value === 'leaving' || introPhase.value === 'entered')
+        return
+      introPlane3dComponent.value = mod.default
+    })
+    .catch(() => {
+      onPlane3dFallback()
+    })
+}
+import('./components/World.vue')
+  .then((mod) => {
+    if (unmounted || failed.value)
+      return
+    worldComponent.value = mod.default
+  })
+  .catch(error)
+import('./world/textures')
+  .then(({ loadArtStaged }) => loadArtStaged({
+    onProgress: (loaded, total) => {
+      if (unmounted || failed.value)
+        return
+      textureLoaded.value = loaded
+      textureTotal.value = total
+      if (fixedIntroFold === null && introPhase.value === 'paper')
+        introPhase.value = 'folding'
+    },
+    anisotropy: quality.anisotropy,
+    eagerAll: Boolean(preview && !introPreview),
+  }))
+  .then((staged) => {
+    if (unmounted || failed.value)
+      return
+    loadDeferredArt = staged.loadDeferred
+    art.value = staged.art
+  })
+  .catch(error)
 
 function onReady() {
   if (worldReady.value || failed.value)
     return
   worldReady.value = true
+  if (introPreview)
+    return
   introPhase.value = 'ready'
   if (preview === 'turn') {
     turnAudioProximityWarmed = true
@@ -734,11 +1084,7 @@ function onReady() {
   }
   if (preview === 'xiaoyun')
     void inviteYun(true)
-  const delay = computeRevealDelayMs(performance.now() - introStartAt, introMode)
-  if (delay <= 0)
-    void beginLeave()
-  else
-    holdTimer = window.setTimeout(() => void beginLeave(), delay)
+  scheduleLeaveHold()
 }
 
 function transform() {
@@ -784,6 +1130,8 @@ function cyclePin() {
 function tryGo() {
   unlock()
   sounds.play('blocked')
+  game.recordRefusedDecision()
+  refusedDecisionCount.value = game.refusedDecisionCount
   refused.value = true
   refusedTick.value++
 }
@@ -877,6 +1225,54 @@ function handleTodoCheck(checked: boolean) {
 function handleTodoSound(kind: 'tick' | 'page') {
   unlock()
   sounds.play(kind)
+}
+
+function openTicket() {
+  reset()
+  unlock()
+  sounds.play('page')
+  ticketOpen.value = true
+}
+
+function closeTicket(restoreFocus = true) {
+  if (!ticketOpen.value)
+    return
+  if (!paused.value && !hidden.value)
+    sounds.play('page')
+  ticketOpen.value = false
+  if (restoreFocus) {
+    nextTick(() => {
+      interactBtn.value?.focus({ preventScroll: true })
+    })
+  }
+}
+
+function openTicketFromTodo() {
+  closeTodo(false)
+  openTicket()
+}
+
+function openTicketFromPause() {
+  if (paused.value)
+    togglePause()
+  openTicket()
+}
+
+function openTodoFromTicket() {
+  closeTicket(false)
+  void openTodoOverlay(openWorld.value ? 'meadowTodo' : 'yunTodo')
+}
+
+function handleLaunchWish(text: string) {
+  unlock()
+  if (game.launchWish(text)) {
+    wishText.value = game.wishText
+    wishSeq.value = game.wishSeq
+    wishActive.value = true
+    wishProgress.value = 0
+    latestWishText.value = game.wishText
+    wishesLaunched.value = game.wishesLaunched
+  }
 }
 
 function interact() {
@@ -994,6 +1390,31 @@ function needsForwardTurnAudio() {
     || (game.phase === 'turn' && !game.returning)
 }
 
+function syncLyrics() {
+  const pb = sounds.getLyricPlayback()
+  if (!pb) {
+    if (activeLyric.value !== null)
+      activeLyric.value = null
+    if (lyricDucked.value)
+      lyricDucked.value = false
+    if (!paused.value && (muted.value || musicMuted.value || (game.phase !== 'trail' && game.phase !== 'turn')))
+      nowPlayingTrackId.value = null
+    return
+  }
+  if (nowPlayingTrackId.value !== pb.trackId)
+    nowPlayingTrackId.value = pb.trackId
+  if (lyricDucked.value !== pb.fadingOut)
+    lyricDucked.value = pb.fadingOut
+  const next = resolveLyricAt(pb.trackId, pb.currentTime)
+  if (next?.key !== activeLyric.value?.key)
+    activeLyric.value = next
+}
+
+function disableLyrics() {
+  lyricsEnabled.value = false
+  sounds.play('tick')
+}
+
 function step(dt: number) {
   if (playTurn && game.time > 1.2) {
     playTurn = false
@@ -1002,6 +1423,7 @@ function step(dt: number) {
   const guide = playback.value
   game.advance(dt, guide ? guide.read(game, Boolean(xiaoyun.value)) : read(), reduced.value)
   sounds.sync(game)
+  syncLyrics()
   if (guide?.finished)
     takeOver()
   if (phase.value !== game.phase)
@@ -1115,6 +1537,40 @@ function step(dt: number) {
   syncTrailVital()
   recovering.value = game.recovering > 0
   found.value = game.found.size
+  if (refusedDecisionCount.value !== game.refusedDecisionCount)
+    refusedDecisionCount.value = game.refusedDecisionCount
+  if (everFrozeRiver.value !== game.everFrozeRiver)
+    everFrozeRiver.value = game.everFrozeRiver
+  if (everTransformedYun.value !== game.everTransformedYun)
+    everTransformedYun.value = game.everTransformedYun
+  if (seaFound.value !== game.seaFound)
+    seaFound.value = game.seaFound
+  if (birthSeen.value !== game.birthSeen)
+    birthSeen.value = game.birthSeen
+  if (pokedCount.value !== game.pokes.size)
+    pokedCount.value = game.pokes.size
+  if (wishesLaunched.value !== game.wishesLaunched)
+    wishesLaunched.value = game.wishesLaunched
+  if (game.wishText && latestWishText.value !== game.wishText)
+    latestWishText.value = game.wishText
+  const nextWorldline = game.divergenceValue
+  if (worldline.value !== nextWorldline)
+    worldline.value = nextWorldline
+  const roundedSeconds = Math.floor(game.time)
+  if (journeySeconds.value !== roundedSeconds)
+    journeySeconds.value = roundedSeconds
+  const nextWishActive = game.wishTimer > 0 && Boolean(game.wishText)
+  if (wishActive.value !== nextWishActive)
+    wishActive.value = nextWishActive
+  if (nextWishActive) {
+    wishText.value = game.wishText
+    const nextWishProgress = Math.min(1, Math.max(0, 1 - game.wishTimer / game.wishDuration))
+    if (Math.abs(wishProgress.value - nextWishProgress) >= 0.005 || nextWishProgress === 0 || nextWishProgress === 1)
+      wishProgress.value = nextWishProgress
+  }
+  else if (wishProgress.value !== 0) {
+    wishProgress.value = 0
+  }
   if (!hasCompleted.value && !usedShortcut && game.phase === 'meadow') {
     hasCompleted.value = true
     markCompleted()
@@ -1205,6 +1661,10 @@ function togglePause() {
     closeTodo()
     return
   }
+  if (ticketOpen.value) {
+    closeTicket()
+    return
+  }
   reset()
   paused.value = !paused.value
   if (paused.value) {
@@ -1228,7 +1688,7 @@ function togglePause() {
 }
 
 function toggleBag() {
-  if (!entered.value || hidden.value || bookOpen.value || theatreOpen.value || todoOpen.value)
+  if (!entered.value || hidden.value || bookOpen.value || theatreOpen.value || todoOpen.value || ticketOpen.value)
     return
   if (bagOpen.value) {
     togglePause()
@@ -1250,6 +1710,8 @@ function openBook() {
     closeTheatre(false)
   if (todoOpen.value)
     closeTodo(false)
+  if (ticketOpen.value)
+    closeTicket(false)
   bookOpen.value = true
   if (!paused.value) {
     togglePause()
@@ -1266,6 +1728,7 @@ function travelTo(x: number) {
   closeTodo(false)
   takeOver()
   sounds.stop()
+  activeLyric.value = null
   trailVital.value = null
   titleSnap.value = true
   game.visit(x)
@@ -1303,6 +1766,7 @@ function jumpFromPause(i: number) {
 function replay(preview: boolean) {
   takeOver()
   sounds.stop()
+  activeLyric.value = null
   trailVital.value = null
   if (preview) {
     usedShortcut = true
@@ -1337,6 +1801,7 @@ function skipToMeadow(closePause = false) {
   takeOver()
   reset()
   sounds.stop()
+  activeLyric.value = null
   trailVital.value = null
   usedShortcut = true
   titleSnap.value = true
@@ -1427,10 +1892,11 @@ onUnmounted(() => {
     :data-pin="isYun ? pin : undefined" aria-label="云游记" @contextmenu.prevent @pointerdown.capture="unlock"
     @pointermove="move" @pointerup="up" @pointercancel="up" @lostpointercapture="up"
   >
-    <div v-if="art && !failed" class="scene">
-      <World
+    <div v-if="worldComponent && art && !failed" class="scene">
+      <component
+        :is="worldComponent"
         ref="world" :art="art" :game="game" :quality="quality" :xiaoyun="xiaoyun" :entered="entered" :paused="paused || hidden || !entered" :bag-open="bagOpen"
-        :color-reveal="colorReveal" :watching="!!playback" :reduced="reduced" @step="step" @ready="onReady"
+        :color-reveal="colorReveal" :watching="!!playback" :reduced="reduced" :on-anchors="handleFrameAnchors" @step="step" @ready="onReady"
         @open-bag="toggleBag" @bag-ready="bagReady = true" @error="error"
       />
     </div>
@@ -1440,14 +1906,19 @@ onUnmounted(() => {
       :phase="introPhase"
       :mode="introMode"
       :fold="fold"
+      :origami-fold="origamiFold"
       :loaded="textureLoaded"
       :total="textureTotal"
       :elapsed-ms="elapsedMs"
       :failed="failed"
       :offline="offline"
+      :reduced="reduced"
+      :plane3d-component="introPlane3dFailed ? undefined : introPlane3dComponent"
       :target-rect="targetRect"
       @retry="reload"
       @boop="onIntroBoop"
+      @plane3d-ready="onPlane3dReady"
+      @plane3d-fallback="onPlane3dFallback"
     />
 
     <template v-if="worldReady && !failed">
@@ -1604,6 +2075,12 @@ onUnmounted(() => {
             <span aria-hidden="true" class="key">R</span>
             {{ riding ? '下车步行' : '骑电动车' }}
           </button>
+          <button
+            v-if="openWorld || hasCompleted" class="transform ticket-pill" type="button"
+            @mousedown.prevent @click="openTicket"
+          >
+            ✈ 旅途纪念票
+          </button>
           <HairpinPicker v-if="isYun" :choice="pinChoice" :pin="pin" @change="selectPin" />
         </div>
       </nav>
@@ -1629,83 +2106,140 @@ onUnmounted(() => {
       <div v-if="fanAhVisible && !turning && !meadow && !bareCapture" class="fan-ah-bubble" role="status">
         啊—啊—啊—啊——
       </div>
-      <footer v-if="!turning && !theatreOpen && !todoOpen && !cleanCapture" class="controls">
-        <div v-if="showBottomDock" class="bottom-dock" :class="{ 'with-action': Boolean(action) }">
-          <div
-            v-if="egg"
-            class="egg-toast"
-            :class="{ 'paused': eggPaused, 'couplet-toast': Boolean(egg.couplet) }"
-            :style="egg.couplet ? {
-              '--couplet-ink': egg.couplet.ink,
-              '--couplet-accent': egg.couplet.accent,
-              '--couplet-paper': egg.couplet.paper,
-              '--couplet-paper-deep': egg.couplet.paperDeep,
-            } : undefined"
-            role="status"
-            @pointerenter="onEggPointerEnter"
-            @pointerleave="onEggPointerLeave"
-            @focusin="onEggFocusIn"
-            @focusout="onEggFocusOut"
+      <div
+        v-if="wishActive && wishText && !turning && !bareCapture && !bagOpen && !ticketOpen"
+        :ref="bindWishAnchor"
+        :key="wishSeq"
+        class="wish-ribbon"
+        role="status"
+      >
+        <span aria-hidden="true">✈</span>
+        <span>{{ wishText }}</span>
+      </div>
+      <div
+        v-if="showWorldInteract && interactable"
+        :ref="bindInteractAnchor"
+        class="world-interact"
+        :class="{ subdued: interactSubdued }"
+      >
+        <div class="world-interact__bob">
+          <button
+            ref="interactBtn" type="button" class="interact world-interact__btn" aria-keyshortcuts="E"
+            @pointerdown.stop @mousedown.prevent @click="interact"
           >
-            <div class="egg-toast-head">
-              <h3>{{ egg.title }}</h3>
-              <button
-                type="button"
-                class="egg-close"
-                aria-label="收起提示"
-                :title="eggPaused ? '放飞收起（悬停已暂停倒计时）' : '放飞收起'"
-                @pointerdown.stop
-                @mousedown.prevent
-                @click="dismissEgg"
-              >
-                <svg viewBox="0 0 36 36" aria-hidden="true">
-                  <circle class="egg-close-track" cx="18" cy="18" r="15" />
-                  <circle
-                    class="egg-close-progress"
-                    cx="18"
-                    cy="18"
-                    r="15"
-                    transform="rotate(-90 18 18)"
-                    :stroke-dasharray="eggRingCircumference"
-                    :stroke-dashoffset="eggRingCircumference * (1 - eggProgress)"
-                  />
-                  <path class="egg-close-cross" d="M13.5 13.5 22.5 22.5M22.5 13.5 13.5 22.5" />
-                  <path class="egg-close-plane" d="M11 16.75 25 12.75 19.5 23.25 16.5 20.25 14.5 22.25v-3.5Zm3.5 2 10.5-6-8.5 7.5" />
-                </svg>
-              </button>
-            </div>
-            <p>{{ egg.text }}</p>
-            <a
-              v-if="egg.href" :href="egg.href" target="_blank" rel="noopener noreferrer"
-              class="video-link" @pointerdown.stop
-            >
-              {{ egg.hrefLabel ?? '查看详情 ↗' }}
-            </a>
-          </div>
-          <div v-if="meadow && !egg && !location && boundaryNote" class="egg-toast worldline-toast" role="status">
-            <h3>{{ boundaryNote.title }}</h3>
-            <p>{{ boundaryNote.text }}</p>
-          </div>
-          <div v-if="!playback && !atEdge && interactable" class="interact-group" :class="{ subdued: Boolean(egg) && !egg?.couplet }">
-            <button
-              ref="interactBtn" type="button" class="interact" aria-keyshortcuts="E"
-              @pointerdown.stop @mousedown.prevent @click="interact"
-            >
-              <span aria-hidden="true" class="key">E</span>
-              <span>{{ interactable.label }}</span>
-            </button>
-            <button
-              v-if="interactable.id === 'electricFan' && fanActive"
-              type="button" class="interact fan-talk" :class="{ talking: fanTalking }"
-              @pointerdown.stop.prevent="startFanTalk"
-              @pointerup.stop="stopFanTalk"
-              @pointercancel.stop="stopFanTalk"
-              @pointerleave="fanTalking && stopFanTalk()"
-            >
-              <span>{{ fanTalking ? '松手听回放…' : '按住对风扇说「啊——」' }}</span>
-            </button>
-          </div>
+            <span aria-hidden="true" class="key">E</span>
+            <span aria-hidden="true" class="touch-spark">✦</span>
+            <span>{{ interactable.label }}</span>
+          </button>
+          <button
+            v-if="interactable.id === 'electricFan' && fanActive"
+            type="button" class="interact fan-talk" :class="{ talking: fanTalking }"
+            @pointerdown.stop.prevent="startFanTalk"
+            @pointerup.stop="stopFanTalk"
+            @pointercancel.stop="stopFanTalk"
+            @pointerleave="fanTalking && stopFanTalk()"
+          >
+            <span>{{ fanTalking ? '松手听回放…' : '按住对风扇说「啊——」' }}</span>
+          </button>
         </div>
+      </div>
+      <div
+        v-if="showSpeechCloud && speechContent"
+        :ref="bindSpeechAnchor"
+        class="speech-cloud"
+        :class="[`form-${form}`, { 'is-worldline': speechContent.kind === 'worldline', 'paused': speechContent.kind === 'egg' && eggPaused }]"
+      >
+        <div
+          :key="speechContent.text"
+          class="speech-cloud__body"
+          role="status"
+          @pointerenter="speechContent.kind === 'egg' && onEggPointerEnter($event)"
+          @pointerleave="speechContent.kind === 'egg' && onEggPointerLeave($event)"
+          @focusin="speechContent.kind === 'egg' && onEggFocusIn()"
+          @focusout="speechContent.kind === 'egg' && onEggFocusOut($event)"
+        >
+          <div class="speech-cloud__head">
+            <h3>{{ speechContent.title }}</h3>
+            <button
+              v-if="speechContent.kind === 'egg'"
+              type="button"
+              class="speech-cloud__close"
+              aria-label="收起气泡"
+              title="收起气泡"
+              @pointerdown.stop
+              @mousedown.prevent
+              @click="dismissEgg"
+            >
+              ×
+            </button>
+          </div>
+          <p>{{ speechContent.text }}</p>
+        </div>
+      </div>
+      <aside
+        v-if="showStoryCard && egg && eggDisplay"
+        class="story-card"
+        :class="[`kind-${eggDisplay.category}`, { 'paused': eggPaused, 'couplet-toast': Boolean(egg.couplet) }]"
+        :style="egg.couplet ? {
+          '--couplet-ink': egg.couplet.ink,
+          '--couplet-accent': egg.couplet.accent,
+          '--couplet-paper': egg.couplet.paper,
+          '--couplet-paper-deep': egg.couplet.paperDeep,
+        } : undefined"
+        role="status"
+        @pointerenter="onEggPointerEnter"
+        @pointerleave="onEggPointerLeave"
+        @focusin="onEggFocusIn"
+        @focusout="onEggFocusOut"
+      >
+        <div :key="egg.text" class="story-card__inner">
+          <div class="story-card__meta">
+            <span class="story-card__stamp">{{ eggDisplay.stamp }}</span>
+            <button
+              type="button"
+              class="egg-close"
+              aria-label="收起提示"
+              :title="eggPaused ? '放飞收起（悬停已暂停倒计时）' : '放飞收起'"
+              @pointerdown.stop
+              @mousedown.prevent
+              @click="dismissEgg"
+            >
+              <svg viewBox="0 0 36 36" aria-hidden="true">
+                <circle class="egg-close-track" cx="18" cy="18" r="15" />
+                <circle
+                  class="egg-close-progress"
+                  cx="18"
+                  cy="18"
+                  r="15"
+                  transform="rotate(-90 18 18)"
+                  :stroke-dasharray="eggRingCircumference"
+                  :stroke-dashoffset="eggRingCircumference * (1 - eggProgress)"
+                />
+                <path class="egg-close-cross" d="M13.5 13.5 22.5 22.5M22.5 13.5 13.5 22.5" />
+                <path class="egg-close-plane" d="M11 16.75 25 12.75 19.5 23.25 16.5 20.25 14.5 22.25v-3.5Zm3.5 2 10.5-6-8.5 7.5" />
+              </svg>
+            </button>
+          </div>
+          <h3>{{ egg.title }}</h3>
+          <p>{{ egg.text }}</p>
+          <a
+            v-if="egg.href" :href="egg.href" target="_blank" rel="noopener noreferrer"
+            class="video-link" @pointerdown.stop
+          >
+            {{ egg.hrefLabel ?? '查看详情 ↗' }}
+          </a>
+        </div>
+      </aside>
+      <LyricBar
+        :lyric="activeLyric"
+        :visible="lyricVisible"
+        :turning="turning"
+        :night-mode="nightMode"
+        :reduced="reduced"
+        :has-action="Boolean(action) && !playback && !openWorld && !atEdge"
+        @disable="disableLyrics"
+      />
+      <footer v-if="!turning && !theatreOpen && !todoOpen && !ticketOpen && !cleanCapture" class="controls">
         <div v-if="playback" class="watching">
           <span v-if="!meadow" class="track" aria-hidden="true"><i :style="{ width: `${(chapter + 1) / memories.length * 100}%` }" /></span>
           <button class="watch" type="button" @mousedown.prevent @click="takeOver">
@@ -1802,7 +2336,16 @@ onUnmounted(() => {
         v-if="todoOpen && todoComponent && todoStatus === 'ready'"
         v-show="todoVisible"
         :active="todoVisible" :reduced="reduced"
-        @check="handleTodoCheck" @sound="handleTodoSound" @close="closeTodo()"
+        @check="handleTodoCheck" @launch-wish="handleLaunchWish" @open-ticket="openTicketFromTodo" @sound="handleTodoSound" @close="closeTodo()"
+      />
+      <JourneyTicket
+        v-if="ticketVisible"
+        :ticket="ticketData"
+        :active="ticketVisible"
+        :reduced="reduced"
+        @sound="handleTheatreSound"
+        @open-todo="openTodoFromTicket"
+        @close="closeTicket()"
       />
       <section
         v-else-if="todoVisible"
@@ -1830,7 +2373,9 @@ onUnmounted(() => {
         v-else
         v-model:reduced="reduced"
         v-model:music-muted="musicMuted"
+        v-model:lyrics-enabled="lyricsEnabled"
         v-model:color-reveal="colorReveal"
+        :now-playing="nowPlaying"
         :meadow="meadow"
         :turning="turning"
         :has-completed="hasCompleted"
@@ -1845,6 +2390,7 @@ onUnmounted(() => {
         @resume="togglePause"
         @open-bag="toggleBag"
         @open-book="openBook"
+        @open-ticket="openTicketFromPause"
         @watch-from-start="watch(true)"
         @skip-to-meadow="skipToMeadow(true)"
         @replay="replay"

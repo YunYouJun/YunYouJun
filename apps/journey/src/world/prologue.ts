@@ -250,8 +250,18 @@ function seasideOcean(m: Models, parent: Group) {
   m.mesh(boat, panel([[-0.42, 0.02], [0.42, 0.02], [0.28, -0.14], [-0.28, -0.14]], 0.24), '#fff9ec', [0, 0, -0.12])
   m.mesh(boat, panel([[-0.18, 0.02], [0.02, 0.42], [0.18, 0.02]], 0.04), '#7ecbf5', [0, 0, -0.02])
   m.ball(boat, '#7ce3d6', [0.34, 0.04, 0.14], [0.075, 0.11, 0.075]).rotation.z = -0.58
-  m.ball(boat, '#c78c54', [0.41, 0.11, 0.14], [0.04, 0.04, 0.04])
   m.batch(boat)
+  const bottle = group(boat, 0.34, 0.04, 0.14)
+  bottle.rotation.z = -0.58
+  const cork = m.mesh(bottle, new CylinderGeometry(0.043, 0.033, 0.071, 8), '#cc8545', [0, 0.114, 0])
+  cork.name = 'BottleCork'
+  const note = m.box(bottle, cream, [0, 0, 0.067], [0.087, 0.055, 0.012])
+  note.rotation.z = 0.22
+  const glint = m.mesh(bottle, starGeometry(4), new MeshBasicMaterial({ color: '#ffcf43' }), [0, 0, 0.084])
+  glint.name = 'BottleGlint'
+  glint.userData.keepColor = true
+  glint.visible = glint.castShadow = glint.receiveShadow = false
+  glint.scale.setScalar(0.001)
   // Tiny red-and-white coastal buoy beside the drift boat.
   const buoy = group(drift, -0.78, 0, -0.52)
   m.mesh(buoy, new CylinderGeometry(0.11, 0.17, 0.22, 16), '#e55849', [0, 0.07, 0])
@@ -273,7 +283,14 @@ function seasideOcean(m: Models, parent: Group) {
     night.value = game.nightMode ? 1 : 0
     west.visible = inTrailRange(game.x, birthIsland.right)
     splash(game)
-    const poke = game.pulse('seaBottle', 1.1)
+    const poke = game.pulse('seaBottle', 1.2)
+    const bob = Math.sin((1 - poke) * Math.PI * 3)
+    cork.position.y = 0.114 + 0.22 * poke * Math.abs(bob)
+    cork.rotation.z = 0.55 * poke * bob
+    glint.visible = poke > 0
+    glint.position.x = 0.1 * (0.5 - poke)
+    glint.rotation.z = (1 - poke) * Math.PI
+    glint.scale.setScalar(0.001 + Math.sin(poke * Math.PI) * (0.046 + 0.051 * bob ** 2))
     drift.position.y = seaLevel + 0.03 + 0.045 * Math.sin(t * 2.1) + 0.22 * Math.sin(poke * Math.PI)
     boat.rotation.z = 0.09 * Math.sin(t * 1.8) + 0.28 * Math.sin(poke * Math.PI * 2) * poke
     buoy.rotation.z = -0.12 * Math.sin(t * 2.3 + 0.6)
@@ -428,20 +445,24 @@ function cassette(m: Models, scene: Group) {
     m.box(stand, plank, [k * 0.59, 0.063, 0.071], [0.25, 0.126, 0.195], 0.024)
   }
   m.box(stand, plank, [0, 0.77, 0.068], [1.55, 0.12, 0.185], 0.031)
-  m.box(stand, navy, [0, 1.31, 0.04], [1.69, 1.055, 0.15], 0.073)
-  m.box(stand, cream, [0, 1.354, 0.11], [1.59, 0.867, 0.062], 0.031)
-  m.box(stand, '#ec7042', [0, 1.63, 0.143], [1.32, 0.067, 0.013])
-  m.box(stand, brass, [0, 1.566, 0.143], [1.32, 0.034, 0.013])
-  m.box(stand, navy, [0, 1.292, 0.143], [1.29, 0.439, 0.052], 0.026)
-  m.box(stand, '#91c5d8', [0, 1.292, 0.17], [0.336, 0.143, 0.014])
+  m.batch(stand)
+  const pivot = group(stand, 0, 0.83)
+  pivot.name = 'CassetteHousing'
+  const housing = group(pivot, 0, -0.83)
+  m.box(housing, navy, [0, 1.31, 0.04], [1.69, 1.055, 0.15], 0.073)
+  m.box(housing, cream, [0, 1.354, 0.11], [1.59, 0.867, 0.062], 0.031)
+  m.box(housing, '#ec7042', [0, 1.63, 0.143], [1.32, 0.067, 0.013])
+  m.box(housing, brass, [0, 1.566, 0.143], [1.32, 0.034, 0.013])
+  m.box(housing, navy, [0, 1.292, 0.143], [1.29, 0.439, 0.052], 0.026)
+  m.box(housing, '#91c5d8', [0, 1.292, 0.17], [0.336, 0.143, 0.014])
   for (let i = -2; i <= 2; i++)
-    m.box(stand, navy, [i * 0.06, 1.249, 0.179], [0.014, i ? 0.05 : 0.089, 0.01])
-  m.mesh(stand, panel([[-0.51, 0], [-0.42, 0.19], [0.42, 0.19], [0.51, 0]], 0.04), '#486788', [0, 0.823, 0.125])
+    m.box(housing, navy, [i * 0.06, 1.249, 0.179], [0.014, i ? 0.05 : 0.089, 0.01])
+  m.mesh(housing, panel([[-0.51, 0], [-0.42, 0.19], [0.42, 0.19], [0.51, 0]], 0.04), '#486788', [0, 0.823, 0.125])
   const reels = [-1, 1].map((k) => {
     for (const y of [0.995, 1.71])
-      m.ball(stand, navy, [k * 0.714, y, 0.142], [0.031, 0.031, 0.014])
-    m.ball(stand, '#182d44', [k * 0.31, 0.913, 0.165], [0.045, 0.045, 0.012])
-    const hub = group(stand, k * 0.395, 1.292, 0.18)
+      m.ball(housing, navy, [k * 0.714, y, 0.142], [0.031, 0.031, 0.014])
+    m.ball(housing, '#182d44', [k * 0.31, 0.913, 0.165], [0.045, 0.045, 0.012])
+    const hub = group(housing, k * 0.395, 1.292, 0.18)
     m.mesh(hub, new TorusGeometry(0.145, 0.03, 6, 24), cream, [0, 0, 0])
     for (let i = 0; i < 6; i++) {
       const a = i * Math.PI / 3
@@ -450,8 +471,8 @@ function cassette(m: Models, scene: Group) {
     m.batch(hub)
     return hub
   })
-  m.batch(stand)
-  const loop = group(stand, 0, 0.893, 0.183)
+  m.batch(housing)
+  const loop = group(housing, 0, 0.893, 0.183)
   const path = new CatmullRomCurve3([
     new Vector3(-0.31, 0, 0),
     new Vector3(-0.25, -0.37, 0),
@@ -459,27 +480,72 @@ function cassette(m: Models, scene: Group) {
     new Vector3(0.245, -0.29, 0),
     new Vector3(0.31, 0, 0),
   ])
-  m.mesh(loop, new TubeGeometry(path, 28, 0.019, 5), '#3c2733', [0, 0, 0])
+  const tape = new TubeGeometry(path, 28, 0.019, 5)
+  m.mesh(loop, tape, '#3c2733', [0, 0, 0]).name = 'CassetteTape'
+  const vertices = tape.attributes.position
+  const rest = vertices.array.slice()
+  const sparks = group(housing, 0, 1.43, 0.22)
+  sparks.name = 'CassetteSparks'
+  sparks.userData.keepColor = true
+  sparks.visible = false
+  const amber = new MeshBasicMaterial({ color: '#ffb332' })
+  const cyan = new MeshBasicMaterial({ color: '#45eaff' })
+  for (let i = 0; i < 4; i++) {
+    const dot = m.ball(sparks, i % 2 ? cyan : amber, [0, 0, 0], [0.001, 0.001, 0.001], true)
+    dot.castShadow = dot.receiveShadow = false
+  }
 
-  let spin = 0
-  return (game: Journey, t: number, dt: number) => {
+  let wasPuffed = false
+  return (game: Journey, t: number) => {
     const visible = inTrailRange(game.x, stand.position.x)
     stand.visible = visible
     if (!visible && game.time > 0)
       return
-    const pulse = game.pulse('cassette', 0.9)
-    const shake = pulse * Math.sin((1 - pulse) * Math.PI * 5)
-    spin = t ? (spin + 19 * pulse * dt) % (2 * Math.PI) : 0
-    stand.rotation.z = 0.067 * shake
+    const pulse = game.pulse('cassette', 1.3)
+    const u = 1 - pulse
+    const shake = pulse ** 2 * Math.sin(u * Math.PI * 6)
+    pivot.rotation.z = 0.135 * shake
+    // Feed two turns of slack, then snap back past the stop and settle.
+    const spin = 4 * Math.PI * (smooth(u / 0.42) - smooth((u - 0.48) / 0.32))
+      - 0.64 * Math.sin(Math.PI * smooth((u - 0.77) / 0.23))
+    sparks.visible = pulse > 0 && u < 0.64
+    if (sparks.visible) {
+      for (let i = 0; i < sparks.children.length; i++) {
+        const dot = sparks.children[i]
+        const f = smooth((u - i * 0.03) / 0.55)
+        const side = i < 2 ? -1 : 1
+        const high = i === 1 || i === 2
+        dot.position.x = side * (0.39 + f * (high ? 0.25 : 0.86))
+        dot.position.y = f * ((high ? 2.6 : 1.8) - 1.68 * f)
+        dot.scale.setScalar(0.001 + 0.061 * Math.sin(f * Math.PI))
+      }
+    }
+    const puff = smooth(u / 0.19) * (1 - smooth((u - 0.48) / 0.32))
+    if (puff || wasPuffed) {
+      // Displace whole tube rings together, pinning both ends at the slots.
+      const stride = tape.parameters.radialSegments + 1
+      for (let i = 0; i <= tape.parameters.tubularSegments; i++) {
+        const s = i / tape.parameters.tubularSegments
+        const weight = Math.sin(s * Math.PI) * puff
+        const wave = Math.sin((s * 4 - u * 9) * Math.PI)
+        const dx = weight * (0.49 * (s - 0.5) + 0.11 * wave)
+        const dy = weight * (0.071 * wave - 0.2 - 0.061 * Math.sin(u * Math.PI * 11))
+        for (let j = i * stride; j < (i + 1) * stride; j++)
+          vertices.setXYZ(j, rest[j * 3] + dx, rest[j * 3 + 1] + dy, rest[j * 3 + 2] + weight * 0.19)
+      }
+      vertices.needsUpdate = true
+      tape.computeVertexNormals()
+    }
+    wasPuffed = puff > 0
     // Subtract the stalled part of each cycle so the reels resume in place.
     const cycle = t % 4
     const stall = Math.max(0, cycle - 3.42)
-    const kick = Math.sin(stall * 4 * Math.PI / 0.58) * Math.exp(-stall * 5)
+    const kick = Math.sin(stall * 4 * Math.PI / 0.58) * Math.exp(-stall * 5) * (1 - puff)
     const travel = t - Math.floor(t / 4) * 0.58 - stall
     reels[0].rotation.z = -travel * 2.44 + kick * 0.42 - spin
     reels[1].rotation.z = -travel * 2.17 + kick * 0.32 - spin
-    loop.scale.y = 1 + 0.028 * Math.sin(t * 4.6) + kick * 0.23 + shake * 0.34
-    loop.rotation.z = kick * 0.063 + shake * 0.065
+    loop.scale.y = 1 + 0.028 * Math.sin(t * 4.6) + kick * 0.23
+    loop.rotation.z = kick * 0.063
   }
 }
 
@@ -500,21 +566,27 @@ function bedside(m: Models, scene: Group) {
   m.beam(table, teal, [0, 0.788, 0], [0, 0.864, 0], 0.219)
   m.ball(table, '#48b6b2', [0, 1.002, 0], [0.16, 0.205, 0.16])
   m.ball(table, brass, [0, 1.807, 0], [0.067, 0.072, 0.067])
-  m.beam(table, brass, [0.268, 1.32, 0], [0.268, 1.083, 0], 0.011)
-  m.ball(table, '#eb6845', [0.268, 1.061, 0], [0.046, 0.061, 0.046])
   for (const [y, r] of [[1.287, 0.436], [1.76, 0.259]]) {
     const rim = m.mesh(table, new TorusGeometry(r, 0.025, 5, 16), '#e58c34', [0, y, 0])
     rim.rotation.x = Math.PI / 2
     rim.scale.y = 0.68
   }
   m.batch(table)
-  // Keep the lampshade and sign inlays out of the solid-colour batches.
+  const chain = group(table, 0.268, 1.32, 0.09)
+  chain.name = 'LampChain'
+  const cord = m.beam(chain, brass, [0, 0, 0], [0, -0.237, 0], 0.013)
+  const bob = m.ball(chain, '#eb6845', [0, -0.259, 0], [0.046, 0.061, 0.046])
+  const lamp = group(table)
+  lamp.userData.keepColor = true
   const shade = new MeshLambertMaterial({ color: '#ffd073', emissive: '#ffad32' })
-  m.mesh(table, new CylinderGeometry(0.26, 0.44, 0.473, 16), shade, [0, 1.524, 0]).scale.z = 0.68
-  const glow = halo(m, table, 0, 1.47, 1.04)
-  m.box(room, wood, [0.52, 0.769, 0], [0.126, 1.538, 0.14], 0.025)
-  m.ball(room, brass, [0.52, 1.581, 0], [0.094, 0.114, 0.093])
-  m.batch(room)
+  m.mesh(lamp, new CylinderGeometry(0.26, 0.44, 0.473, 16), shade, [0, 1.524, 0]).scale.z = 0.68
+  const glow = halo(m, lamp, 0, 1.47, 1.04)
+  glow.name = 'LampGlow'
+  const sign = group(room, 0.52)
+  sign.name = 'DecisionSign'
+  m.box(sign, wood, [0, 0.769, 0], [0.126, 1.538, 0.14], 0.025)
+  m.ball(sign, brass, [0, 1.581, 0], [0.094, 0.114, 0.093])
+  m.batch(sign)
   const boardOpts = {
     left: -0.365,
     neck: 0.245,
@@ -528,12 +600,12 @@ function bedside(m: Models, scene: Group) {
   const board = roundedArrow(boardOpts)
   const inlay = roundedArrow(insetArrowOptions(boardOpts, 0.034, 0.018, 0.005))
   function arrow(y: number, color: string) {
-    const pivot = group(room, 0.52, y, 0.05)
+    const pivot = group(sign, 0, y, 0.05)
     m.mesh(pivot, board, wood, [0, 0, 0])
     m.ball(pivot, cream, [-0.215, 0, 0.082], [0.033, 0.033, 0.015])
     m.batch(pivot)
     const paint = new MeshLambertMaterial({ color, emissive: '#ffad24', emissiveIntensity: 0 })
-    m.mesh(pivot, inlay, paint, [0, 0, 0.06])
+    m.mesh(group(pivot), inlay, paint, [0, 0, 0.06])
     return { pivot, paint }
   }
   const sky = arrow(1.324, '#7acfff')
@@ -547,14 +619,22 @@ function bedside(m: Models, scene: Group) {
     if (!visible && game.time > 0)
       return
     const near = smooth((3.85 - Math.abs(game.x - room.position.x)) / 2.46)
-    const pulse = game.pulse('decision', 1.1)
-    const beat = (1 - pulse) * Math.PI * 4
-    const bloom = pulse * (1 - Math.cos(beat)) * 0.5
+    const pulse = game.pulse('decision', 1.2)
+    const u = 1 - pulse
+    const beat = u * Math.PI * 4
+    const tug = smooth(u / 0.12) * (1 - smooth((u - 0.12) / 0.18))
+    const length = 0.237 + 0.16 * tug
+    cord.scale.y = length
+    cord.position.y = -length / 2
+    bob.position.y = -length - 0.022
+    chain.rotation.z = 0.87 * pulse * Math.sin(Math.max(0, u - 0.12) * Math.PI * 5)
+    sign.rotation.z = -0.072 * pulse * Math.sin(beat)
+    const bloom = pulse * smooth(u / 0.13) * (0.8 + 0.2 * Math.sin(beat))
     stayed = t ? MathUtils.damp(stayed, Number(game.stayed), 5, dt) : Number(game.stayed)
     const light = 0.43 * near + 0.53 * stayed
-    shade.emissiveIntensity = 0.065 + light + 1.8 * bloom
-    glow.scale.setScalar(1 + 0.58 * bloom)
-    glow.material.opacity = Math.min(1, (0.13 + light) * (0.89 + 0.058 * Math.sin(t * 3)) + 0.55 * bloom)
+    shade.emissiveIntensity = 0.065 + light + 2.35 * bloom
+    glow.scale.setScalar(1 + 0.82 * bloom)
+    glow.material.opacity = Math.min(1, (0.13 + light) * (0.89 + 0.058 * Math.sin(t * 3)) + 0.78 * bloom)
     sky.pivot.rotation.z = 0.79 - stayed * 0.21
     sky.paint.color.copy(blue).lerp(dusk, stayed)
     road.pivot.rotation.z = -0.065 + stayed * 0.16 - 0.31 * pulse * Math.sin(beat)
@@ -1025,7 +1105,7 @@ export function makePrologue(m: Models, scene: Group) {
     step(game, time)
     ocean(game, time)
     breeze(game, time, dt)
-    play(game, time, dt)
+    play(game, time)
     decide(game, time, dt)
     run(game, time, dt)
     reveal(game, time, dt)

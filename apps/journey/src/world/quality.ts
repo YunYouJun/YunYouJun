@@ -18,6 +18,7 @@ export interface QualityProfile {
   meadowGrass: readonly [number, number, number]
   meadowGrassScale: number
   worldlineMotes: number
+  worldlineClockworkDetail: 'full' | 'mobile'
   flightPetals: number
   fireflyCount: number
   eagerWarmup: boolean
@@ -43,6 +44,7 @@ export const desktopQuality: QualityProfile = {
   meadowGrass: [4100, 22000, 2600],
   meadowGrassScale: 1,
   worldlineMotes: 96,
+  worldlineClockworkDetail: 'full',
   flightPetals: 42,
   fireflyCount: 22,
   eagerWarmup: true,
@@ -68,6 +70,7 @@ export const mobileQuality: QualityProfile = {
   meadowGrass: [2200, 9000, 1100],
   meadowGrassScale: 1.12,
   worldlineMotes: 48,
+  worldlineClockworkDetail: 'mobile',
   flightPetals: 20,
   fireflyCount: 12,
   eagerWarmup: false,

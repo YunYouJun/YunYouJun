@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import type { YunTodoEntry } from '../../game/yuntodo'
-import { computed, nextTick, onMounted, onUnmounted, useTemplateRef, watch } from 'vue'
-import { useYunTodo } from '../../composables/useYunTodo'
-import { isRealDoneId, YUN_TODO_URL } from '../../game/yuntodo'
-import YunTodoItem from './YunTodoItem.vue'
-import YunTodoToolbar from './YunTodoToolbar.vue'
+import type { VisitorWish } from '../../game/yuntodo'
+import { nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
+import {
+  loadTrialChecks,
+  loadVisitorWishes,
+  saveTrialChecks,
+  saveVisitorWish,
+  wishPresets,
+  YUN_TODO_URL,
+  yunTodoOverviews,
+} from '../../game/yuntodo'
 
 const props = withDefaults(defineProps<{
   active?: boolean
@@ -16,55 +21,68 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   check: [checked: boolean]
+  launchWish: [text: string]
+  openTicket: []
   sound: [kind: 'tick' | 'page']
   close: []
 }>()
 
 const panelRef = useTemplateRef<HTMLElement>('panel')
-const listRef = useTemplateRef<HTMLUListElement>('list')
+const sparkAngles = [0, 60, 120, 180, 240, 300] as const
 
-function scrollToTodo(id: string) {
-  void nextTick(() => {
-    const container = listRef.value
-    if (!container)
-      return
-    const row = container.querySelector<HTMLElement>(`[data-todo-id="${id}"]`)
-    row?.scrollIntoView({
-      behavior: props.reduced ? 'auto' : 'smooth',
-      block: 'nearest',
-    })
-  })
+function getStorage(): Storage | undefined {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage : undefined
+  }
+  catch {
+    return undefined
+  }
 }
 
-const todo = useYunTodo({
-  reduced: () => props.reduced,
-  onCheck: (checked: boolean, _item: YunTodoEntry) => {
-    emit('check', checked)
-  },
-  onScrollTo: scrollToTodo,
-})
+const storage = getStorage()
+const trialChecks = ref(loadTrialChecks(storage))
+const wishes = ref<VisitorWish[]>(loadVisitorWishes(storage))
+const wishDraft = ref('')
+const wishHint = ref('')
+const bursting = ref(false)
+let burstTimer: ReturnType<typeof setTimeout> | undefined
 
-const showBucketGap = computed(() =>
-  todo.activeListId.value === 'bucket100'
-  && todo.filter.value !== 'done'
-  && !todo.query.value.trim(),
-)
+function onTrialCheck() {
+  trialChecks.value = Math.min(999, trialChecks.value + 1)
+  saveTrialChecks(trialChecks.value, storage)
+  if (!props.reduced) {
+    bursting.value = false
+    if (burstTimer !== undefined)
+      clearTimeout(burstTimer)
+    void nextTick(() => {
+      bursting.value = true
+      burstTimer = setTimeout(() => {
+        bursting.value = false
+        burstTimer = undefined
+      }, 680)
+    })
+  }
+  emit('check', true)
+}
 
-const beforeGapItems = computed(() => {
-  if (!showBucketGap.value)
-    return todo.visibleItems.value
-  return todo.visibleItems.value.filter(item => item.num < 100)
-})
+function applyPreset(preset: string) {
+  wishDraft.value = preset
+  wishHint.value = ''
+  emit('sound', 'tick')
+}
 
-const trailingItem = computed(() => {
-  if (!showBucketGap.value)
-    return undefined
-  return todo.visibleItems.value.find(item => item.num === 100)
-})
-
-const progressStyle = computed(() => ({
-  width: `${todo.progressPercent.value}%`,
-}))
+function onSubmitWish() {
+  const saved = saveVisitorWish(wishDraft.value, storage)
+  if (!saved) {
+    wishHint.value = '写一句话再放飞吧'
+    return
+  }
+  wishes.value = saved.wishes
+  wishDraft.value = ''
+  wishHint.value = ''
+  emit('launchWish', saved.wish.text)
+  emit('close')
+}
 
 function onKeydown(event: KeyboardEvent) {
   if (!props.active || event.ctrlKey || event.metaKey || event.altKey)
@@ -72,33 +90,13 @@ function onKeydown(event: KeyboardEvent) {
   if (event.code === 'Escape') {
     event.preventDefault()
     event.stopPropagation()
-    todo.stopDemo()
     emit('close')
   }
 }
 
-function onBackdropClick() {
-  todo.stopDemo()
-  emit('close')
-}
-
-function handleSelectList(id: 'bucket100' | 'ideas108') {
-  emit('sound', 'tick')
-  todo.selectList(id)
-}
-
 function handleClose() {
-  todo.stopDemo()
   emit('close')
 }
-
-watch(
-  () => props.active,
-  (isActive) => {
-    if (!isActive)
-      todo.stopDemo()
-  },
-)
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown, true)
@@ -109,11 +107,13 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown, true)
+  if (burstTimer !== undefined)
+    clearTimeout(burstTimer)
 })
 </script>
 
 <template>
-  <div class="yuntodo-backdrop" @pointerdown.stop @click.self="onBackdropClick">
+  <div class="yuntodo-backdrop" @pointerdown.stop @click.self="handleClose">
     <section
       ref="panel"
       class="yuntodo-board"
@@ -158,7 +158,7 @@ onUnmounted(() => {
               云待办 · 未来清单
             </h2>
             <p class="yuntodo-subtitle">
-              不上班后想做的一百件事 &amp; 108 个项目点子 · 准备未来一个个推进实现
+              私人清单不公开具体条目，只留个大致体量作纪念
             </p>
           </div>
         </div>
@@ -166,95 +166,131 @@ onUnmounted(() => {
         <button
           type="button"
           class="yuntodo-close"
-          aria-label="关闭云待办清单"
+          aria-label="关闭云待办概览"
           @click="handleClose"
         >
           ×
         </button>
       </header>
 
-      <div class="yuntodo-progress">
-        <div class="yuntodo-progress-meta">
-          <span class="yuntodo-progress-label">{{ todo.activeList.value.subtitle }}</span>
-          <span class="yuntodo-progress-count">
-            {{ todo.completedCount.value }} / {{ todo.targetCount.value }}（{{ todo.progressPercent.value }}%）
-          </span>
-        </div>
-        <div class="yuntodo-progress-track" aria-hidden="true">
-          <div class="yuntodo-progress-fill" :style="progressStyle" />
-        </div>
+      <div class="yuntodo-grid">
+        <article
+          v-for="list in yunTodoOverviews"
+          :key="list.id"
+          class="yuntodo-card"
+        >
+          <h3 class="yuntodo-card-title">
+            {{ list.title }}
+          </h3>
+
+          <div class="yuntodo-card-figure">
+            <strong>{{ list.countText }}</strong>
+            <span>{{ list.unitText }}</span>
+          </div>
+
+          <div class="yuntodo-progress-track" aria-hidden="true">
+            <div
+              class="yuntodo-progress-fill"
+              :style="{ width: `${Math.round(list.progressRatio * 100)}%` }"
+            />
+          </div>
+
+          <ul class="yuntodo-redacted" aria-hidden="true">
+            <li
+              v-for="(barWidth, idx) in list.redactedBars"
+              :key="idx"
+              class="yuntodo-redacted-row"
+            >
+              <span class="yuntodo-redacted-dot" :class="{ 'is-done': idx === 0 }" />
+              <span class="yuntodo-redacted-bar" :style="{ width: `${barWidth}%` }" />
+            </li>
+          </ul>
+
+          <p class="yuntodo-card-status">
+            {{ list.statusText }}
+          </p>
+        </article>
       </div>
 
-      <YunTodoToolbar
-        :active-list-id="todo.activeListId.value"
-        :summaries="todo.listSummaries.value"
-        :filter="todo.filter.value"
-        :query="todo.query.value"
-        :demo-running="todo.demoRunning.value"
-        :has-more-unchecked="todo.hasMoreUnchecked.value"
-        @select-list="handleSelectList"
-        @update-filter="todo.setFilter"
-        @update-query="todo.setQuery"
-        @check-next="todo.checkNext"
-        @toggle-demo="todo.toggleDemo"
-      />
+      <section class="yuntodo-wish" aria-label="折一架愿望纸飞机放飞">
+        <div class="yuntodo-wish-head">
+          <h3>折一架你的愿望纸飞机</h3>
+          <span>仅保存在你的浏览器</span>
+        </div>
+        <form class="yuntodo-wish-form" @submit.prevent="onSubmitWish">
+          <input
+            v-model="wishDraft"
+            type="text"
+            maxlength="36"
+            class="yuntodo-wish-input"
+            placeholder="写一件你未来想做的事，折成纸飞机放飞…"
+            aria-label="写下你的愿望"
+            @input="wishHint = ''"
+          >
+          <button type="submit" class="yuntodo-wish-submit">
+            折成纸飞机 ✈
+          </button>
+        </form>
+        <p v-if="wishHint" class="yuntodo-wish-hint" role="status">
+          {{ wishHint }}
+        </p>
+        <div v-if="!wishDraft.trim()" class="yuntodo-wish-presets" role="group" aria-label="灵感愿望">
+          <button
+            v-for="preset in wishPresets"
+            :key="preset"
+            type="button"
+            class="yuntodo-wish-chip"
+            @click="applyPreset(preset)"
+          >
+            + {{ preset }}
+          </button>
+        </div>
+        <div v-if="wishes.length > 0" class="yuntodo-wish-history" aria-label="你放飞过的愿望">
+          <span v-for="item in wishes.slice(0, 3)" :key="item.id" class="yuntodo-wish-pill">
+            ✈ {{ item.text }}
+          </span>
+        </div>
+      </section>
 
-      <ul ref="list" class="yuntodo-list" role="list">
-        <YunTodoItem
-          v-for="item in beforeGapItems"
-          :key="item.id"
-          :item="item"
-          :checked="todo.checkedIds.value.has(item.id)"
-          :is-real-done="isRealDoneId(item.id)"
-          :animating="todo.animatingIds.value.has(item.id) || todo.introIds.value.has(item.id)"
-          :highlighted="todo.highlightedId.value === item.id"
-          :reduced="props.reduced"
-          @toggle="todo.toggleItem"
-        />
-
-        <li v-if="showBucketGap && trailingItem" class="yuntodo-gap-card" aria-hidden="true">
-          #32 – #99 · 还有 68 个留白，留给未来的旷野慢慢写满…
-        </li>
-
-        <YunTodoItem
-          v-if="trailingItem"
-          :key="trailingItem.id"
-          :item="trailingItem"
-          :checked="todo.checkedIds.value.has(trailingItem.id)"
-          :is-real-done="isRealDoneId(trailingItem.id)"
-          :animating="todo.animatingIds.value.has(trailingItem.id) || todo.introIds.value.has(trailingItem.id)"
-          :highlighted="todo.highlightedId.value === trailingItem.id"
-          :reduced="props.reduced"
-          @toggle="todo.toggleItem"
-        />
-
-        <li v-if="todo.visibleItems.value.length === 0" class="yuntodo-empty">
-          没有匹配到条目，试试换个关键词或切回「全部」。
-        </li>
-      </ul>
+      <div class="yuntodo-toy">
+        <button
+          type="button"
+          class="yuntodo-trial-btn"
+          :class="{ 'is-bursting': bursting && !props.reduced }"
+          @click="onTrialCheck"
+        >
+          <span class="yuntodo-trial-check" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M6.2 12.6 10.3 16.7 18.2 7.8" />
+            </svg>
+            <span v-if="bursting && !props.reduced" class="yuntodo-sparks">
+              <i
+                v-for="deg in sparkAngles"
+                :key="deg"
+                class="yuntodo-spark"
+                :style="{ '--spark-angle': `${deg}deg` }"
+              />
+            </span>
+          </span>
+          <span>试勾一下云待办手感</span>
+        </button>
+        <span v-if="trialChecks > 0" class="yuntodo-trial-count" role="status">
+          已试勾 {{ trialChecks }} 次
+        </span>
+      </div>
 
       <footer class="yuntodo-footer">
-        <p class="yuntodo-note" aria-live="polite">
-          {{ todo.bannerNote.value || '点任意条目都能体验勾掉动画（仅缓存在本机，不会改动真实清单）' }}
-        </p>
-        <div class="yuntodo-footer-links">
-          <button
-            v-if="todo.isCustom.value"
-            type="button"
-            class="yuntodo-reset-btn"
-            @click="todo.resetToReal"
-          >
-            还原真实进度
-          </button>
-          <a
-            :href="YUN_TODO_URL"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="yuntodo-open-link"
-          >
-            打开云待办 todo.yunle.fun ↗
-          </a>
-        </div>
+        <button type="button" class="yuntodo-ticket-btn" @click="emit('openTicket')">
+          查看旅途纪念票 ✈
+        </button>
+        <a
+          :href="YUN_TODO_URL"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="yuntodo-open-link"
+        >
+          打开云待办 todo.yunle.fun ↗
+        </a>
       </footer>
     </section>
   </div>
@@ -287,21 +323,22 @@ onUnmounted(() => {
 
 .yuntodo-board {
   --hand: 'Kaiti SC', 'STKaiti', 'KaiTi', 'Songti SC', serif;
-  width: min(94vw, 760px);
-  max-height: min(86dvh, 720px);
+  width: min(92vw, 580px);
+  max-height: min(88dvh, 720px);
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 18px 20px 16px;
+  padding: 18px 20px 15px;
   border-radius: 16px;
-  background: linear-gradient(180deg, #ffffffea 0%, #faf9f5f5 100%);
-  border: 1px solid #243a4c28;
+  background: linear-gradient(180deg, #fffcf2f5 0%, #f6f2e6fa 100%);
+  border: 1px solid #8a6d4e38;
   box-shadow:
     inset 0 0 0 3px #fcfbf799,
-    0 24px 64px #091d3352;
+    0 24px 64px #091d334d;
   color: #203b52;
   outline: none;
-  overflow: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   animation: yuntodo-rise 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
@@ -331,10 +368,10 @@ onUnmounted(() => {
 }
 
 .yuntodo-icon {
-  flex: 0 0 42px;
-  width: 42px;
-  height: 42px;
-  border-radius: 11px;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
   box-shadow: 0 4px 12px #1c84ff3b;
 }
 
@@ -355,7 +392,7 @@ onUnmounted(() => {
   margin: 3px 0 0;
   font-size: 12.5px;
   line-height: 1.4;
-  color: #546d82;
+  color: #5b6d7c;
 }
 
 .yuntodo-close {
@@ -381,30 +418,49 @@ onUnmounted(() => {
   color: #183650;
 }
 
-.yuntodo-progress {
+.yuntodo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.yuntodo-card {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 8px;
+  padding: 12px 14px 11px;
+  border-radius: 12px;
+  background: #fffdf7;
+  border: 1px solid #d5ccb8;
+  box-shadow: 0 4px 12px #36291a0d;
 }
 
-.yuntodo-progress-meta {
+.yuntodo-card-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 680;
+  color: #243e54;
+  line-height: 1.35;
+}
+
+.yuntodo-card-figure {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 12px;
+  align-items: baseline;
+  gap: 6px;
 }
 
-.yuntodo-progress-label {
-  color: #566f84;
-}
-
-.yuntodo-progress-count {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-weight: 650;
+.yuntodo-card-figure strong {
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1;
   color: #0e63bf;
-  white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.yuntodo-card-figure span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #607384;
 }
 
 .yuntodo-progress-track {
@@ -416,46 +472,279 @@ onUnmounted(() => {
 
 .yuntodo-progress-fill {
   height: 100%;
-  min-width: 6px;
+  min-width: 8px;
   border-radius: 999px;
   background: linear-gradient(90deg, #33c9ff 0%, #1c84ff 55%, #34c759 100%);
-  transition: width 0.36s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.yuntodo-list {
-  flex: 1 1 auto;
-  min-height: 180px;
-  margin: 0;
-  padding: 6px 4px 6px 2px;
+.yuntodo-redacted {
   list-style: none;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  touch-action: pan-y;
+  margin: 2px 0 0;
+  padding: 7px 0 1px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  border-top: 1px dashed #c7d4dd;
-  border-bottom: 1px dashed #c7d4dd;
+  gap: 6px;
+  border-top: 1px dashed #d7d0bf;
 }
 
-.yuntodo-gap-card {
-  margin: 6px 8px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  border: 1px dashed #6fa8dc80;
-  background: #1c84ff0a;
-  color: #4b7091;
-  font-family: var(--hand);
-  font-size: 13.5px;
-  text-align: center;
-  letter-spacing: 0.03em;
+.yuntodo-redacted-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
 }
 
-.yuntodo-empty {
-  padding: 36px 16px;
-  text-align: center;
-  color: #6b8194;
+.yuntodo-redacted-dot {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d2dbe3;
+}
+
+.yuntodo-redacted-dot.is-done {
+  background: #34c759;
+}
+
+.yuntodo-redacted-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #dde4ea 0%, #e9edf0 100%);
+}
+
+.yuntodo-card-status {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: #627587;
+  line-height: 1.4;
+}
+
+.yuntodo-wish {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f2f8ff 0%, #f9fcff 100%);
+  border: 1px solid #1c84ff33;
+}
+
+.yuntodo-wish-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.yuntodo-wish-head h3 {
+  margin: 0;
   font-size: 13.5px;
+  font-weight: 700;
+  color: #164878;
+}
+
+.yuntodo-wish-head span {
+  font-size: 11px;
+  color: #627c94;
+}
+
+.yuntodo-wish-form {
+  display: flex;
+  gap: 8px;
+}
+
+.yuntodo-wish-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 7px 11px;
+  border-radius: 9px;
+  border: 1px solid #9cc2e6;
+  background: #fff;
+  color: #183650;
+  font: inherit;
+  font-size: 13px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.yuntodo-wish-input:focus {
+  outline: 2px solid #1c84ff55;
+  border-color: #1c84ff;
+}
+
+.yuntodo-wish-submit {
+  flex: none;
+  padding: 7px 13px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #2794ff, #1662e8);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 660;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px #1c84ff38;
+  transition:
+    transform 0.14s ease,
+    filter 0.14s ease;
+}
+
+.yuntodo-wish-submit:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.yuntodo-wish-submit:active {
+  transform: scale(0.96);
+}
+
+.yuntodo-wish-hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: #c24b3a;
+}
+
+.yuntodo-wish-presets,
+.yuntodo-wish-history {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.yuntodo-wish-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px dashed #76aee3;
+  color: #1e5e99;
+  font-size: 11.5px;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease;
+}
+
+.yuntodo-wish-chip:hover {
+  background: #e6f2ff;
+  border-style: solid;
+}
+
+.yuntodo-wish-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #1c84ff14;
+  color: #185185;
+  font-size: 11.5px;
+}
+
+.yuntodo-toy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #1c84ff0d;
+  border: 1px dashed #1c84ff38;
+}
+
+.yuntodo-trial-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 15px 6px 9px;
+  border-radius: 999px;
+  border: 1px solid #1c84ff4d;
+  background: #fff;
+  color: #164b7c;
+  font-size: 13px;
+  font-weight: 650;
+  box-shadow: 0 3px 10px #1c84ff1f;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    transform 0.14s ease;
+}
+
+.yuntodo-trial-btn:hover {
+  background: #f0f7ff;
+  border-color: #1c84ff80;
+}
+
+.yuntodo-trial-btn:active {
+  transform: scale(0.96);
+}
+
+.yuntodo-trial-btn.is-bursting {
+  animation: yuntodo-btn-pop 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes yuntodo-btn-pop {
+  35% {
+    transform: scale(1.05);
+  }
+}
+
+.yuntodo-trial-check {
+  position: relative;
+  width: 21px;
+  height: 21px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #34c759;
+  color: #fff;
+}
+
+.yuntodo-trial-check svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.8px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.yuntodo-sparks {
+  position: absolute;
+  inset: 50%;
+  pointer-events: none;
+}
+
+.yuntodo-spark {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px;
+  border-radius: 50%;
+  background: #34c759;
+  transform: rotate(var(--spark-angle)) translateX(0);
+  animation: yuntodo-spark-fly 0.62s ease-out both;
+}
+
+.yuntodo-spark:nth-child(2n) {
+  background: #1c84ff;
+}
+
+.yuntodo-spark:nth-child(3n) {
+  background: #ff9f2e;
+}
+
+@keyframes yuntodo-spark-fly {
+  0% {
+    opacity: 1;
+    transform: rotate(var(--spark-angle)) translateX(10px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--spark-angle)) translateX(26px) scale(0.35);
+  }
+}
+
+.yuntodo-trial-count {
+  font-size: 12px;
+  font-weight: 650;
+  color: #0e63bf;
+  font-variant-numeric: tabular-nums;
 }
 
 .yuntodo-footer {
@@ -467,36 +756,20 @@ onUnmounted(() => {
   font-size: 12px;
 }
 
-.yuntodo-note {
-  margin: 0;
-  color: #4f6a80;
-  min-height: 1.4em;
-}
-
-.yuntodo-footer-links {
-  display: flex;
+.yuntodo-ticket-btn {
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  margin-left: auto;
-}
-
-.yuntodo-reset-btn {
-  padding: 4px 10px;
+  padding: 5px 12px;
   border-radius: 999px;
-  border: 1px solid #243a4c29;
-  background: transparent;
-  color: #4f677b;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  transition:
-    background-color 0.16s ease,
-    color 0.16s ease;
+  background: #fff3cf;
+  border: 1px solid #e6be62;
+  color: #6b4506;
+  font-weight: 650;
+  transition: background-color 0.16s ease;
 }
 
-.yuntodo-reset-btn:hover {
-  background: #243a4c12;
-  color: #183650;
+.yuntodo-ticket-btn:hover {
+  background: #ffe8a8;
 }
 
 .yuntodo-open-link {
@@ -534,13 +807,10 @@ onUnmounted(() => {
 }
 
 [data-night='1'] .yuntodo-subtitle,
-[data-night='1'] .yuntodo-progress-label,
-[data-night='1'] .yuntodo-note {
+[data-night='1'] .yuntodo-card-status,
+[data-night='1'] .yuntodo-card-figure span,
+[data-night='1'] .yuntodo-wish-head span {
   color: #9bb8d4;
-}
-
-[data-night='1'] .yuntodo-progress-count {
-  color: #6bc6ff;
 }
 
 [data-night='1'] .yuntodo-close {
@@ -553,19 +823,79 @@ onUnmounted(() => {
   color: #fff;
 }
 
-[data-night='1'] .yuntodo-list {
+[data-night='1'] .yuntodo-card {
+  background: #162b44;
   border-color: #7ab8f52e;
+  box-shadow: 0 4px 14px #02081440;
 }
 
-[data-night='1'] .yuntodo-gap-card {
-  border-color: #5cb3ff52;
-  background: #1c84ff14;
-  color: #9fd0ff;
+[data-night='1'] .yuntodo-card-title,
+[data-night='1'] .yuntodo-wish-head h3 {
+  color: #e8f3ff;
 }
 
-[data-night='1'] .yuntodo-reset-btn {
-  border-color: #7ab8f538;
-  color: #b5d1eb;
+[data-night='1'] .yuntodo-card-figure strong,
+[data-night='1'] .yuntodo-trial-count {
+  color: #6bc6ff;
+}
+
+[data-night='1'] .yuntodo-redacted {
+  border-color: #7ab8f526;
+}
+
+[data-night='1'] .yuntodo-redacted-dot {
+  background: #3a5572;
+}
+
+[data-night='1'] .yuntodo-redacted-dot.is-done {
+  background: #34c759;
+}
+
+[data-night='1'] .yuntodo-redacted-bar {
+  background: linear-gradient(90deg, #27415f 0%, #314f70 100%);
+}
+
+[data-night='1'] .yuntodo-wish {
+  background: #132840;
+  border-color: #5cb3ff44;
+}
+
+[data-night='1'] .yuntodo-wish-input {
+  background: #0d1d30;
+  border-color: #4f87bd;
+  color: #eff7ff;
+}
+
+[data-night='1'] .yuntodo-wish-chip {
+  background: #18324e;
+  border-color: #5ea5e8;
+  color: #cce7ff;
+}
+
+[data-night='1'] .yuntodo-wish-pill {
+  background: #1c84ff2b;
+  color: #b8e0ff;
+}
+
+[data-night='1'] .yuntodo-toy {
+  background: #1c84ff18;
+  border-color: #5cb3ff44;
+}
+
+[data-night='1'] .yuntodo-trial-btn {
+  background: #19324e;
+  border-color: #7ab8f552;
+  color: #e8f4ff;
+}
+
+[data-night='1'] .yuntodo-trial-btn:hover {
+  background: #203e60;
+}
+
+[data-night='1'] .yuntodo-ticket-btn {
+  background: #5a4317;
+  border-color: #d6ab4d;
+  color: #ffe8a3;
 }
 
 [data-night='1'] .yuntodo-open-link {
@@ -573,31 +903,31 @@ onUnmounted(() => {
   color: #8ad0ff;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 560px) {
   .yuntodo-board {
-    width: 100%;
-    max-height: 88dvh;
+    width: calc(100vw - 24px);
     padding: 14px 14px 12px;
     gap: 10px;
   }
 
-  .yuntodo-progress-meta {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
+  .yuntodo-grid {
+    grid-template-columns: 1fr;
   }
 
-  .yuntodo-footer-links {
-    width: 100%;
-    justify-content: space-between;
-    margin-left: 0;
+  .yuntodo-wish-form {
+    flex-direction: column;
+  }
+
+  .yuntodo-footer {
+    justify-content: center;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .yuntodo-backdrop,
   .yuntodo-board,
-  .yuntodo-progress-fill {
+  .yuntodo-trial-btn.is-bursting,
+  .yuntodo-spark {
     animation: none;
     transition: none;
   }

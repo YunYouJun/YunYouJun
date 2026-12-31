@@ -2,7 +2,7 @@ import type { Art } from '../src/world/textures'
 import { strict as assert } from 'node:assert'
 // eslint-disable-next-line test/no-import-node-test -- Shared built-in runner for journey tests.
 import { test } from 'node:test'
-import { Group, InstancedMesh, Mesh, ShaderMaterial, Texture, Vector3 } from 'three'
+import { Group, InstancedMesh, Matrix4, Mesh, Quaternion, ShaderMaterial, Texture, Vector3 } from 'three'
 import { Journey } from '../src/game/journey'
 import {
   divergenceMeterSpot,
@@ -19,6 +19,7 @@ import {
   worldlineNodes,
 } from '../src/game/level'
 import { disposeWorld } from '../src/world/art'
+import { GEAR_SPECS } from '../src/world/clockwork'
 import { makeMeadow } from '../src/world/meadow'
 import { Models } from '../src/world/models'
 
@@ -488,4 +489,138 @@ test('divergence meter cycles readings with 云之彼端 copy, renders outside W
   assert.ok(disposed.size === 0)
   disposeWorld(meadow, art)
   assert.ok(disposed.size > 0)
+})
+
+test('WorldlineClockwork flanks both sides safely outside Worldlines, respects reduced motion and Reading Steiner surge, and disposes cleanly', () => {
+  const meadow = new Group()
+  const art = new Proxy({ turf: new Texture() } as Art, { get: (obj, k: keyof Art) => obj[k] ?? new Texture() })
+  const explore = makeMeadow(new Models(), meadow, art)
+  const worldlines = meadow.getObjectByName('Worldlines')
+  const clockwork = meadow.getObjectByName('WorldlineClockwork')
+  assert.ok(worldlines instanceof Group)
+  assert.ok(clockwork instanceof Group)
+  assert.equal(worldlines.getObjectByName('WorldlineClockwork'), undefined)
+  assert.equal(clockwork.visible, false)
+
+  const game = new Journey()
+  game.visit(stations.threshold)
+  game.depart()
+  game.turn = 0.444
+  explore(1, game, new Vector3(40, 5, 10), 0, true)
+  assert.equal(clockwork.visible, false)
+
+  // Check gear instanced meshes, spatial bounds, and fog-aware keepColor glow shaders.
+  const gearMeshes: InstancedMesh[] = []
+  const uniqueShaders = new Set<ShaderMaterial>()
+  let northCount = 0
+  let southCount = 0
+  const mat = new Matrix4()
+  const pos = new Vector3()
+  const quat = new Quaternion()
+  const scale = new Vector3()
+  const axle = new Vector3()
+
+  clockwork.traverse((child) => {
+    if (child instanceof InstancedMesh)
+      assert.equal(child.frustumCulled, false, `expected frustumCulled=false on ${child.name}`)
+
+    if (child instanceof InstancedMesh && child.name.startsWith('ClockworkGears_')) {
+      gearMeshes.push(child)
+      const type = child.name.replace('ClockworkGears_', '') as keyof typeof GEAR_SPECS
+      const spec = GEAR_SPECS[type]
+      assert.ok(spec, `unknown gear archetype: ${type}`)
+      for (let i = 0; i < child.count; i++) {
+        child.getMatrixAt(i, mat)
+        mat.decompose(pos, quat, scale)
+        assert.ok(Number.isFinite(pos.x) && Number.isFinite(pos.y) && Number.isFinite(pos.z))
+        const r = scale.x
+        const halfT = (spec.thickness * r) / 2
+        axle.set(0, 0, 1).applyQuaternion(quat)
+        const wx = Math.abs(axle.x)
+        const wz = Math.abs(axle.z)
+        const xExtent = r * Math.sqrt(Math.max(0, 1 - wx * wx)) + halfT * wx
+        const zExtent = r * Math.sqrt(Math.max(0, 1 - wz * wz)) + halfT * wz
+        assert.ok(Math.abs(pos.z) - zExtent >= 2.5, `gear ${child.name}[${i}] intrudes corridor: |z|=${Math.abs(pos.z)}, zExtent=${zExtent}`)
+        assert.ok(pos.x + xExtent <= meadowWestWall(pos.z) - 0.4, `gear ${child.name}[${i}] crosses west wall: x=${pos.x}, xExtent=${xExtent}, wall=${meadowWestWall(pos.z)}`)
+        if (pos.z < -3)
+          northCount++
+        if (pos.z > 3)
+          southCount++
+      }
+    }
+
+    if (child instanceof Mesh && child.material instanceof ShaderMaterial) {
+      uniqueShaders.add(child.material)
+      assert.equal(child.material.fog, true)
+      assert.match(child.material.fragmentShader, /#include <colorspace_fragment>\s*#include <fog_fragment>/)
+      assert.doesNotMatch(child.material.fragmentShader, /pow\(/)
+    }
+  })
+
+  assert.equal(gearMeshes.length, 4)
+  assert.ok(northCount > 0 && southCount > 0, `expected gears on both flanks: north=${northCount}, south=${southCount}`)
+  assert.equal(uniqueShaders.size, 4)
+  assert.ok(clockwork.getObjectByName('ClockworkRipples') instanceof InstancedMesh)
+  assert.ok(clockwork.getObjectByName('ClockworkCloudSea') instanceof Group)
+
+  // Night mode toggle smoothly advances uNight on all clockwork shaders.
+  game.nightMode = true
+  explore(0.1, game, new Vector3(55, 5, 10), 1, true)
+  for (const s of uniqueShaders)
+    assert.equal(s.uniforms.uNight.value, 1)
+  game.nightMode = false
+  explore(0.1, game, new Vector3(55, 5, 10), 1, true)
+  for (const s of uniqueShaders)
+    assert.equal(s.uniforms.uNight.value, 0)
+
+  // Reduced motion holds static pose identical across timestamps.
+  explore(1, game, new Vector3(55, 5, 10), 1, true)
+  assert.equal(clockwork.visible, true)
+  assert.equal(clockwork.position.y, 0)
+  const snapshotA = gearMeshes.map(mesh => Array.from(mesh.instanceMatrix.array))
+  explore(2.4, game, new Vector3(55, 5, 10), 1, true)
+  const snapshotB = gearMeshes.map(mesh => Array.from(mesh.instanceMatrix.array))
+  assert.deepEqual(snapshotA, snapshotB)
+
+  // Non-reduced mode animates smoothly and handles Reading Steiner surge cleanly.
+  explore(0.5, game, new Vector3(55, 5, 10), 0.5, false)
+  assert.ok(clockwork.position.y < 0)
+  game.visit(stations.threshold)
+  enterMeadow(game, divergenceMeterSpot.x, divergenceMeterSpot.z)
+  game.interact()
+  explore(0.6, game, new Vector3(55, 5, 10), 1, false)
+  const animatedA = gearMeshes.map(mesh => Array.from(mesh.instanceMatrix.array))
+  explore(0.9, game, new Vector3(55, 5, 10), 1, false)
+  const animatedB = gearMeshes.map(mesh => Array.from(mesh.instanceMatrix.array))
+  assert.notDeepEqual(animatedA, animatedB)
+  for (const mesh of gearMeshes) {
+    for (const v of mesh.instanceMatrix.array)
+      assert.ok(Number.isFinite(v))
+  }
+
+  // Verify disposeWorld disposes clockwork geometries, materials, and instanced meshes.
+  const disposedGeos = new Set<object>()
+  const disposedMats = new Set<object>()
+  let disposedInst = 0
+  let expectedInst = 0
+  clockwork.traverse((child) => {
+    if (child instanceof Mesh) {
+      child.geometry.addEventListener('dispose', () => disposedGeos.add(child.geometry))
+      for (const m of [child.material].flat())
+        m.addEventListener('dispose', () => disposedMats.add(m))
+    }
+    if (child instanceof InstancedMesh) {
+      expectedInst++
+      const orig = child.dispose.bind(child)
+      child.dispose = () => {
+        disposedInst++
+        orig()
+      }
+    }
+  })
+  assert.ok(expectedInst >= 7)
+  disposeWorld(meadow, art)
+  assert.ok(disposedGeos.size > 0)
+  assert.ok(disposedMats.size > 0)
+  assert.equal(disposedInst, expectedInst)
 })

@@ -28,6 +28,8 @@ type Point = [number, number, number]
 type Finish = number | MeshStandardMaterial
 
 export const scooterScale = 1.38
+// The puppy's tucked paws sit just above its origin, on the cushion at y = 0.477.
+export const passengerSeat = { height: 0.447, back: 0.416 }
 
 // Adapted from YunLeFun/home yunbot-01 custom mobile builder.
 // +Z forward, +X rider's left, ground at Y = 0.
@@ -520,6 +522,11 @@ export function createScooter(mobile = false) {
   box(fork, 0, 0.607, 0.19, 0.151, 0.045, 0.078, graphite, 0.014).rotation.x = -0.38
   pole(fork, [0, 0.54, 0.208], [0, 0.657, 0.166], 0.029, black)
 
+  // A fixed hook below the handlebars threads through the top grip.
+  line(body, [[0, 0.583, 0.194], [0, 0.583, 0.105], [0, 0.583, 0.07], [0, 0.588, 0.058], [0, 0.607, 0.058]], 0.007, metal)
+  const bagMount = group(body, 'BackpackMount', 0, 0.439, 0.108)
+  bagMount.scale.set(0.36, 0.655, 0.54).divideScalar(scooterScale)
+
   const meter = group(fork, 'Dashboard', 0, 0.675, 0.165)
   meter.rotation.x = -0.62
   box(meter, 0, 0, 0, 0.181, 0.032, 0.111, black, 0.015)
@@ -715,9 +722,9 @@ export function createScooter(mobile = false) {
     }
   }
 
-  const passengerMount = group(body, 'PassengerMount', 0, 0.525, -0.478)
+  const passengerMount = group(body, 'PassengerMount', 0, passengerSeat.height, -passengerSeat.back)
   passengerMount.scale.setScalar(1 / scooterScale)
 
   bike.scale.setScalar(scooterScale)
-  return { root: bike, steering, wheels, kickstand, passengerMount, scale: scooterScale }
+  return { root: bike, steering, wheels, kickstand, passengerMount, bagMount, scale: scooterScale }
 }

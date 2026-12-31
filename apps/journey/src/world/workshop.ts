@@ -1,13 +1,10 @@
 import type { Group, Texture } from 'three'
 import type { Journey } from '../game/journey'
 import type { Models } from './models'
-import type { QualityProfile } from './quality'
-import type { Art } from './textures'
-import { Color, MathUtils, MeshBasicMaterial, PlaneGeometry } from 'three'
+import { Color, ExtrudeGeometry, MathUtils, MeshBasicMaterial, Path, PlaneGeometry, Shape } from 'three'
 import { smooth, stations } from '../game/level'
 import { inTrailRange } from './cull'
 import { group } from './models'
-import { desktopQuality } from './quality'
 
 const wood = '#92563a'
 const blue = '#398de4'
@@ -19,6 +16,42 @@ export function emblem(m: Models, stage: Group, map: Texture, y: number, z: numb
   const sign = m.mesh(stage, new PlaneGeometry(size, size), material, [0, y, z])
   sign.castShadow = false
   return sign
+}
+
+// A hollow, bevelled E with the two strokes cut into the right face.
+export function elementSculpture(m: Models, mount: Group, size: number, plus = false) {
+  const outline = new Shape()
+  outline.moveTo(0, 0.5)
+  outline.lineTo(0.433, 0.25)
+  outline.lineTo(0.433, -0.25)
+  outline.lineTo(0, -0.5)
+  outline.lineTo(-0.433, -0.25)
+  outline.lineTo(-0.433, 0.25)
+  outline.closePath()
+  const cut = new Path()
+  cut.moveTo(-0.34, 0.195)
+  cut.lineTo(-0.34, -0.195)
+  cut.lineTo(0, -0.39)
+  cut.lineTo(0.34, -0.195)
+  cut.lineTo(0.34, -0.105)
+  cut.lineTo(0, -0.3)
+  cut.lineTo(0, -0.2)
+  cut.lineTo(0.34, 0)
+  cut.lineTo(0.34, 0.105)
+  cut.lineTo(0, -0.09)
+  cut.lineTo(0, 0.015)
+  cut.lineTo(0.29, 0.22)
+  cut.lineTo(0, 0.39)
+  cut.closePath()
+  outline.holes.push(cut)
+  const body = new ExtrudeGeometry(outline, { depth: 0.16, bevelThickness: 0.014, bevelSize: 0.009, bevelSegments: 2 })
+  m.mesh(mount, body, '#309bff', [0, 0, -0.08])
+  if (plus) {
+    m.box(mount, '#48baff', [0.42, 0.48, 0], [0.24, 0.066, 0.14], 0.018)
+    m.box(mount, '#48baff', [0.42, 0.48, 0], [0.066, 0.24, 0.15], 0.018)
+  }
+  m.batch(mount)
+  mount.scale.setScalar(size)
 }
 
 function browserFrame(m: Models, scene: Group, x: number, y: number) {
@@ -35,10 +68,12 @@ function browserFrame(m: Models, scene: Group, x: number, y: number) {
 
 // The notification emerges from the top-right of the window when the
 // player jumps onto the ledge. Walking back slides it back into place.
-function notification(m: Models, scene: Group, art: Art, quality: QualityProfile = desktopQuality) {
+function notification(m: Models, scene: Group) {
   const frame = browserFrame(m, scene, stations.notification + 1.87, 0.93)
   m.box(frame, pearl, [0, 1.44, 0.082], [2.435, 1.49, 0.046], 0.019)
-  emblem(m, frame, art.ep, 1.552, 0.112, 0.89, quality.alphaToCoverage)
+  const mark = group(frame, 0, 1.55, 0.24)
+  elementSculpture(m, mark, 0.87, true)
+  mark.rotation.set(0.14, -0.24, 0)
   m.box(frame, blue, [0, 0.904, 0.111], [0.719, 0.161, 0.043], 0.035)
   m.batch(frame)
   const toast = group(frame)
@@ -142,8 +177,8 @@ function starters(m: Models, scene: Group) {
   }
 }
 
-export function makeWorkshop(m: Models, scene: Group, art: Art, quality: QualityProfile = desktopQuality) {
-  const notify = notification(m, scene, art, quality)
+export function makeWorkshop(m: Models, scene: Group) {
+  const notify = notification(m, scene)
   const toggle = themeSwitch(m, scene)
   const start = starters(m, scene)
   return (game: Journey) => {

@@ -1,10 +1,10 @@
 import { strict as assert } from 'node:assert'
 // eslint-disable-next-line test/no-import-node-test -- Keep simulation tests on the built-in runner.
 import { test } from 'node:test'
-import { defaultTurnClimaxUrl, resolveTurnClimaxStart, resolveTurnClimaxUrl, turnClimaxConfig } from '../src/game/audioConfig'
+import { defaultTrailBgmUrl, defaultTurnClimaxUrl, resolveTrailBgmUrl, resolveTurnClimaxStart, resolveTurnClimaxUrl, turnClimaxConfig } from '../src/game/audioConfig'
 import { Autoplay } from '../src/game/autoplay'
 import { Journey } from '../src/game/journey'
-import { aiCouplets, birthIsland, cities, cityIndexAt, gradHollow, jumps, landmarks, memories, memoryForForm, propsX, seaEdge, seaLevel, seaStart, start, stations, vitalDuration, vitalsEvents, yearbook } from '../src/game/level'
+import { aiCouplets, birthIsland, cities, cityIndexAt, floorAt, gradHollow, interactables, jumps, landmarks, memories, memoryForForm, propsX, seaEdge, seaLevel, seaStart, start, stations, vitalDuration, vitalsEvents, yearbook } from '../src/game/level'
 
 for (const fps of [7, 12, 30, 60, 120]) {
   test(`hands-free playback reaches each scene and the meadow at ${fps} fps`, () => {
@@ -326,6 +326,7 @@ test('interactables respond to poke, decay smoothly, auto-stay at 2015, and rese
     [propsX.adobeDuo, 'adobeDuo', /动画辅修/, undefined],
     [propsX.phpVue, 'phpVue', /PHP & Vue/, undefined],
     [propsX.foxtail, 'foxtail', /狗尾巴草/, undefined],
+    [propsX.yunlefun, 'yunlefun', /云乐坊/, /https:\/\/yunle\.fun/],
     [propsX.sponsors, 'sponsors', /冰镇西瓜/, /sponsors\.yunyoujun\.cn/],
     [propsX.fishing, 'fishing', /give-me-money/, undefined],
     [stations.mirai + 2.38, 'bot', /el-bot/, /YunYouJun\/el-bot/],
@@ -370,6 +371,13 @@ test('interactables respond to poke, decay smoothly, auto-stay at 2015, and rese
   assert.equal(game.interact(), 'wxXiaowei')
   assert.ok(game.pulse('wxXiaowei', 1) > 0)
 
+  assert.ok(stations.launch < propsX.yunlefun && propsX.yunlefun < stations.joystick)
+  assert.equal(floorAt(propsX.yunlefun, 1), 0.88)
+  const foxtailItem = interactables.find(item => item.id === 'foxtail')!
+  const yunlefunItem = interactables.find(item => item.id === 'yunlefun')!
+  const joystickItem = interactables.find(item => item.id === 'joystick')!
+  assert.ok(yunlefunItem.x - yunlefunItem.radius > foxtailItem.x + foxtailItem.radius)
+  assert.ok(joystickItem.x - joystickItem.radius > yunlefunItem.x + yunlefunItem.radius)
   assert.ok(propsX.spine < propsX.firstFlight && propsX.firstFlight < propsX.galacean)
   assert.ok(propsX.couplets < propsX.openArtFork && propsX.openArtFork < propsX.wechatLogo)
   assert.ok(stations.manor < propsX.diyPc && propsX.diyPc < propsX.littleCloud)
@@ -440,6 +448,20 @@ test('turn climax audio resolver handles env, query overrides, offline file mode
   assert.equal(resolveTurnClimaxStart('', '12.5'), 12.5)
   assert.equal(resolveTurnClimaxStart('?climaxStart=0', '12.5'), 0)
   assert.equal(resolveTurnClimaxStart('?climaxStart=-5', '12.5'), 12.5)
+})
+
+test('trail BGM URL resolver handles default path, env, query overrides, offline file mode, and unsafe schemes', () => {
+  assert.equal(resolveTrailBgmUrl('', 'https:'), defaultTrailBgmUrl)
+  assert.equal(resolveTrailBgmUrl('', 'file:'), undefined)
+  assert.equal(resolveTrailBgmUrl('', 'https:', 'https://assets.yunyoujun.cn/journey/audio/trail.mp3'), 'https://assets.yunyoujun.cn/journey/audio/trail.mp3')
+  assert.equal(resolveTrailBgmUrl('', 'https:', '/audio/custom.mp3'), '/audio/custom.mp3')
+  assert.equal(resolveTrailBgmUrl('', 'https:', '//evil.example.com/a.mp3'), undefined)
+  assert.equal(resolveTrailBgmUrl('', 'https:', './audio/../secret.mp3'), undefined)
+  assert.equal(resolveTrailBgmUrl('?bgmUrl=https%3A%2F%2Fcdn.example.com%2Ftrail.mp3', 'https:', defaultTrailBgmUrl), 'https://cdn.example.com/trail.mp3')
+  assert.equal(resolveTrailBgmUrl('?bgmUrl=javascript%3Aalert(1)', 'https:', defaultTrailBgmUrl), undefined)
+  assert.equal(resolveTrailBgmUrl('?bgmUrl=data%3Aaudio%2Fmp3%3Bbase64%2CAA==', 'https:', defaultTrailBgmUrl), undefined)
+  assert.equal(resolveTrailBgmUrl('?bgmUrl=.%2Flocal.mp3', 'https:', defaultTrailBgmUrl), undefined)
+  assert.equal(resolveTrailBgmUrl('?bgmUrl=https%3A%2F%2Fcdn.example.com%2Ftrail.mp3', 'file:', ''), undefined)
 })
 
 test('mini-home dioramas sit on solid platforms without overlapping adjacent interactables', async () => {

@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert'
 import { registerHooks } from 'node:module'
 // eslint-disable-next-line test/no-import-node-test -- Match the journey test runner.
 import { test } from 'node:test'
-import { Group, InstancedMesh, LessEqualDepth, Mesh, MeshBasicMaterial, ShaderMaterial, Texture } from 'three'
+import { Group, InstancedMesh, LessEqualDepth, Matrix4, Mesh, MeshBasicMaterial, ShaderMaterial, Texture } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { Journey } from '../src/game/journey'
 import { stations } from '../src/game/level'
@@ -151,6 +151,43 @@ test('mobile quality profile trims sky, meadow, worldlines, flight, and streetli
       moteCount += c.count
   })
   assert.equal(moteCount, mobileQuality.worldlineMotes)
+
+  // Desktop vs mobile WorldlineClockwork budget comparison.
+  const desktopMeadow = new Group()
+  makeMeadow(new Models(), desktopMeadow, art, desktopQuality)
+  const desktopClockwork = desktopMeadow.getObjectByName('WorldlineClockwork')
+  const mobileClockwork = mobileMeadow.getObjectByName('WorldlineClockwork')
+  assert.ok(desktopClockwork instanceof Group && mobileClockwork instanceof Group)
+  const clockworkStats = (rootGroup: Group) => {
+    let instances = 0
+    let north = 0
+    let south = 0
+    let tris = 0
+    const m = new Matrix4()
+    rootGroup.traverse((c) => {
+      if (c instanceof InstancedMesh)
+        assert.equal(c.frustumCulled, false, `expected frustumCulled=false on ${c.name}`)
+      if (c instanceof InstancedMesh && c.name.startsWith('ClockworkGears_')) {
+        instances += c.count
+        const g = c.geometry
+        const base = g.index ? g.index.count / 3 : (g.attributes.position?.count ?? 0) / 3
+        tris += Math.round(base * c.count)
+        for (let i = 0; i < c.count; i++) {
+          c.getMatrixAt(i, m)
+          if (m.elements[14] < -3)
+            north++
+          if (m.elements[14] > 3)
+            south++
+        }
+      }
+    })
+    return { instances, north, south, tris }
+  }
+  const dStats = clockworkStats(desktopClockwork)
+  const mStats = clockworkStats(mobileClockwork)
+  assert.ok(mStats.north > 0 && mStats.south > 0)
+  assert.ok(mStats.instances < dStats.instances, `expected fewer mobile gear instances: ${mStats.instances} vs ${dStats.instances}`)
+  assert.ok(mStats.tris < dStats.tris * 0.5, `expected mobile gear tris (${mStats.tris}) < 50% of desktop (${dStats.tris})`)
 
   const plantsMeshes = mobileMeadow.children.filter((c): c is InstancedMesh => c instanceof InstancedMesh && c.material instanceof MeshBasicMaterial && c.material.map === art.plants)
   assert.ok(plantsMeshes.length > 0)

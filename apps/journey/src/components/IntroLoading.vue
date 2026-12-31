@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import type { Component } from 'vue'
 import type { IntroMode, IntroPhase } from '../game/intro'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onErrorCaptured, ref, watch } from 'vue'
 import {
   introCaption,
   introLeaveDurationMs,
@@ -15,22 +16,51 @@ const props = defineProps<{
   phase: IntroPhase
   mode: IntroMode
   fold: number
+  origamiFold?: number
   loaded: number
   total: number
   elapsedMs: number
   failed: boolean
   offline: boolean
+  reduced?: boolean
+  plane3dComponent?: Component
   targetRect: { left: number, top: number, width: number, height: number } | null
 }>()
 
-const emit = defineEmits<{ retry: [], boop: [] }>()
+const emit = defineEmits<{
+  retry: []
+  boop: []
+  plane3dReady: []
+  plane3dFallback: []
+}>()
 
 const planeEl = ref<HTMLDivElement>()
 const flightStyle = ref<Record<string, string>>({})
 const planeTaps = ref(0)
 const boopTick = ref(0)
 const showEpigraphNote = ref(false)
+const plane3dMountedReady = ref(false)
+const plane3dFailed = ref(false)
+const isReduced = computed(() => Boolean(props.reduced) || props.mode === 'reduced')
 let boopTimer: number | undefined
+
+function onPlane3dReady() {
+  if (plane3dFailed.value || props.failed || isReduced.value)
+    return
+  plane3dMountedReady.value = true
+  emit('plane3dReady')
+}
+
+function onPlane3dFallback() {
+  plane3dFailed.value = true
+  plane3dMountedReady.value = false
+  emit('plane3dFallback')
+}
+
+onErrorCaptured(() => {
+  onPlane3dFallback()
+  return false
+})
 
 const activeSecret = computed(() => introSecretAt(planeTaps.value))
 const seenSecrets = computed(() => Math.min(planeTaps.value, introSecrets.length))
@@ -100,7 +130,12 @@ function lerpPoly(keys: [Poly, Poly, Poly], progress: number): string {
 }
 
 const safeFold = computed(() => clamp01(props.fold))
-const reduced = computed(() => props.mode === 'reduced')
+const safeOrigamiFold = computed(() => clamp01(props.origamiFold ?? props.fold))
+const reduced = isReduced
+const showPlane3d = computed(() =>
+  Boolean(props.plane3dComponent) && !isReduced.value && !props.failed && !plane3dFailed.value,
+)
+const plane3dActive = computed(() => showPlane3d.value && plane3dMountedReady.value)
 const leaving = computed(() => props.phase === 'leaving')
 const leaveDuration = computed(() => introLeaveDurationMs(props.mode))
 const caption = computed(() => introCaption(props.elapsedMs, props.failed, props.offline))
@@ -484,7 +519,7 @@ watch(() => props.phase, (next) => {
           <svg
             :key="boopTick"
             class="plane-svg"
-            :class="{ 'plane-flutter': boopTick > 0 }"
+            :class="{ 'plane-flutter': boopTick > 0, 'is-3d-active': plane3dActive }"
             viewBox="-80 -50 160 100"
             :style="{ transform: `translateY(${planeHoverY.toFixed(1)}px) rotate(${planeTilt.toFixed(1)}deg)` }"
             aria-hidden="true"
@@ -501,6 +536,22 @@ watch(() => props.phase, (next) => {
               :style="{ opacity: ridgeOpacity }"
             />
           </svg>
+          <div
+            v-if="showPlane3d"
+            class="plane-3d-host"
+            :class="{ 'is-ready': plane3dActive }"
+            aria-hidden="true"
+          >
+            <component
+              :is="plane3dComponent"
+              :fold="safeOrigamiFold"
+              :boop-tick="boopTick"
+              :leaving="leaving"
+              :reduced="isReduced"
+              @ready="onPlane3dReady"
+              @fallback="onPlane3dFallback"
+            />
+          </div>
           <span v-if="boopTick > 0" :key="`s-${boopTick}`" class="plane-sparkles" aria-hidden="true">
             <i class="spark s1" />
             <i class="spark s2" />
@@ -792,6 +843,30 @@ watch(() => props.phase, (next) => {
   height: 100%;
   display: block;
   overflow: visible;
+}
+
+.plane-svg {
+  transition: opacity 220ms ease;
+}
+
+.plane-svg.is-3d-active {
+  opacity: 0;
+}
+
+.plane-3d-host {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 175%;
+  height: 175%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+.plane-3d-host.is-ready {
+  opacity: 1;
 }
 
 .plane-flutter {
@@ -1132,6 +1207,8 @@ watch(() => props.phase, (next) => {
   .intro-epigraph,
   .intro-epigraph-wrap,
   .stage-svg,
+  .plane-svg,
+  .plane-3d-host,
   .intro-copy {
     transition: none;
   }

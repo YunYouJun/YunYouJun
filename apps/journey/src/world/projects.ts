@@ -192,7 +192,7 @@ export function makeProjects(m: Models, scene: Group, art: Art, quality: Quality
   const prologue = makePrologue(m, scene)
   const keepsakes = makeKeepsakes(m, scene, art)
   const milestones = makeMilestones(m, scene, art)
-  const workshop = makeWorkshop(m, scene, art, quality)
+  const workshop = makeWorkshop(m, scene)
   const manor = makeManor(m, scene)
   const branch = theatre(m, scene, art, quality)
   const write = notebook(m, scene, art, quality)

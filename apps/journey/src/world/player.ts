@@ -45,7 +45,7 @@ export function makePlayer(m: Models, scene: Group, softShadow?: Texture, cloudU
   m.batch(swimRing)
   swimRing.visible = false
 
-  let active = hero
+  let active: Pick<typeof hero, 'root' | 'pose'> = hero
   let changedAt = -1
   let lastChoice: Journey['pinChoice'] = 'auto'
   let posingUntil = 0
@@ -77,6 +77,7 @@ export function makePlayer(m: Models, scene: Group, softShadow?: Texture, cloudU
       wasRiding = game.riding
       changedAt = game.time
     }
+    hero.hangBag(game.riding && active === hero ? scooter.bagMount : undefined)
     // Use the same instance on the cloud and in the player's hands. Stop
     // Hello before controlling the bones directly so the mixer lets go.
     if (yun) {
@@ -114,11 +115,6 @@ export function makePlayer(m: Models, scene: Group, softShadow?: Texture, cloudU
       for (const wheel of scooter.wheels)
         wheel.rotation.x = game.scooterDist / (wheel.userData.radius * scooter.scale)
       parked.visible = false
-      active.root.position.set(
-        0,
-        rideBlend * (active === cloudAvatar ? 0.1 : active === yun ? 0.115 : 0.135),
-        rideBlend * (active === cloudAvatar ? -0.18 : active === yun ? -0.225 : -0.235),
-      )
     }
     else {
       if (scooter.root.parent !== parked)
@@ -136,11 +132,16 @@ export function makePlayer(m: Models, scene: Group, softShadow?: Texture, cloudU
       parked.visible = game.parked.phase === 'trail'
         ? game.phase === 'trail' && inTrailRange(game.x, game.parked.x)
         : game.phase === 'meadow'
-      active.root.position.set(
-        0,
-        rideBlend * (active === cloudAvatar ? 0.1 : active === yun ? 0.115 : 0.135),
-        rideBlend * (active === cloudAvatar ? -0.18 : active === yun ? -0.225 : -0.235),
-      )
+    }
+    active.root.position.set(
+      0,
+      rideBlend * (active === cloudAvatar ? 0.1 : active === yun ? 0.115 : 0.135),
+      rideBlend * (active === cloudAvatar ? -0.18 : active === yun ? -0.225 : -0.26),
+    )
+    // Keep the rider's knees aligned with the chassis and bag on turns and jumps.
+    if (active === hero) {
+      hero.root.quaternion.copy(scooter.root.quaternion)
+      hero.root.position.applyQuaternion(hero.root.quaternion).add(scooter.root.position)
     }
 
     const f = reduced || game.time < changedAt ? 1 : Math.min(1, (game.time - changedAt) / 0.61)
@@ -173,7 +174,7 @@ export function makePlayer(m: Models, scene: Group, softShadow?: Texture, cloudU
     const opening = bagOpen && active === hero && !game.riding
     const showBag = opening && game.grounded && game.phase !== 'turn' && !reduced
     const target = Number(opening)
-    bagProgress = reduced ? target : MathUtils.damp(bagProgress, target, 5.5, frame)
+    bagProgress = reduced || game.riding ? target : MathUtils.damp(bagProgress, target, 5.5, frame)
     if (Math.abs(bagProgress - target) < 0.05)
       bagProgress = target
     const back = bearing + Math.PI - 0.32 * Math.sign(game.facing || 1)

@@ -155,6 +155,21 @@ export class Journey {
   boundaryNotice: WorldlineEdgeId | null = null
   boundaryTimer = 0
   worldlinesSeen = new Set<WorldlineEdgeId>()
+  refusedDecisionCount = 0
+  everFrozeRiver = false
+  everTransformedYun = false
+  wishSeq = 0
+  wishTimer = 0
+  wishDuration = 6.2
+  wishText = ''
+  wishesLaunched = 0
+  wishOrigin: { x: number, y: number, z: number, phase: Phase } = {
+    x: propsX.yunTodo,
+    y: 1.2,
+    z: -0.6,
+    phase: 'trail',
+  }
+
   private climbStartX = seaEdge - 0.7
   private climbStartY = seaLevel
   private climbTarget: 'east' | 'west' = 'east'
@@ -437,13 +452,18 @@ export class Journey {
 
   // Shortcuts retain earned stars and discoveries without granting any.
   visit(x: number) {
-    const { collected, found, worldlinesSeen, form, furthest, leftmost, pinChoice, seaFound, birthSeen, riding, parked, nightMode, nightAutoDone, gradCapUnlocked, wearingGradCap, prizeTriggered, rhinoPrizeTriggered, puppyAdopted, puppyFollowing, cloudObtained, acTemp, riverFrozen } = this
+    const { collected, found, worldlinesSeen, form, furthest, leftmost, pinChoice, seaFound, birthSeen, riding, parked, nightMode, nightAutoDone, gradCapUnlocked, wearingGradCap, prizeTriggered, rhinoPrizeTriggered, puppyAdopted, puppyFollowing, cloudObtained, acTemp, riverFrozen, refusedDecisionCount, everFrozeRiver, everTransformedYun, wishesLaunched, wishText } = this
     this.restart()
     this.collected = collected
     this.found = found
     this.worldlinesSeen = worldlinesSeen
     this.seaFound = seaFound
     this.birthSeen = birthSeen
+    this.refusedDecisionCount = refusedDecisionCount
+    this.everFrozeRiver = everFrozeRiver
+    this.everTransformedYun = everTransformedYun
+    this.wishesLaunched = wishesLaunched
+    this.wishText = wishText
     this.x = x
     this.furthest = Math.max(x, furthest)
     this.leftmost = Math.min(x, leftmost)
@@ -596,6 +616,8 @@ export class Journey {
     if (!this.unlocked || this.phase === 'turn')
       return
     this.form = this.form === 'xiaoyun' ? 'traveller' : 'xiaoyun'
+    if (this.form === 'xiaoyun')
+      this.everTransformedYun = true
     this.colorPulse = 1
     this.effect('change')
   }
@@ -608,6 +630,52 @@ export class Journey {
     if (!silent)
       this.effect('change')
     return this.form === 'cloud'
+  }
+
+  recordRefusedDecision() {
+    this.refusedDecisionCount++
+    this.pokes.set('decision', this.time)
+    this.colorPulse = Math.max(this.colorPulse, 0.72)
+  }
+
+  launchWish(rawText: string): boolean {
+    const text = [...rawText.replace(/\s+/g, ' ').trim()].slice(0, 36).join('')
+    if (!text)
+      return false
+    this.wishText = text
+    this.wishSeq++
+    this.wishesLaunched++
+    this.wishTimer = this.wishDuration
+    if (this.phase === 'meadow') {
+      this.wishOrigin = {
+        x: meadowTodoSpot.x,
+        y: ground(meadowTodoSpot.x, meadowTodoSpot.z) + 1.25,
+        z: meadowTodoSpot.z,
+        phase: 'meadow',
+      }
+      this.pokes.set('meadowTodo', this.time)
+    }
+    else if (this.phase === 'trail' && Math.abs(this.x - propsX.yunTodo) < 8) {
+      const base = floorAt(propsX.yunTodo, 1)
+      this.wishOrigin = {
+        x: propsX.yunTodo,
+        y: (Number.isFinite(base) ? base : this.y) + 0.92,
+        z: -0.6,
+        phase: 'trail',
+      }
+      this.pokes.set('yunTodo', this.time)
+    }
+    else {
+      this.wishOrigin = {
+        x: this.x,
+        y: this.y + 1.35,
+        z: this.z,
+        phase: this.phase,
+      }
+    }
+    this.colorPulse = 1
+    this.effect('wind')
+    return true
   }
 
   stay(silent = false) {
@@ -710,6 +778,8 @@ export class Journey {
     if (item.id === 'fan') {
       this.riverFrozen = !this.riverFrozen
       this.acTemp = this.riverFrozen ? 16 : 26
+      if (this.riverFrozen)
+        this.everFrozeRiver = true
       if (!this.riverFrozen && this.x >= stations.fan + 1 && this.x < stations.landing) {
         this.x = stations.landing + 0.4
         this.y = this.floor
@@ -892,6 +962,7 @@ export class Journey {
       this.iceProgress = clamp(this.iceProgress + (this.riverFrozen ? 1 : -1) * step / 0.85)
       this.prizeTimer = Math.max(0, this.prizeTimer - step)
       this.rideBounce = Math.max(0, this.rideBounce - step * 3.2)
+      this.wishTimer = Math.max(0, this.wishTimer - step)
       if (!this.eggPaused) {
         this.eggTimer = Math.max(0, this.eggTimer - step)
         if (!this.eggTimer) {

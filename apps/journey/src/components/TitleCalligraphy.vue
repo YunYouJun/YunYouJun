@@ -200,7 +200,7 @@ const triggerLabel = computed(() => {
 })
 
 function getPlaneTargetRect() {
-  if (faded.value || !props.progress.plane || !contrailEl.value)
+  if (faded.value || !contrailEl.value)
     return null
   const r = contrailEl.value.getBoundingClientRect()
   if (r.width <= 0 || r.height <= 0)

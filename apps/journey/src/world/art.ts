@@ -20,7 +20,7 @@ import {
   Vector2,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { smooth, start } from '../game/level'
+import { smooth, start, viewDirection } from '../game/level'
 import { randomSource } from './models'
 import { paintShader } from './palette'
 import { desktopQuality } from './quality'
@@ -158,17 +158,20 @@ export function backdrop(parent: Group, _art: Art, uniforms: PaletteUniforms, qu
           vec3 fineDust = starLayer(starUv + vec2(9.2, 5.4), 86.0, 0.72, 0.13, 3.0, clock, 0.0) * (0.55 + 0.65 * milkyBand);
           color += (heroStars * 1.18 + midStars * 0.82 + fineDust * 0.48) * horizonFade * night;`
   const nightTrails = quality.skyNightDetail === 'mobile'
-    ? `vec3 trailsBold = starTrailPass(r, theta, 28.0, 0.54, 0.16, clock, 0.12);
-            color += trailsBold * 0.90 * trailMask * night;`
-    : `vec3 trailsBold = starTrailPass(r, theta, 28.0, 0.54, 0.16, clock, 0.12);
-            vec3 trailsFine = starTrailPass(r, theta, 48.0, 0.56, 0.12, clock, 0.105);
-            color += (trailsBold * 0.90 + trailsFine * 0.58) * trailMask * night;`
+    ? 'trailLayer(radius, theta, pixel, 233.0)'
+    : 'trailLayer(radius, theta, pixel, 233.0) + 0.42 * trailLayer(radius, theta, pixel, 367.0)'
+  const skyPan = new Vector2()
+  const spin = new Vector2()
+  const exposure = { value: 0 }
   const lens = new Vector2()
   const framing = new Vector2()
   const clock = { value: 0 }
   const sky = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
     uniforms: {
       ...uniforms,
+      skyPan: { value: skyPan },
+      spin: { value: spin },
+      exposure,
       lens: { value: lens },
       framing: { value: framing },
       crest: { value: new Color('#fffdf8') },
@@ -197,7 +200,8 @@ export function backdrop(parent: Group, _art: Art, uniforms: PaletteUniforms, qu
       varying vec3 sheet;
       uniform vec3 crest, shadowBlue, mist;
       uniform float clock;
-      uniform float night;
+      uniform float night, exposure;
+      uniform vec2 skyPan, spin, lens;
 
       float hash21(vec2 p) {
         p = fract(p * vec2(234.34, 435.345));
@@ -226,32 +230,41 @@ export function backdrop(parent: Group, _art: Art, uniforms: PaletteUniforms, qu
         vec2 d = f - jitter;
         float dist = length(d);
         float twinkle = 0.60 + 0.40 * sin(clockVal * (twinkleSpeed + rnd * 1.9) + rnd * 51.0);
-        float core = smoothstep(size, size * 0.14, dist);
-        float halo = smoothstep(size * 2.4, 0.0, dist) * 0.34;
-        float crossX = exp(-abs(d.x) / (size * 0.22)) * exp(-abs(d.y) / (size * 1.55));
-        float crossY = exp(-abs(d.y) / (size * 0.22)) * exp(-abs(d.x) / (size * 1.55));
+        float aa = min(0.11, 0.55 * density * length(dFdy(ray)));
+        float core = 1.0 - smoothstep(max(0.0, size * 0.48 - aa), size * 0.55 + aa, dist);
+        float halo = (1.0 - smoothstep(0.0, size * 1.65, dist)) * 0.12;
+        float crossX = exp(-abs(d.x) / (size * 0.13)) * exp(-abs(d.y) / (size * 0.92));
+        float crossY = exp(-abs(d.y) / (size * 0.13)) * exp(-abs(d.x) / (size * 0.92));
         float spike = sparkleCross * (crossX + crossY) * 0.42;
         float brightness = present * twinkle * (core + halo + spike);
         return starColorFor(hash21(cell + 113.5)) * brightness;
       }
 
-      vec3 starTrailPass(float r, float theta, float ringScale, float densityCutoff, float speedBase, float clockVal, float lineWidth) {
-        float rGrid = r * ringScale;
-        float rIdx = floor(rGrid);
-        float rLocal = fract(rGrid) - 0.5;
-        float rRnd = hash21(vec2(rIdx, ringScale * 0.37));
-        float enabled = step(densityCutoff, rRnd);
-        float rPhase = hash21(vec2(rIdx + 17.3, ringScale)) * 6.2831853;
-        float rSpeed = hash21(vec2(rIdx + 41.1, ringScale * 1.3));
-        float rLen = hash21(vec2(rIdx + 83.9, ringScale * 0.71));
-        float headAngle = rPhase + clockVal * (speedBase + 0.09 * rSpeed);
-        float delta = mod(headAngle - theta + 6.2831853, 6.2831853);
-        float arcLen = 0.42 + 0.88 * rLen;
-        float along = step(delta, arcLen) * pow(max(0.0, 1.0 - smoothstep(0.0, arcLen, delta)), 1.6);
-        float lineMask = smoothstep(lineWidth, lineWidth * 0.14, abs(rLocal));
-        float headTip = smoothstep(0.085, 0.0, delta) * smoothstep(lineWidth * 1.9, 0.0, abs(rLocal));
-        vec3 hue = starColorFor(hash21(vec2(rIdx + 129.4, ringScale)));
-        return hue * enabled * (along * lineMask * 0.68 + headTip * 0.92);
+      // Polar coordinates on the celestial sphere. Each narrow annulus gets
+      // a random phase, with up to four stars at slightly different radii.
+      vec3 trailLayer(float radius, float theta, float pixel, float density) {
+        float row = floor(radius * density);
+        float phase = hash21(vec2(row, density)) * 4.0;
+        float sector = theta * (4.0 / 6.2831853) + phase;
+        vec2 id = vec2(row + density, mod(floor(sector), 4.0));
+        float magnitude = hash21(id + 5.7);
+        float light = magnitude * magnitude * magnitude;
+        float offset = 0.24 + 0.52 * hash21(id + 31.4);
+        float d = abs(fract(radius * density) - offset) / density;
+        float width = 0.00018 + 0.00023 * light;
+        float sigma = sqrt(width * width + 0.135 * pixel * pixel);
+        float x = d / sigma;
+        float profile = (exp(-0.5 * x * x) + 0.035 * exp(-0.12 * x * x)) * width / sigma;
+
+        float head = 0.81 + 0.17 * hash21(id + 13.2);
+        float age = head - fract(sector);
+        float span = (0.31 + 0.46 * exposure) * (0.74 + 0.26 * magnitude);
+        float edge = clamp(pixel / max(radius, 0.001), 0.002, 0.02);
+        float shutter = smoothstep(-edge, edge, age) * (1.0 - smoothstep(span * 0.68, span, age));
+        float tip = exp(-abs(age) / edge);
+        vec3 tint = mix(vec3(1.0, 0.42, 0.16), vec3(0.93, 0.96, 1.0), smoothstep(0.0, 0.24, hash21(id + 61.0)));
+        tint = mix(tint, vec3(0.19, 0.53, 1.0), smoothstep(0.48, 1.0, hash21(id + 61.0)));
+        return tint * profile * (0.014 + 0.86 * light) * (shutter + 1.5 * tip);
       }
 
       // Overlap round lobes on a circular horizon. Integer frequencies make
@@ -280,35 +293,47 @@ export function backdrop(parent: Group, _art: Art, uniforms: PaletteUniforms, qu
         float h = dir.y;
         float angle = atan(dir.x, -dir.z) / 6.2831853 + cameraPosition.x * 0.00045;
         vec3 daySky = mix(mist, vec3(0.043, 0.35, 0.86), smoothstep(-0.14, 0.37, h));
-        vec3 nightSky = mix(vec3(0.032, 0.102, 0.258), vec3(0.006, 0.022, 0.084), smoothstep(-0.14, 0.44, h));
+        // Linear-light gradient from the turquoise horizon to indigo and midnight.
+        vec3 nightSky = mix(vec3(0.009, 0.122, 0.244), vec3(0.005, 0.014, 0.105), smoothstep(0.0, 0.21, h));
+        nightSky = mix(nightSky, vec3(0.0012, 0.002, 0.019), smoothstep(0.16, 0.47, h));
         vec3 color = mix(daySky, nightSky, night);
         float sun = max(0.0, dot(dir, normalize(vec3(0.42, 0.20, -1.0))));
         color = mix(color, vec3(1.0, 0.93, 0.75), (1.0 - night) * (0.4 * pow(sun, 23.0) + 0.55 * pow(sun, 450.0)));
         color += (1.0 - night) * vec3(1.0, 0.90, 0.72) * 0.14 * pow(sun, 5.0) * smoothstep(-0.18, 0.25, h);
         if (night > 0.01) {
           float horizonFade = smoothstep(0.0, 0.14, h);
-          vec2 starUv = vec2(angle * 6.2831853, h);
+          // Carry the sky through the scripted pan, then let free orbit
+          // look around it. Rotate stars and their exposures as one field.
+          vec3 skyDir = dir;
+          skyDir.xz = mat2(skyPan.x, -skyPan.y, skyPan.y, skyPan.x) * dir.xz;
+          // Keep the pole above the lamps in the wider vertical field of view.
+          float portrait = smoothstep(0.5, 1.25, lens.y);
+          vec3 pole = normalize(vec3(-min(0.17, lens.x * 0.48), 0.165 + portrait * 0.22, -1.0));
+          vec3 right = normalize(cross(pole, vec3(0.0, 1.0, 0.0)));
+          vec3 up = cross(right, pole);
+          vec2 plane = vec2(dot(skyDir, right), dot(skyDir, up));
+          plane = mat2(spin.x, -spin.y, spin.y, spin.x) * plane;
+          float axial = dot(skyDir, pole);
+          float radius = atan(length(plane), axial);
+          float pixel = max(length(dFdx(dir)), length(dFdy(dir)));
+          float theta = atan(plane.y, plane.x);
+          vec3 stars = pole * axial + right * plane.x + up * plane.y;
+          vec2 starUv = vec2(atan(stars.x, -stars.z), stars.y);
 
           // Whisper of a diagonal Milky Way band to lift the deep-blue sky.
-          float bandCoord = (dir.x * 0.62 + dir.y * 0.78 - 0.14);
+          float bandCoord = skyDir.x * 0.62 + h * 0.78 - 0.14;
           float milkyWave = 0.06 * sin(angle * 18.8495 + 1.2) + 0.03 * cos(angle * 37.699);
-          float milkyBand = exp(-pow((bandCoord + milkyWave) / 0.19, 2.0)) * smoothstep(0.02, 0.22, h);
-          color += vec3(0.09, 0.17, 0.38) * milkyBand * 0.36 * night;
+          float milkyBand = exp(-pow(abs(bandCoord + milkyWave) / 0.145, 2.0)) * smoothstep(0.02, 0.22, h);
+          color += vec3(0.031, 0.009, 0.084) * milkyBand * night;
 
           // Three jittered star layers (hero sparkles, mid twinklers, fine stardust).
+          vec3 base = color;
           ${nightStars}
-
-          // Rotating concentric star trails around an upper-left celestial pole.
-          vec3 poleDir = normalize(vec3(-0.22, 0.23, -1.0));
-          float poleDot = dot(dir, poleDir);
-          if (poleDot > 0.05 && h > 0.0) {
-            vec3 poleRight = normalize(cross(vec3(0.0, 1.0, 0.0), poleDir));
-            vec3 poleUp = cross(poleDir, poleRight);
-            vec2 pUv = vec2(dot(dir, poleRight), dot(dir, poleUp));
-            float r = length(pUv);
-            float theta = atan(pUv.y, pUv.x);
-            float trailMask = smoothstep(0.025, 0.085, r) * smoothstep(0.92, 0.45, r) * smoothstep(0.02, 0.14, h);
-            ${nightTrails}
+          float field = smoothstep(0.003, 0.024, radius) * (1.0 - smoothstep(0.78, 1.38, radius));
+          color = mix(color, base, field * (0.66 + 0.29 * exposure));
+          if (field > 0.0 && h > 0.0) {
+            vec3 trails = ${nightTrails};
+            color += trails * (0.83 + 0.67 * exposure) * field * horizonFade * night;
           }
 
           // Subtle periodic shooting star across the upper sky (paused when clock == 0).
@@ -338,10 +363,10 @@ export function backdrop(parent: Group, _art: Art, uniforms: PaletteUniforms, qu
           vec3 moonUp = cross(moonDir, moonRight);
           vec2 moonUv = vec2(dot(dir, moonRight), dot(dir, moonUp));
           float moonDot = dot(dir, moonDir);
-          float moonHalo = pow(max(0.0, moonDot), 48.0) * 0.44 + pow(max(0.0, moonDot), 14.0) * 0.1;
-          float disc = smoothstep(0.042, 0.036, length(moonUv)) * step(0.0, moonDot);
-          float bite = smoothstep(0.035, 0.029, length(moonUv - vec2(0.016, 0.012))) * step(0.0, moonDot);
-          color += vec3(0.68, 0.84, 1.0) * moonHalo * night;
+          float moonHalo = pow(max(0.0, moonDot), 460.0) * 0.16 + pow(max(0.0, moonDot), 62.0) * 0.034;
+          float disc = (1.0 - smoothstep(0.039 - pixel, 0.039 + pixel, length(moonUv))) * step(0.0, moonDot);
+          float bite = (1.0 - smoothstep(0.032 - pixel, 0.032 + pixel, length(moonUv - vec2(0.016, 0.012)))) * step(0.0, moonDot);
+          color += vec3(0.38, 0.61, 1.0) * moonHalo * night;
           color = mix(color, vec3(1.0, 0.97, 0.84), clamp(disc - bite, 0.0, 1.0) * night * 0.98);
         }
         float wisps = sin(h * 95.0 + 2.3 * sin(angle * 31.41593 + clock * 0.042))
@@ -349,7 +374,7 @@ export function backdrop(parent: Group, _art: Art, uniforms: PaletteUniforms, qu
         vec3 cloudCrest = mix(crest, vec3(0.46, 0.60, 0.86), night);
         vec3 cloudShadow = mix(shadowBlue, vec3(0.075, 0.145, 0.34), night);
         vec3 cloudMist = mix(mist, vec3(0.055, 0.125, 0.28), night);
-        color = mix(color, cloudCrest, (0.073 - 0.03 * night) * smoothstep(0.6, 2.0, wisps) * smoothstep(0.02, 0.2, h));
+        color = mix(color, cloudCrest, (0.073 - 0.067 * night) * smoothstep(0.6, 2.0, wisps) * smoothstep(0.02, 0.2, h));
         for (int i = 0; i < ${quality.skyCloudLayers}; i++) {
           float layer = float(i);
           float depth = bank(angle, layer) - 0.036 - 0.072 * layer - h;
@@ -377,6 +402,14 @@ export function backdrop(parent: Group, _art: Art, uniforms: PaletteUniforms, qu
     lens.set(aspect * tanHalfFov, tanHalfFov)
     framing.set(1 / view.projectionMatrix.elements[0], 1 / view.projectionMatrix.elements[5])
     clock.value = time
+    // The shutter opens on the push and closes as the camera settles.
+    // Derive both from the camera so pauses and rewinds stay in sync.
+    const pan = camera.turnPan
+    const bearing = viewDirection * pan
+    const rotation = time * 0.012 + pan * 2.4
+    skyPan.set(Math.cos(bearing), Math.sin(bearing))
+    spin.set(Math.cos(rotation), Math.sin(rotation))
+    exposure.value = 4 * pan * (1 - pan)
     night.value = nightValue
     drift(camera.reveal)
   }

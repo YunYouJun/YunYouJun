@@ -23,6 +23,8 @@ const props = defineProps<{
   reachedCity: number
   reduced: boolean
   musicMuted: boolean
+  lyricsEnabled: boolean
+  nowPlaying?: { title: string, artist: string } | null
   colorReveal: boolean
   nightMode: boolean
 }>()
@@ -31,12 +33,14 @@ const emit = defineEmits<{
   'resume': []
   'openBag': []
   'openBook': []
+  'openTicket': []
   'watchFromStart': []
   'skipToMeadow': []
   'replay': [preview: boolean]
   'jumpCity': [index: number]
   'update:reduced': [value: boolean]
   'update:musicMuted': [value: boolean]
+  'update:lyricsEnabled': [value: boolean]
   'update:colorReveal': [value: boolean]
   'toggleNight': []
 }>()
@@ -57,12 +61,14 @@ const currentStopLabel = computed(() => {
 
 const showSkipToMeadow = computed(() => props.hasCompleted && !props.meadow && !props.turning)
 
-function onToggle(event: Event, emitKey: 'update:reduced' | 'update:musicMuted' | 'update:colorReveal') {
+function onToggle(event: Event, emitKey: 'update:reduced' | 'update:musicMuted' | 'update:lyricsEnabled' | 'update:colorReveal') {
   const checked = (event.target as HTMLInputElement).checked
   if (emitKey === 'update:reduced')
     emit('update:reduced', checked)
   else if (emitKey === 'update:musicMuted')
     emit('update:musicMuted', checked)
+  else if (emitKey === 'update:lyricsEnabled')
+    emit('update:lyricsEnabled', checked)
   else
     emit('update:colorReveal', checked)
 }
@@ -152,6 +158,13 @@ function onToggle(event: Event, emitKey: 'update:reduced' | 'update:musicMuted' 
           </svg>
           <span>2026 年终手记</span>
         </button>
+        <button type="button" class="action-card ticket-card" @click="emit('openTicket')">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4V8Z" />
+            <path d="M14 6v12" stroke-dasharray="2.5 2.5" />
+          </svg>
+          <span>旅途纪念票 · 登机牌</span>
+        </button>
       </div>
 
       <div class="secondary-actions" :class="{ 'is-odd': !showSkipToMeadow }">
@@ -219,6 +232,18 @@ function onToggle(event: Event, emitKey: 'update:reduced' | 'update:musicMuted' 
         <span class="pref-text">
           夜晚模式
           <small>星空月夜</small>
+        </span>
+      </label>
+
+      <label class="pref-item pref-lyrics" :class="{ 'is-dimmed': musicMuted }">
+        <input
+          type="checkbox" class="sr-only" :checked="lyricsEnabled" :disabled="musicMuted"
+          @change="onToggle($event, 'update:lyricsEnabled')"
+        >
+        <span class="switch-track" aria-hidden="true"><i /></span>
+        <span class="pref-text">
+          显示歌词
+          <small>{{ musicMuted ? '已关闭背景音乐' : nowPlaying ? `${nowPlaying.title} · ${nowPlaying.artist}` : '背景音乐字幕' }}</small>
         </span>
       </label>
     </section>
@@ -547,6 +572,18 @@ h2 {
   gap: 8px;
 }
 
+.action-card.ticket-card {
+  grid-column: 1 / -1;
+  justify-content: center;
+  background: #fff8e6;
+  border-color: #e4be6499;
+  color: #6b460a;
+}
+
+.action-card.ticket-card:hover {
+  background: #fff0c7;
+}
+
 .action-card {
   display: flex;
   align-items: center;
@@ -726,6 +763,19 @@ h2 {
   font-size: 10px;
   color: var(--ink-mute);
   letter-spacing: 0.04em;
+}
+
+.pref-lyrics {
+  grid-column: 1 / -1;
+}
+
+.pref-item.is-dimmed {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+
+.pref-item input:disabled + .switch-track {
+  opacity: 0.7;
 }
 
 .pause-foot {

@@ -1,13 +1,14 @@
-import type { Group, MeshPhongMaterialParameters, MeshStandardMaterialParameters, Object3D } from 'three'
+import type { BufferGeometry, Group, MeshPhongMaterialParameters, MeshStandardMaterialParameters, Object3D } from 'three'
 import type { Journey } from '../game/journey'
 import type { Models } from './models'
 import type { Art } from './textures'
-import { CatmullRomCurve3, CircleGeometry, Color, CylinderGeometry, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, LatheGeometry, MeshBasicMaterial, MeshPhongMaterial, MeshStandardMaterial, Path, PlaneGeometry, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3 } from 'three'
+import { CatmullRomCurve3, CircleGeometry, Color, CylinderGeometry, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, LatheGeometry, MathUtils, MeshBasicMaterial, MeshLambertMaterial, MeshPhongMaterial, MeshStandardMaterial, Path, PlaneGeometry, Shape, ShapeGeometry, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3 } from 'three'
 import { floorAt, propsX, smooth } from '../game/level'
 import { erhuDuration } from '../game/sound'
 import { inTrailRange } from './cull'
 import { group } from './models'
 import { halo, panel, starGeometry } from './parts'
+import { elementSculpture } from './workshop'
 
 const jade = '#07c160'
 const ivory = '#f5fff8'
@@ -67,25 +68,15 @@ function stand(m: Models, root: Group, color = ink) {
   m.box(root, ivory, [0, 0.167, 0], [0.69, 0.066, 0.423], 0.031)
 }
 
-function element(m: Models, root: Group, art?: Art) {
-  const blue = colors[0]
-  const post = group(root, -0.82, 0, 0.05)
-  m.box(post, '#9f603a', [0, 0.05, 0], [0.42, 0.1, 0.32], 0.045)
-  m.box(post, blue, [0, 0.108, 0], [0.32, 0.052, 0.24], 0.024)
-  m.box(post, '#9f603a', [0, 0.3, -0.035], [0.094, 0.37, 0.092], 0.032)
+function element(m: Models, root: Group) {
+  const post = group(root, -0.94, 0, 0.05)
+  stand(m, post, colors[0])
+  m.box(post, '#acdfff', [0, 0.37, 0], [0.36, 0.36, 0.28], 0.05)
+  m.box(post, colors[0], [0, 0.56, 0], [0.59, 0.084, 0.35], 0.04)
+  post.scale.setScalar(0.86)
   m.batch(post)
-  const badge = group(post, 0, 0.66)
-  m.mesh(badge, new CylinderGeometry(0.28, 0.28, 0.088, 40), blue, [0, 0, 0]).rotation.x = Math.PI / 2
-  m.mesh(badge, new TorusGeometry(0.265, 0.015, 8, 40), blue, [0, 0, 0.04])
-  m.batch(badge)
-  trim(m.mesh(badge, new CircleGeometry(0.256, 40), new MeshBasicMaterial({ color: '#ffffff' }), [0, 0, 0.05]), true)
-  if (art?.elementUi) {
-    const logo = new MeshBasicMaterial({ map: art.elementUi, transparent: true, alphaTest: 0.25 })
-    trim(m.mesh(badge, new PlaneGeometry(0.42, 0.42), logo, [0, 0, 0.056]), true)
-  }
-  else {
-    trim(m.mesh(badge, new TorusGeometry(0.165, 0.03, 8, 6), blue, [0, 0, 0.069])).rotation.z = Math.PI / 6
-  }
+  const badge = group(post, 0, 1.17)
+  elementSculpture(m, badge, 0.92)
 
   stand(m, root, '#9f603a')
   m.box(root, '#cb8d55', [0, 0.35, 0], [0.166, 0.4, 0.15], 0.034)
@@ -102,8 +93,8 @@ function element(m: Models, root: Group, art?: Art) {
   let fixedAt = 0
   return (p: number, t: number, game: Journey) => {
     const cheer = Math.sin(Math.PI * p)
-    badge.position.y = 0.66 + 0.015 * Math.sin(t * 2.4) + 0.06 * cheer
-    badge.rotation.y = 0.42 * cheer
+    badge.position.y = 1.17 + 0.015 * Math.sin(t * 2.4) + 0.06 * cheer
+    badge.rotation.y = -0.27 - 0.42 * cheer
     badge.rotation.z = 0.24 * p * Math.sin(turn * (1 - p))
     if (game.time === 0) {
       fixed = false
@@ -776,12 +767,202 @@ function saier(m: Models, root: Group) {
   }
 }
 
+function frostedGlass(m: Models, color: string, opacity: number, vertexColors = false) {
+  return shinyMaterial({
+    color,
+    vertexColors,
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    roughness: 0.18,
+    metalness: 0.08,
+    emissive: color,
+    emissiveIntensity: 0.24,
+  }, m.mobile)
+}
+
+// Trace both semicircles in the plane so the rim can follow the exact same path.
+function capsuleShape(a: Vector2, b: Vector2, radius: number) {
+  const normal = Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2
+  const shape = new Shape()
+  shape.absarc(a.x, a.y, radius, normal, normal + Math.PI, false)
+  shape.absarc(b.x, b.y, radius, normal + Math.PI, normal + turn, false)
+  shape.closePath()
+  return shape
+}
+
+export function buildYunTodoGlassIcon(m: Models, parent: Group, size = 0.18) {
+  const node = group(parent)
+  node.name = 'YunTodoGlassIcon'
+  node.scale.setScalar(size / 64)
+  const segments = m.mobile ? 4 : 8
+  const bevelSegments = m.mobile ? 1 : 3
+
+  // Sample the face as well as its boundary. An extruded cap alone only has
+  // perimeter vertices, which would lose the mid-blue stop and radial light.
+  const face = new PlaneGeometry(2, 2, segments * 2, segments * 2)
+  const pos = face.attributes.position
+  const edge: Vector2[] = []
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i)
+    const y = pos.getY(i)
+    const r = Math.max(Math.abs(x), Math.abs(y))
+    const scale = r ? 30 * r / (x ** 4 + y ** 4) ** 0.25 : 0
+    pos.setXY(i, x * scale, y * scale)
+    if (r === 1)
+      edge.push(new Vector2(x * scale, y * scale))
+  }
+  edge.sort((a, b) => a.angle() - b.angle())
+  const outline = new Shape(edge)
+  const sky = new Color('#33c9ff')
+  const blue = new Color('#1c84ff')
+  const royal = new Color('#1653ec')
+  const glow = new Color('#8aeaff')
+  function skyGradient(x: number, y: number, out: Color) {
+    const t = (32 - y) / 64
+    if (t < 0.48)
+      out.copy(sky).lerp(blue, t / 0.48)
+    else
+      out.copy(blue).lerp(royal, (t - 0.48) / 0.52)
+    out.lerp(glow, 0.34 * Math.max(0, 1 - Math.hypot(x, y - 32) / 44))
+  }
+  const tile = new ExtrudeGeometry(outline, { depth: 5, bevelSize: 1.5, bevelThickness: 1.5, bevelSegments })
+  colorGeometryGradient(tile, skyGradient)
+  colorGeometryGradient(face, skyGradient)
+  const enamel = new MeshBasicMaterial({ vertexColors: true })
+  m.mesh(node, tile, enamel, [0, 0, -2.5])
+  m.mesh(node, face, enamel, [0, 0, 4.1]).name = 'YunTodoFace'
+  // Flip around Y so the shared gradient stays sky-up from either side.
+  const backplate = m.mesh(node, face, enamel, [0, 0, -4.1])
+  backplate.name = 'YunTodoBackplate'
+  backplate.rotation.y = Math.PI
+  const shell = new ExtrudeGeometry(outline, { depth: 5, bevelSize: 2, bevelThickness: 2, bevelSegments })
+  // Leave the face clear, with most of the sheen along the upper bevel.
+  const sheen = frostedGlass(m, '#d6f8ff', 0.36, true)
+  colorGeometryGradient(shell, (_x, _y, out) => out.setScalar(1), (x, y) => {
+    const bevel = smooth(((x ** 4 + y ** 4) ** 0.25 - 30) / 1.5)
+    return 0.09 + (0.5 + y / 64) * (0.08 + 0.82 * bevel)
+  })
+  m.mesh(node, shell, sheen, [0, 0, -2.5]).renderOrder = 4
+
+  // Keep the check in the SVG's unscaled coordinates, with +Y pointing up.
+  const mark = group(node)
+  mark.scale.set(0.84, 0.84, 1)
+  const start = new Vector2(-18, -0.5)
+  const knee = new Vector2(-6, -13.5)
+  const end = new Vector2(18, 13.5)
+  const radius = 12.5 / 2
+  const projection = (x: number, y: number, a: Vector2, b: Vector2) => {
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    return Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy)))
+  }
+  function distance(x: number, y: number, a: Vector2, b: Vector2) {
+    const t = projection(x, y, a, b)
+    return Math.hypot(x - a.x - t * (b.x - a.x), y - a.y - t * (b.y - a.y))
+  }
+
+  // Sample the union once to avoid doubling the shadow at the joint. The
+  // second shadow is clipped to the short stroke and sits above its rim.
+  function shadow(joint: boolean) {
+    const n = m.mobile ? 12 : 24
+    const plane = joint
+      ? new PlaneGeometry(23, 21, n, n).translate(-7, -10, 0)
+      : new PlaneGeometry(60, 52, n, n).translate(0, -2.2, 0)
+    colorGeometryGradient(plane, (_x, _y, out) => out.setScalar(1), (x, y) => {
+      if (joint) {
+        const mask = smooth(radius + 0.5 - distance(x, y, start, knee))
+        return mask * smooth(0.5 + (6.4 - distance(x + 1.3, y + 1.4, knee, end)) / 6.4)
+      }
+      const d = Math.min(distance(x, y + 2.2, start, knee), distance(x, y + 2.2, knee, end))
+      return smooth(0.5 + (radius - d) / 9.6)
+    })
+    const mat = glass(joint ? '#0a2e94' : '#0a2985', 0.24)
+    mat.vertexColors = true
+    const mesh = m.mesh(mark, plane, mat, [0, 0, joint ? 7.5 : 4.7])
+    mesh.name = joint ? 'YunTodoKneeShadow' : 'YunTodoFloatShadow'
+    mesh.renderOrder = joint ? 8 : 5
+  }
+  shadow(false)
+  shadow(true)
+
+  const white = new Color('#ffffff')
+  const ice = new Color('#b8e2ff')
+  const pearl = new Color('#eaf7ff')
+  const frost = new Color('#bfe3ff')
+  const crystal = frostedGlass(m, '#ffffff', 1, true)
+  crystal.emissive.set('#dbf4ff')
+  crystal.emissiveIntensity = 0.56
+  const highlight = glass('#ffffff', 1)
+  highlight.vertexColors = true
+  function stroke(a: Vector2, b: Vector2, front: boolean) {
+    const from = front ? new Vector2(20, 16) : new Vector2(-20, 4)
+    const to = front ? new Vector2(-8, -16) : new Vector2(-2, -16)
+    const rimFrom = front ? new Vector2(16, 18) : new Vector2(-18, 4)
+    const rimTo = front ? new Vector2(-8, -17) : new Vector2(-4, -17)
+    const z = front ? 8.25 : 5.35
+    const body = new ExtrudeGeometry(capsuleShape(a, b, radius - 0.45), {
+      depth: 1.35,
+      bevelSize: 0.45,
+      bevelThickness: 0.45,
+      bevelSegments,
+      curveSegments: segments,
+    })
+    colorGeometryGradient(body, (x, y, out) => {
+      const t = projection(x, y, from, to)
+      if (!front)
+        out.copy(white).lerp(ice, t)
+      else if (t < 0.55)
+        out.copy(white).lerp(pearl, t / 0.55)
+      else
+        out.copy(pearl).lerp(frost, (t - 0.55) / 0.45)
+    }, (x, y) => {
+      const t = projection(x, y, from, to)
+      if (!front)
+        return 0.72 - 0.26 * t
+      return t < 0.55 ? 0.92 - 0.14 * t / 0.55 : 0.78 - 0.1 * (t - 0.55) / 0.45
+    })
+    const capsule = m.mesh(mark, body, crystal, [0, 0, z])
+    capsule.name = front ? 'YunTodoFrontCapsule' : 'YunTodoBackCapsule'
+    capsule.renderOrder = front ? 9 : 6
+
+    const band = capsuleShape(a, b, radius)
+    band.holes.push(capsuleShape(a, b, 10.6 / 2))
+    const rim = new ShapeGeometry(band, segments)
+    colorGeometryGradient(rim, (_x, _y, out) => out.setScalar(1), (x, y) => {
+      const t = projection(x, y, rimFrom, rimTo)
+      if (!front)
+        return 0.62 - 0.46 * t
+      return t < 0.55 ? 0.88 - 0.46 * t / 0.55 : 0.42 - 0.18 * (t - 0.55) / 0.45
+    })
+    m.mesh(mark, rim, highlight, [0, 0, z + 1.87]).renderOrder = capsule.renderOrder + 1
+  }
+  stroke(start, knee, false)
+  stroke(knee, end, true)
+  trim(node, true)
+  return {
+    node,
+    update(pulse: number, t: number, reduced = false, shine = 0) {
+      const lift = reduced ? 0 : pulse
+      node.rotation.x = -0.09 * lift
+      node.rotation.y = 0.13 * lift * Math.sin(t * 3)
+      sheen.opacity = 0.36 + lift * 0.32 + shine * 0.46
+      enamel.color.setScalar(1 + shine * 0.85)
+    },
+  }
+}
+
 export function buildYunTodoStand(m: Models, root: Group): (p: number, t: number, game?: Journey) => void {
   const sky = '#1c84ff'
   const cyan = '#33c9ff'
-  const doneGreen = '#34c759'
-  const ringIdle = '#9ab4cc'
-  const strikeColor = '#5b82a3'
+  const doneGreen = '#12a451'
+  const ringIdle = '#65839f'
+  const strikeColor = new MeshBasicMaterial({ color: '#5b82a3' })
+  const curveSegments = m.mobile ? 3 : 5
+  function pill(width: number, height: number) {
+    const half = (width - height) / 2
+    return capsuleShape(new Vector2(-half, 0), new Vector2(half, 0), height / 2)
+  }
 
   // Warm Dot. wooden dock, terracotta-wood shell, cream bezel, amber antenna bead.
   m.box(root, wood, [0, 0.06, 0], [0.61, 0.12, 0.38], 0.052)
@@ -790,49 +971,132 @@ export function buildYunTodoStand(m: Models, root: Group): (p: number, t: number
   m.beam(root, ink, [0.25, 0.68, 0], [0.273, 0.758, 0], 0.016)
   m.mesh(root, bead, amber, [0.273, 0.758, 0], [0.043, 0.043, 0.043])
 
-  // 3D YunTodo sky-blue emblem mounted on the upper-left corner of the frame.
-  const emblem = group(root, -0.37, 0.67, 0.145)
-  emblem.rotation.z = 0.08
-  m.box(emblem, new MeshBasicMaterial({ color: sky }), [0, 0, 0], [0.16, 0.16, 0.046], 0.042)
-  m.box(emblem, new MeshBasicMaterial({ color: cyan }), [0, 0.052, 0.004], [0.132, 0.036, 0.042], 0.018)
-  m.beam(emblem, new MeshBasicMaterial({ color: '#d8f1ff' }), [-0.042, 0.002, 0.029], [-0.01, -0.032, 0.029], 0.014)
-  m.beam(emblem, new MeshBasicMaterial({ color: '#ffffff' }), [-0.012, -0.034, 0.033], [0.045, 0.034, 0.033], 0.014)
-  trim(emblem, true)
+  // A raised wood surround leaves the rear panel and its dark seam recessed.
+  function rearOutline(radius: number) {
+    const shape = new Shape()
+    for (let i = 0; i < 4; i++) {
+      const angle = i * Math.PI / 2
+      shape.absarc(i === 0 || i === 3 ? 0.271 : -0.271, i < 2 ? 0.166 : -0.166, radius, angle, angle + Math.PI / 2, false)
+    }
+    shape.closePath()
+    return shape
+  }
+  const surround = rearOutline(0.052)
+  surround.holes.push(rearOutline(0.034))
+  const frame = new ExtrudeGeometry(surround, {
+    depth: 0.009,
+    bevelSize: 0.004,
+    bevelThickness: 0.005,
+    bevelSegments: m.mobile ? 1 : 2,
+    curveSegments,
+  })
+  m.mesh(root, frame, wood, [0, 0.391, -0.115]).userData.ownedGeo = true
+  function rearInset(shape: Shape, color: string, x: number, y: number, z: number) {
+    const part = m.mesh(root, new ShapeGeometry(shape, curveSegments), color, [x, y, z])
+    part.rotation.y = Math.PI
+    part.userData.ownedGeo = true
+  }
+  rearInset(rearOutline(0.036), '#74432e', 0, 0.391, -0.104)
+  rearInset(rearOutline(0.024), '#c88b60', 0, 0.391, -0.106)
+  for (let i = 0; i < 3; i++)
+    rearInset(pill(0.116, 0.012), '#653924', 0, 0.365 + i * 0.026, -0.108)
+  m.ball(root, '#985b28', [-0.24, 0.252, -0.106], [0.024, 0.024, 0.009])
+  m.ball(root, '#ffbc49', [-0.24, 0.252, -0.112], [0.016, 0.016, 0.009])
 
-  // E-ink display face.
+  // Bridge the rounded shell corner and bed the tile slightly into the cream step.
+  const mount = group(root, -0.36, 0.675)
+  m.box(mount, wood, [0, 0, 0.06], [0.192, 0.192, 0.15], 0.046)
+  m.box(mount, cream, [0, 0, 0.124], [0.182, 0.182, 0.056], 0.028)
+  m.batch(mount)
+  mount.name = 'YunTodoCollar'
+  const emblem = buildYunTodoGlassIcon(m, root, 0.164)
+  emblem.node.position.set(mount.position.x, mount.position.y, 0.159)
+
+  // Keep all of the display glass and moving parts below the batch boundary.
   const display = group(root, 0, 0.391, 0.133)
-  m.box(display, '#fff9e9', [0, 0, 0], [0.72, 0.524, 0.039], 0.019)
+  // The paper, lens and glint follow the same rounded cutout around the mount.
+  function coverEdge(radius: number) {
+    const edge = new Shape()
+    const quarter = Math.PI / 2
+    edge.absarc(0.328, 0.23, radius, 0, quarter, false)
+    edge.absarc(-0.22, 0.23, radius, quarter, Math.PI, false)
+    edge.absarc(-0.288, 0.216, 0.068 - radius, 0, -quarter, true)
+    edge.absarc(-0.328, 0.148, radius, quarter, Math.PI, false)
+    edge.absarc(-0.328, -0.23, radius, Math.PI, 3 * quarter, false)
+    edge.absarc(0.328, -0.23, radius, 3 * quarter, turn, false)
+    edge.closePath()
+    return edge
+  }
+  const paper = new MeshLambertMaterial({ color: '#fff9e9', emissive: '#fff1d6', emissiveIntensity: 0.24 })
+  const sheet = new ExtrudeGeometry(coverEdge(0.026), {
+    depth: 0.018,
+    bevelSize: 0.004,
+    bevelThickness: 0.004,
+    bevelSegments: 1,
+    curveSegments,
+  })
+  m.mesh(display, sheet, paper, [0, 0, -0.003])
+  const lensBody = new ExtrudeGeometry(coverEdge(0.012), {
+    depth: 0.01,
+    bevelSize: 0.022,
+    bevelThickness: 0.018,
+    bevelSegments: m.mobile ? 2 : 4,
+    curveSegments,
+  })
+  // Concentrate reflections in the rolled edge, leaving the flat reading area clear.
+  colorGeometryGradient(lensBody, (_x, _y, out) => out.setScalar(1), (_x, y, z) =>
+    0.018 + (0.36 + 0.4 * y) * smooth((0.028 - z) / 0.014))
+  const cover = m.mesh(display, lensBody, frostedGlass(m, '#d4f2ff', 1, true), [0, 0, 0.033])
+  cover.name = 'YunTodoLens'
+  cover.renderOrder = 3
+  function lens(shape: Shape) {
+    return new ExtrudeGeometry(shape, {
+      depth: 0.005,
+      bevelSize: 0.002,
+      bevelThickness: 0.002,
+      bevelSegments: m.mobile ? 1 : 2,
+      curveSegments,
+    })
+  }
+  const rim = glass('#ffffff', 0.72)
+  const lip = coverEdge(0.012)
+  lip.holes.push(coverEdge(0.008))
+  m.mesh(display, new ShapeGeometry(lip, curveSegments), rim, [0, 0, 0.062]).renderOrder = 4
+  const header = lens(pill(0.104, 0.036))
+  m.mesh(display, header, frostedGlass(m, sky, 0.95), [-0.165, 0.194, 0.026])
+  m.mesh(display, new ShapeGeometry(pill(0.073, 0.005), curveSegments), rim, [-0.165, 0.203, 0.035]).renderOrder = 1
+  m.mesh(display, lens(pill(0.39, 0.03)), '#c6d7e3', [0.105, 0.194, 0.023])
+  const mint = shinyMaterial({ color: doneGreen, roughness: 0.45, emissive: doneGreen, emissiveIntensity: 0.38 }, m.mobile)
+  const progressFill = m.mesh(display, lens(pill(0.376, 0.019)), mint, [0.105, 0.194, 0.033])
 
-  // Header indicator pill + progress bar track/fill.
-  m.box(display, new MeshBasicMaterial({ color: sky }), [-0.24, 0.194, 0.024], [0.095, 0.034, 0.012], 0.016)
-  m.box(display, '#dce6ef', [0.08, 0.194, 0.022], [0.44, 0.026, 0.01], 0.012)
-  const progressFill = m.box(display, new MeshBasicMaterial({ color: doneGreen }), [-0.14, 0.194, 0.026], [0.44, 0.026, 0.012], 0.012)
-  progressFill.userData.keepColor = true
-  trim(display)
-
+  const badge = lens(pill(0.088, 0.059))
+  const border = pill(0.088, 0.059)
+  border.holes.push(pill(0.082, 0.053))
+  const badgeRim = new ShapeGeometry(border, curveSegments)
+  const tick = new ShapeGeometry([
+    capsuleShape(new Vector2(-0.019, 0.001), new Vector2(-0.005, -0.013), 0.005),
+    capsuleShape(new Vector2(-0.005, -0.013), new Vector2(0.019, 0.013), 0.005),
+  ], curveSegments)
+  const white = new MeshBasicMaterial({ color: '#ffffff' })
+  const taskInk = new MeshBasicMaterial({ color: '#14253e' })
   const rowWidths = [0.36, 0.27, 0.33, 0.29]
   const rowYs = [0.105, 0.015, -0.075, -0.165]
   const rows = rowWidths.map((w, i) => {
     const row = group(display, 0, rowYs[i], 0.026)
     const textX = w / 2 - 0.14
-    m.box(row, ink, [textX, 0, 0], [w, 0.03, 0.014], 0.008)
+    m.mesh(row, lens(pill(w, 0.024)), taskInk, [textX, 0, 0])
 
     // Animated left-to-right strikethrough bar.
-    const strike = m.box(row, new MeshBasicMaterial({ color: strikeColor }), [textX - w / 2, 0, 0.012], [w + 0.02, 0.012, 0.008])
-    strike.userData.keepColor = true
-
-    // Idle checkbox ring/dot.
-    const ring = m.mesh(row, bead, ringIdle, [-0.228, 0, 0], [0.044, 0.044, 0.012])
-
-    // Popping checked badge + white checkmark strokes.
+    const strike = m.mesh(row, new ShapeGeometry(pill(w + 0.02, 0.01), curveSegments), strikeColor, [textX, 0, 0.012])
+    const ring = m.mesh(row, badgeRim, ringIdle, [-0.228, 0, 0])
     const check = group(row, -0.228, 0, 0.004)
-    m.mesh(check, bead, new MeshBasicMaterial({ color: doneGreen }), [0, 0, 0], [0.052, 0.052, 0.016])
-    m.beam(check, new MeshBasicMaterial({ color: '#ffffff' }), [-0.025, 0.001, 0.015], [-0.006, -0.019, 0.015], 0.008)
-    m.beam(check, new MeshBasicMaterial({ color: '#ffffff' }), [-0.01, -0.02, 0.017], [0.027, 0.02, 0.017], 0.008)
-    trim(check, true)
+    m.mesh(check, badge, mint, [0, 0, 0])
+    m.mesh(check, badgeRim, rim, [0, 0, 0.008]).renderOrder = 1
+    m.mesh(check, tick, white, [0, 0, 0.009])
 
     return { row, ring, check, strike, w, textX, baseY: rowYs[i] }
   })
+  trim(display, true)
 
   // 4 mini sparkle confetti beads popping above the frame on check cascade / poke.
   const sparkleSpecs = [
@@ -841,14 +1105,29 @@ export function buildYunTodoStand(m: Models, root: Group): (p: number, t: number
     { color: '#ff9500', x: 0.08, dx: 0.06, dy: 0.25 },
     { color: '#ffe38f', x: 0.24, dx: 0.14, dy: 0.21 },
   ] as const
+  const sparkleGroup = group(root)
+  sparkleGroup.name = 'YunTodoSparkles'
   const sparkles = sparkleSpecs.map((spec) => {
-    const mesh = m.mesh(root, bead, new MeshBasicMaterial({ color: spec.color }), [spec.x, 0.68, 0.13])
-    trim(mesh, true)
+    const mesh = m.mesh(
+      sparkleGroup,
+      bead,
+      new MeshBasicMaterial({ color: spec.color }),
+      [spec.x, 0.68, 0.13],
+      [0.001, 0.001, 0.001],
+    )
+    mesh.visible = false
     return { mesh, spec }
   })
+  trim(sparkleGroup, true)
 
   const cycleSeconds = 4.2
-  return (p: number, t: number) => {
+  return (p: number, t: number, game?: Journey) => {
+    const elapsed = game && game.wishTimer > 0 ? game.wishDuration - game.wishTimer : 0
+    const wish = game ? smooth(elapsed / 0.24) * smooth(game.wishTimer / 1.2) : 0
+    const lift = wish * (0.72 + 0.28 * Math.sin(elapsed * 4))
+    // Lift the seat with the glass so the backplate never leaves its collar.
+    mount.position.y = emblem.node.position.y = 0.675 + 0.064 * lift
+    emblem.update(p * 0.08, t, false, lift)
     const phase = (t % cycleSeconds) / cycleSeconds
     const ambientReset = smooth((phase - 0.86) / 0.14)
     let doneTotal = 0
@@ -865,7 +1144,7 @@ export function buildYunTodoStand(m: Models, root: Group): (p: number, t: number
       check.visible = f > 0.04
       check.scale.setScalar(f + wave * 0.42)
       ring.visible = f < 0.72
-      ring.scale.set(0.044 * (1 - f * 0.35), 0.044 * (1 - f * 0.35), 0.012)
+      ring.scale.setScalar(1 - f * 0.35)
 
       const s = Math.max(0.001, f)
       strike.visible = f > 0.04
@@ -875,20 +1154,22 @@ export function buildYunTodoStand(m: Models, root: Group): (p: number, t: number
 
     const progress = Math.max(0.02, doneTotal / rows.length)
     progressFill.scale.x = progress
-    progressFill.position.x = -0.14 + (0.44 * progress) / 2
+    progressFill.position.x = 0.105 - 0.188 * (1 - progress)
 
     const pulseBeat = phase < 0.75 ? Math.max(0, Math.sin(((phase * 4) % 1) * Math.PI)) * 0.45 : 0
     const burst = p > 0 ? Math.sin(Math.PI * (1 - p)) : pulseBeat * 0.35
     sparkles.forEach(({ mesh, spec }, i) => {
       const life = p > 0 ? smooth((1 - p - i * 0.05) * 2.2) : ((phase * 4 + i * 0.12) % 1)
       const spread = p > 0 ? Math.sin(Math.PI * Math.min(1, life)) : burst
-      mesh.visible = spread > 0.06
+      const wave = wish * (0.5 - 0.5 * Math.cos(elapsed * 4 - i * 0.94))
+      const radius = spread * (p > 0 ? 0.036 : 0.022) + wave * 0.036
+      mesh.visible = spread > 0.06 || wave > 0.06
       mesh.position.set(
-        spec.x + spec.dx * life,
-        0.69 + spec.dy * Math.sin(Math.PI * Math.min(1, life * 0.85)),
+        spec.x + spec.dx * MathUtils.lerp(life, 0.5 + 0.5 * wave, wish),
+        0.69 + spec.dy * MathUtils.lerp(Math.sin(Math.PI * life * 0.85), 0.64 + 0.66 * wave, wish),
         0.14 + (i % 2 === 0 ? 0.03 : -0.02),
       )
-      mesh.scale.setScalar(Math.max(0.001, spread * (p > 0 ? 0.036 : 0.022)))
+      mesh.scale.setScalar(Math.max(0.001, radius))
     })
   }
 }
@@ -1339,29 +1620,30 @@ function grassPlinth(m: Models, root: Group, height: number) {
   m.mesh(root, new CylinderGeometry(0.29, 0.28, 0.062, 8), '#92c76f', [0, height, 0])
 }
 
-function clash(m: Models, root: Group, art?: Art) {
-  grassPlinth(m, root, 0.24)
-  // Sturdy village timber sign post supporting the official Clash of Clans emblem.
-  m.box(root, wood, [0, 0.42, -0.055], [0.11, 0.46, 0.085], 0.022)
-  m.box(root, '#8f5d3a', [0, 0.56, -0.042], [0.56, 0.055, 0.04], 0.012)
-  const crest = group(root, 0, 0.73, 0.015)
-  if (art?.cocLogo) {
-    const w = 0.90
-    const h = w * 235 / 512
-    const logo = new MeshBasicMaterial({ map: art.cocLogo, transparent: true, alphaTest: 0.12, side: DoubleSide })
-    trim(m.mesh(crest, new PlaneGeometry(w, h), logo, [0, 0, 0.02]))
+function clash(m: Models, root: Group) {
+  grassPlinth(m, root, 0.2)
+  const keep = group(root, 0, 0.22)
+  keep.rotation.y = -0.23
+  m.box(keep, '#ffcd86', [0, 0.22, 0], [0.56, 0.44, 0.44], 0.046)
+  m.box(keep, '#84462c', [0, 0.13, 0.22], [0.17, 0.26, 0.055], 0.027)
+  m.box(keep, '#ffb12e', [0, 0.26, 0.25], [0.094, 0.094, 0.04], 0.01).rotation.z = Math.PI / 4
+  for (const side of [-1, 1]) {
+    const x = side * 0.245
+    m.beam(keep, cream, [x, 0, 0.16], [x, 0.55, 0.16], 0.112)
+    m.box(keep, ink, [x, 0.35, 0.27], [0.05, 0.112, 0.028], 0.014)
+    m.mesh(keep, new CylinderGeometry(0.02, 0.16, 0.23, 8), '#ed4834', [x, 0.65, 0.16])
+    m.ball(keep, '#ffc532', [x, 0.775, 0.16], [0.035, 0.035, 0.035])
   }
-  else {
-    const gold = '#e5a533'
-    m.box(crest, '#7b4420', [0, 0, 0], [0.36, 0.32, 0.06], 0.02)
-    m.box(crest, gold, [0, 0, 0.036], [0.22, 0.18, 0.02], 0.01)
-    m.batch(crest)
-  }
-  const glint = trim(m.mesh(crest, starGeometry(4), new MeshBasicMaterial({ color: '#fffccb' }), [0.35, 0.17, 0.055]), true)
+  m.box(keep, '#c44622', [0, 0.45, 0], [0.62, 0.08, 0.5], 0.025)
+  m.mesh(keep, new CylinderGeometry(0.16, 0.41, 0.27, 4), '#ff922d', [0, 0.62, 0], [1, 1, 0.8]).rotation.y = Math.PI / 4
+  m.beam(keep, wood, [0, 0.75, 0], [0, 1.09, 0], 0.022)
+  m.mesh(keep, panel([[0, 1.08], [0.29, 1.01], [0, 0.9]], 0.035), '#ff3644', [0, 0, 0])
+  m.batch(keep)
+  const glint = trim(m.mesh(keep, starGeometry(4), new MeshBasicMaterial({ color: '#fffccb' }), [0.24, 0.86, 0.19]), true)
   return (p: number) => {
     const jump = Math.sin(Math.PI * p)
-    crest.position.y = 0.73 + jump * 0.14
-    crest.rotation.z = 0.06 * jump * Math.sin(turn * p)
+    keep.position.y = 0.22 + jump * 0.14
+    keep.rotation.z = 0.06 * jump * Math.sin(turn * p)
     glint.scale.setScalar(jump ** 4 * 0.095)
   }
 }
@@ -2172,15 +2454,18 @@ function buildGrassNest(m: Models, parent: Group, radius: number) {
   m.batch(nest)
 }
 
-function colorGeometryGradient(geo: ExtrudeGeometry, colorAt: (x: number, y: number, out: Color) => void) {
+function colorGeometryGradient(geo: BufferGeometry, colorAt: (x: number, y: number, out: Color) => void, alphaAt?: (x: number, y: number, z: number) => number) {
   const pos = geo.attributes.position
-  const colors = new Float32Array(pos.count * 3)
+  const stride = alphaAt ? 4 : 3
+  const colors = new Float32Array(pos.count * stride)
   const tmp = new Color()
   for (let i = 0; i < pos.count; i++) {
     colorAt(pos.getX(i), pos.getY(i), tmp)
-    tmp.toArray(colors, i * 3)
+    tmp.toArray(colors, i * stride)
+    if (alphaAt)
+      colors[i * stride + 3] = alphaAt(pos.getX(i), pos.getY(i), pos.getZ(i))
   }
-  geo.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  geo.setAttribute('color', new Float32BufferAttribute(colors, stride))
 }
 
 function buildCodexEmblem(m: Models, parent: Group) {
@@ -2403,6 +2688,134 @@ function aiGemini(m: Models, root: Group) {
   }
 }
 
+// Authoritative upstream geometry: YunLeFun/www.yunle.fun/public/ylf-logo.svg (100x70)
+// and YunLeFun/icon.svg brand palette (#2563eb + #ffffff).
+export function buildYunLeFunLogo(m: Models, root: Group): (p: number, t: number, game: Journey) => void {
+  const brandBlue = '#2563eb'
+  const deepBlue = '#1d4ed8'
+  const white = '#ffffff'
+
+  // Grounded plinth directly under root (merged by makeWorkEggs's m.batch(root)).
+  m.box(root, '#8f5939', [0, 0.04, 0], [0.68, 0.08, 0.36], 0.032)
+  m.box(root, brandBlue, [0, 0.105, 0], [0.56, 0.055, 0.28], 0.022)
+  m.box(root, '#f6d57a', [0, 0.142, 0], [0.46, 0.018, 0.21], 0.008)
+
+  // Soft sky-blue hover ring kept in its own group so batching preserves transparency/glow.
+  const ring = group(root, 0, 0.185, 0)
+  const ringMat = new MeshBasicMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.62 })
+  m.mesh(ring, new TorusGeometry(0.18, 0.01, 6, 28), ringMat, [0, 0, 0]).rotation.x = Math.PI / 2
+  trim(ring, true)
+
+  const emblem = group(root, 0, 0.56, 0)
+  emblem.name = 'YunLeFunEmblem'
+  const s = 0.0068
+
+  // Stepped notched pixel outer housing (100x70 viewBox minus 15x15 corner cutouts).
+  const frame = group(emblem)
+  m.box(frame, brandBlue, [0, 27.5 * s, 0], [70 * s, 15 * s, 0.11], 0.018)
+  m.box(frame, brandBlue, [0, -27.5 * s, 0], [70 * s, 15 * s, 0.11], 0.018)
+  m.box(frame, brandBlue, [-42.5 * s, 0, 0], [15 * s, 40 * s, 0.11], 0.018)
+  m.box(frame, brandBlue, [42.5 * s, 0, 0], [15 * s, 40 * s, 0.11], 0.018)
+  // Crisp white inlaid front notched bezel matching ylf-logo.svg.
+  m.box(frame, white, [0, 27.5 * s, 0.052], [68 * s, 11 * s, 0.024], 0.006)
+  m.box(frame, white, [0, -27.5 * s, 0.052], [68 * s, 11 * s, 0.024], 0.006)
+  m.box(frame, white, [-42.5 * s, 0, 0.052], [11 * s, 38 * s, 0.024], 0.006)
+  m.box(frame, white, [42.5 * s, 0, 0.052], [11 * s, 38 * s, 0.024], 0.006)
+  // Solid backing plate behind the recessed display so the rear silhouette stays clean.
+  m.box(frame, deepBlue, [0, 0, -0.04], [72 * s, 44 * s, 0.032], 0.01)
+  m.batch(frame)
+
+  // Recessed glossy brand-blue screen.
+  const screenGroup = group(emblem)
+  const screenMat = shinyMaterial({
+    color: deepBlue,
+    emissive: '#1e40af',
+    emissiveIntensity: 0.22,
+    roughness: 0.26,
+    metalness: 0.08,
+  }, m.mobile)
+  m.box(screenGroup, screenMat, [0, 0, -0.004], [70 * s, 40 * s, 0.088], 0.012)
+  trim(screenGroup, true)
+
+  // Left 3D Play Triangle matching ylf-logo.svg: (27.5,25.4737), (44,35), (27.5,44.5263).
+  const glyphMat = shinyMaterial({
+    color: white,
+    emissive: '#60a5fa',
+    emissiveIntensity: 0.14,
+    roughness: 0.22,
+    metalness: 0.04,
+  }, m.mobile)
+  const play = group(emblem, -14.25 * s, 0, 0.046)
+  play.name = 'YunLeFunPlay'
+  const tri = new Shape()
+  tri.moveTo(-8.25 * s, 9.5263 * s)
+  tri.lineTo(8.25 * s, 0)
+  tri.lineTo(-8.25 * s, -9.5263 * s)
+  tri.closePath()
+  const playGeo = new ExtrudeGeometry(tri, {
+    depth: 0.032,
+    bevelEnabled: true,
+    bevelSize: 0.005,
+    bevelThickness: 0.005,
+    bevelSegments: 2,
+  })
+  m.mesh(play, playGeo, glyphMat, [0, 0, 0])
+  trim(play, true)
+
+  // Right 3D Circle Button matching ylf-logo.svg: center (65,35), radius 9.
+  const dot = group(emblem, 15 * s, 0, 0.056)
+  dot.name = 'YunLeFunDot'
+  m.mesh(dot, new CylinderGeometry(9 * s, 9 * s, 0.036, 28), glyphMat, [0, 0, 0]).rotation.x = Math.PI / 2
+  m.mesh(dot, new TorusGeometry(9 * s, 0.006, 6, 28), '#93c5fd', [0, 0, 0.014])
+  trim(dot, true)
+
+  // Compact unbatched sparkle motes bursting on poke.
+  const sparkles = group(root)
+  sparkles.name = 'YunLeFunSparkles'
+  const moteGeo = starGeometry(4)
+  const motes = ['#60a5fa', '#ffe066', '#ffffff', '#38bdf8'].map((color, i) => {
+    const mote = m.mesh(sparkles, moteGeo, new MeshBasicMaterial({ color }), [(i - 1.5) * 0.2, 0.65, 0.09])
+    mote.scale.setScalar(0.001)
+    mote.visible = false
+    return mote
+  })
+  trim(sparkles, true)
+
+  return (p: number, t: number, game: Journey) => {
+    const hop = p > 0 ? Math.sin(Math.PI * p) : 0
+    const press = p > 0 ? Math.sin(Math.PI * Math.min(1, p * 2.2)) : 0
+    emblem.position.y = 0.56 + 0.024 * Math.sin(t * 2.2) + 0.14 * hop
+    emblem.rotation.y = 0.14 * Math.sin(t * 1.1) + (p > 0 ? turn * smooth(1 - p) : 0)
+    emblem.rotation.z = 0.035 * Math.sin(t * 1.7)
+
+    const breath = 1 + 0.03 * Math.sin(t * 2.8)
+    play.position.z = 0.046 + 0.016 * press
+    play.scale.setScalar(breath + 0.12 * press)
+    dot.position.z = 0.056 + 0.016 * press
+    dot.scale.setScalar(1 + 0.03 * Math.sin(t * 2.8 + 1.1) + 0.12 * press)
+
+    const boost = Math.min(1, p * 0.9 + (game.nightMode ? 0.55 : 0))
+    screenMat.emissiveIntensity = 0.22 + 0.52 * boost
+    glyphMat.emissiveIntensity = 0.14 + 0.34 * boost
+    ringMat.opacity = 0.42 + 0.2 * Math.sin(t * 2.4) + 0.36 * hop
+    ring.scale.setScalar(1 + 0.18 * hop)
+
+    motes.forEach((mote, i) => {
+      const burst = p > 0 ? Math.sin(Math.PI * smooth((1 - p - i * 0.06) / 0.72)) : 0
+      mote.visible = burst > 0.02
+      if (mote.visible) {
+        const dir = i - 1.5
+        mote.position.set(dir * (0.19 + 0.06 * burst), 0.74 + burst * (0.2 + (i % 2) * 0.07), 0.09)
+        mote.scale.setScalar(burst * 0.05)
+        mote.rotation.z = t * 2.4 + i
+      }
+      else {
+        mote.scale.setScalar(0.001)
+      }
+    })
+  }
+}
+
 export function makeWorkEggs(m: Models, scene: Group, art?: Art): (game: Journey, t: number) => void {
   const props = [
     ['csPc', -0.74, csPc],
@@ -2414,6 +2827,7 @@ export function makeWorkEggs(m: Models, scene: Group, art?: Art): (game: Journey
     ['overwatch', -0.60, overwatch],
     ['phpVue', -0.74, phpVue],
     ['tatami', -0.68, tatami],
+    ['yunlefun', -0.72, buildYunLeFunLogo],
     ['rhinoBird', -0.62, rhinoBird],
     ['offerChoice', -0.76, offerChoice],
     ['elementPr', -0.82, element],

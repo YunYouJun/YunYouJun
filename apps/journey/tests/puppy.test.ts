@@ -87,6 +87,49 @@ test('puppy faces movement and idle facing in meadow, and swings lifted leg forw
   assert.ok(Math.sin(pet.rotation.y) < -0.7, `expected idle puppy facing -X, got yaw=${pet.rotation.y}`)
 })
 
+test('idle puppy looks around, sniffs, waves and cuddles before returning to its follow spot', () => {
+  const scene = new Group()
+  const game = new Journey()
+  game.visit(propsX.puppy)
+  game.adoptPuppy(true)
+  const { update } = makePuppy(new Models(), scene)
+  const pet = scene.getObjectByName('NormalPuppy')!.parent!
+  const head = pet.getObjectByName('headBone')!
+  const ear = pet.getObjectByName('earRBone')!
+  const paw = pet.getObjectByName('armRBone')!
+  const hug = pet.getObjectByName('HugPaws')!
+  let frame = 0
+  function until(seconds: number, reduced = false) {
+    while (frame < Math.round(seconds * 60)) {
+      game.time = ++frame / 60
+      update(game, reduced ? 0 : game.time, 1 / 60, reduced)
+    }
+  }
+  until(0.25)
+  const start = pet.position.clone()
+  until(1.08)
+  assert.ok(Math.abs(ear.rotation.z) > 0.3 && Math.abs(head.rotation.y) > 0.18)
+  until(3.2)
+  assert.ok(head.rotation.x > 0.12, 'sniffs with nose down')
+  until(5.7)
+  assert.ok(paw.position.y > 0.1, 'lifts the near paw')
+  assert.ok(pet.position.distanceTo(start) < 0.01)
+  until(8.5)
+  assert.ok(hug.visible && Math.abs(pet.position.x - game.x) < 0.4)
+  until(10.8)
+  assert.ok(!hug.visible && pet.position.distanceTo(start) < 0.01)
+
+  game.interact()
+  until(12.3)
+  assert.ok(hug.visible, 'petting also invites a cuddle')
+  game.run = 1
+  until(12.6)
+  assert.ok(!hug.visible && pet.position.distanceTo(start) < 0.01, 'lets go when the traveller moves')
+  game.run = 0
+  until(23, true)
+  assert.ok(!hug.visible && pet.position.distanceTo(start) < 0.01, 'no idle hop with reduced motion')
+})
+
 test('puppy sits on scooter rear seat while riding and hops back down on dismount', () => {
   // Without passengerMount (world fallback math).
   const game = new Journey()
@@ -124,8 +167,13 @@ test('puppy sits on scooter rear seat while riding and hops back down on dismoun
   game.mount(true)
   rigged.update(game, game.time, 1 / 60, false)
   assert.equal(riggedPet.parent, passengerMount, 'expected puppy parented to passengerMount while riding')
+  for (let i = 0; i < 20; i++)
+    rigged.update(game, game.time + i / 60, 1 / 60, false)
+  const paws = riggedPet.getObjectByName('HugPaws')!
+  assert.ok(paws.visible, 'holds on once settled')
   game.dismount(true)
   rigged.update(game, game.time, 1 / 60, false)
+  assert.equal(paws.visible, false, 'releases the rider on dismount')
   assert.equal(riggedPet.parent, rigScene, 'expected puppy detached back to scene on dismount')
 
   // Indoors inside my-home apartment.
