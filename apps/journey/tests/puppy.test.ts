@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 // eslint-disable-next-line test/no-import-node-test -- Match the journey test runner.
 import { test } from 'node:test'
-import { Group } from 'three'
+import { Group, Mesh } from 'three'
 import { Journey } from '../src/game/journey'
 import { propsX } from '../src/game/level'
 import { Models } from '../src/world/models'
@@ -138,4 +138,44 @@ test('puppy sits on scooter rear seat while riding and hops back down on dismoun
     rigged.update(game, game.time, 1 / 60, false)
   }
   assert.ok(Number.isFinite(riggedPet.position.x) && Math.abs(riggedPet.position.x) <= 5.2, 'expected puppy kept inside home bounds')
+})
+
+test('puppy artist easel and stool mount inside PuppyBed with finite geometry and matching visibility', () => {
+  const game = new Journey()
+  const scene = new Group()
+  const { update } = makePuppy(new Models(), scene)
+  const bed = scene.children[0]
+  const pet = scene.children[1]
+  assert.equal(bed.name, 'PuppyBed')
+  assert.ok(pet instanceof Group && pet.name !== 'PuppyEasel' && pet.name !== 'PuppyStool')
+
+  const easel = bed.getObjectByName('PuppyEasel')
+  const stool = bed.getObjectByName('PuppyStool')
+  assert.ok(easel instanceof Group, 'expected PuppyEasel inside PuppyBed')
+  assert.ok(stool instanceof Group, 'expected PuppyStool inside PuppyBed')
+
+  for (const prop of [easel, stool]) {
+    let meshCount = 0
+    prop.traverse((child) => {
+      if (child instanceof Mesh) {
+        meshCount++
+        const pos = child.geometry.attributes.position
+        assert.ok(pos && pos.count > 0)
+        for (let i = 0; i < pos.count; i++) {
+          assert.ok(Number.isFinite(pos.getX(i)))
+          assert.ok(Number.isFinite(pos.getY(i)))
+          assert.ok(Number.isFinite(pos.getZ(i)))
+        }
+      }
+    })
+    assert.ok(meshCount > 0, `expected meshes inside ${prop.name}`)
+  }
+
+  game.visit(propsX.puppy)
+  update(game, 0.1, 1 / 60, false)
+  assert.equal(bed.visible, true)
+
+  game.visit(-80)
+  update(game, 0.2, 1 / 60, false)
+  assert.equal(bed.visible, false)
 })
