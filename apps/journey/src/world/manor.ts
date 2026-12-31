@@ -106,7 +106,7 @@ function chick(m: Models, parent: Group) {
 
   // Taper a single sphere towards the crown. Bake the blush into the down
   // so it follows the curved cheeks even in the shallow diary relief.
-  const down = new SphereGeometry(1, 64, 40)
+  const down = new SphereGeometry(1, m.mobile ? 28 : 64, m.mobile ? 18 : 40)
   const pos = down.attributes.position
   const white = new Color('#ffffff')
   const cream = new Color('#fff4ef')

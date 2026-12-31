@@ -1,15 +1,17 @@
 import type { Group, Vector3 } from 'three'
 import type { Journey } from '../game/journey'
 import type { Models } from './models'
+import type { QualityProfile } from './quality'
 import type { Art } from './textures'
-import { Color, CylinderGeometry, Float32BufferAttribute, Mesh, MeshLambertMaterial, PlaneGeometry } from 'three'
-import { clamp, cottageBounds, cottageLocal, ground, landmarks, meadowSurfaceAt, smooth } from '../game/level'
+import { Color, CylinderGeometry, Float32BufferAttribute, Mesh, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry } from 'three'
+import { clamp, cottageBounds, cottageLocal, ground, landmarks, meadowSurfaceAt, meadowTodoSpot, smooth } from '../game/level'
 import { Garden } from './art'
 import { makeDivergenceMeter } from './divergenceMeter'
 import { group, randomSource } from './models'
 import { acBody, coupletSet, windowFrame } from './parts'
+import { desktopQuality } from './quality'
 import { fence } from './trail'
-import { buildAiGrassCharm, buildYunPadDiorama } from './workEggs'
+import { buildAiGrassCharm, buildYunPadDiorama, buildYunTodoStand } from './workEggs'
 import { makeWorldlines } from './worldlines'
 
 const amber = '#925437'
@@ -123,8 +125,9 @@ function path(x: number, z: number) {
   return smooth((1.12 - Math.abs(z - centre)) * 2.4) * (1 - smooth((x - 49) / 7))
 }
 
-function terrain(m: Models, root: Group, art: Art) {
-  const mesh = new PlaneGeometry(188, 152, 376, 272)
+function terrain(m: Models, root: Group, art: Art, quality: QualityProfile = desktopQuality) {
+  const [segX, segZ] = quality.terrainSegments
+  const mesh = new PlaneGeometry(188, 152, segX, segZ)
   mesh.rotateX(-Math.PI / 2)
   mesh.translate(62, 0, 0)
   const random = randomSource(50)
@@ -218,8 +221,8 @@ function occluder(building: Group, radius: number) {
   }
 }
 
-export function makeMeadow(m: Models, root: Group, art: Art) {
-  terrain(m, root, art)
+export function makeMeadow(m: Models, root: Group, art: Art, quality: QualityProfile = desktopQuality) {
+  terrain(m, root, art, quality)
   const random = randomSource(1106)
   const garden = new Garden()
   const rocks = group(root)
@@ -273,36 +276,68 @@ export function makeMeadow(m: Models, root: Group, art: Art) {
     const z = (random() - 0.5) * 93
     if (Math.abs(z) < 3 && x < 61)
       continue
+    if (Math.hypot(x - meadowTodoSpot.x, z - meadowTodoSpot.z) < 1.8)
+      continue
     const y = ground(x, z)
     const r = 0.22 + random() * 0.52
     m.ball(rocks, random() < 0.4 ? '#acaa86' : '#928c73', [x, y - 0.13, z], [r, r * 0.71, r * 0.94], true)
     garden.place(3, x - 0.5, meadowSurfaceAt(x - 0.5, z + 0.33) - 0.09, z + 0.33, r * 1.45, -1.57)
   }
-  m.batch(rocks)
-  for (let i = 0; i < 22000; i++) {
-    const close = i < 4100
+  const rocksBatch = m.batch(rocks)
+  if (rocksBatch && quality.mobile)
+    rocksBatch.castShadow = false
+  const [closeCount, fieldCount, bankCount] = quality.meadowGrass
+  const grassScale = quality.meadowGrassScale
+  for (let i = 0; i < fieldCount; i++) {
+    const close = i < closeCount
     const x = 46 + random() * (close ? 18 : 66)
     const z = (random() - 0.5) * (close ? 29 : 87)
     if (path(x, z) > random())
       continue
     const colour = Math.sin(x * 0.82 - z * 0.31) + Math.cos(z * 0.75)
     const kind = random() < 0.25 + colour * 0.12 ? (random() > 0.57 ? 2 : 1) : 0
-    const h = (0.14 + 0.27 * random()) * (kind ? 1.08 : 0.86)
+    const h = (0.14 + 0.27 * random()) * (kind ? 1.08 : 0.86) * grassScale
     garden.place(kind, x, ground(x, z) - 0.046, z, h, -Math.PI / 2 + (random() - 0.5) * 2.82, 0.69 + random() * 0.41, 1.26)
   }
   // Soften the edge of the long, front-facing rows at the foot of the
   // cliff. The bank is visible only after the camera opens into the field.
-  for (let i = 0; i < 2600; i++) {
+  for (let i = 0; i < bankCount; i++) {
     const x = 46 - 74 * random() ** 1.65
     const d = random()
     const z = 3.34 + d ** 2 * 8.5 + 0.41 * Math.sin(x * 1.42)
     const kind = random() < 0.73 ? 0 : random() < 0.5 ? 1 : 3
-    const h = (0.22 + random() * 0.36) * (1 + 1.24 * (1 - d) ** 2)
+    const h = (0.22 + random() * 0.36) * (1 + 1.24 * (1 - d) ** 2) * grassScale
     garden.place(kind, x, meadowSurfaceAt(x, z) - h * 0.18, z, h, random() * Math.PI, 0.81 + 0.22 * random())
   }
-  const breeze = garden.build(root, art)
-  const updateWorldlines = makeWorldlines(m, root)
+  const breeze = garden.build(root, art, quality.alphaToCoverage)
+  const updateWorldlines = makeWorldlines(m, root, quality)
   const updateDivergenceMeter = makeDivergenceMeter(m, root)
+  const meadowTodoGroup = group(
+    root,
+    meadowTodoSpot.x,
+    ground(meadowTodoSpot.x, meadowTodoSpot.z),
+    meadowTodoSpot.z,
+  )
+  meadowTodoGroup.name = 'MeadowYunTodo'
+  meadowTodoGroup.rotation.y = -2.42
+  const todoPedestal = group(meadowTodoGroup)
+  m.box(todoPedestal, '#5c3f2e', [0, 0.05, 0], [0.76, 0.1, 0.52], 0.04)
+  m.box(todoPedestal, '#7d563c', [0, 0.31, 0], [0.36, 0.44, 0.3], 0.03)
+  m.box(todoPedestal, '#5c3f2e', [0, 0.55, 0], [0.84, 0.06, 0.54], 0.025)
+  m.batch(todoPedestal)
+  const todoTop = group(meadowTodoGroup, 0, 0.58, 0)
+  todoTop.scale.setScalar(1.15)
+  const animateMeadowTodo = buildYunTodoStand(m, todoTop)
+  m.batch(todoTop)
+  const todoCharm = group(meadowTodoGroup, 0, 1.82, 0.05)
+  m.box(todoCharm, new MeshBasicMaterial({ color: '#1c84ff' }), [0, 0, 0], [0.22, 0.22, 0.055], 0.05)
+  m.box(todoCharm, new MeshBasicMaterial({ color: '#33c9ff' }), [0, 0.072, 0.004], [0.18, 0.048, 0.052], 0.024)
+  m.beam(todoCharm, new MeshBasicMaterial({ color: '#d8f1ff' }), [-0.058, 0.002, 0.035], [-0.015, -0.042, 0.035], 0.018)
+  m.beam(todoCharm, new MeshBasicMaterial({ color: '#ffffff' }), [-0.018, -0.046, 0.04], [0.062, 0.046, 0.04], 0.018)
+  todoCharm.traverse((child) => {
+    child.castShadow = false
+    child.userData.keepColor = true
+  })
   return (t: number, game: Journey, eye: Vector3, reveal = smooth(game.turn / 0.69), reduced = false) => {
     animateYardPad(0, t, game)
     for (const animateCharm of yardAiCharms)
@@ -313,5 +348,13 @@ export function makeMeadow(m: Models, root: Group, art: Art) {
     sails.rotation.z = 0.7 - t * 0.38
     updateWorldlines(t, game, reveal, reduced)
     updateDivergenceMeter(t, game, reveal, reduced)
+    const todoVis = smooth((reveal - 0.15) / 0.85)
+    meadowTodoGroup.visible = todoVis > 0.001
+    if (meadowTodoGroup.visible) {
+      const pulse = Math.max(game.pulse('meadowTodo', 1.1), game.pulse('yunTodo', 1.1))
+      animateMeadowTodo(pulse, reduced ? 1.8 : t, game)
+      todoCharm.position.y = 1.82 + (reduced ? 0 : Math.sin(t * 2.2) * 0.06) + pulse * 0.1
+      todoCharm.rotation.y = reduced ? 0 : Math.sin(t * 0.9) * 0.25
+    }
   }
 }

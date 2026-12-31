@@ -5,7 +5,7 @@ import { CanvasTexture, CylinderGeometry, ExtrudeGeometry, MeshBasicMaterial, Me
 import { homeInteractSpots, homeWallSegments } from '../game/layout'
 import { group } from './models'
 import { acBody, halo } from './parts'
-import { buildWatermelonPlatter } from './workEggs'
+import { buildWatermelonPlatter, buildYunTodoStand } from './workEggs'
 
 const oak = '#e2c9a6'
 const walnut = '#976343'
@@ -197,8 +197,13 @@ function office(m: Models, parent: Group, glass: MeshLambertMaterial) {
   m.mesh(parent, new PlaneGeometry(1.74, 0.62), signature(), [x, 1.66, -3.495]).userData.keepColor = true
   const aura = glow(m, parent, x, 1.66, -3.54, 1.55)
   aura.scale.y = 0.47
+  const deskTodo = group(parent, 0.02, 0.76, -3.02)
+  deskTodo.rotation.y = -0.26
+  deskTodo.scale.setScalar(0.28)
+  const animateDeskTodo = buildYunTodoStand(m, deskTodo)
+  m.batch(deskTodo)
   m.batch(room)
-  return { aura, screen }
+  return { aura, screen, animateDeskTodo }
 }
 
 function livingRoom(m: Models, parent: Group) {
@@ -374,7 +379,7 @@ export function makeHomeInterior(m: Models, parent: Group): (t: number, game: Jo
   // Keep translucent and emissive meshes outside the static colour batches.
   const glass = new MeshLambertMaterial({ color: '#a8e0ff', transparent: true, opacity: 0.38, depthWrite: false })
   shell(m, parent, glass)
-  const { aura, screen } = office(m, parent, glass)
+  const { aura, screen, animateDeskTodo } = office(m, parent, glass)
   const watermelon = livingRoom(m, parent)
   bedrooms(m, parent)
   const leaves = utilities(m, parent, glass)
@@ -396,5 +401,6 @@ export function makeHomeInterior(m: Models, parent: Group): (t: number, game: Jo
     leaves.rotation.z = Math.sin(t * 1.45) * 0.048
     leaves.rotation.x = Math.cos(t * 1.08) * 0.025
     watermelon(game.pulse('homeWatermelon', 1), t)
+    animateDeskTodo(0, t)
   }
 }

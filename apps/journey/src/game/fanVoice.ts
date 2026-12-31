@@ -14,6 +14,7 @@ let lfo: OscillatorNode | undefined
 let playing: AudioScheduledSourceNode | undefined
 let stopTimer: number | undefined
 let currentRatio = 0.6
+let appliedRatio = -1
 
 function ensureContext(): AudioContext | undefined {
   if (typeof window === 'undefined' || !window.AudioContext)
@@ -48,14 +49,18 @@ function ensureChain(audio: AudioContext) {
 }
 
 export function setFanVoiceSpeed(ratio: number) {
-  currentRatio = Math.max(0, Math.min(1, ratio))
+  const clamped = Math.max(0, Math.min(1, ratio))
+  currentRatio = clamped
   if (!ctx || !chop || !depth || !lfo)
     return
-  const amount = currentRatio < 0.03 ? 0 : 0.8 + 0.15 * currentRatio
+  if (clamped === appliedRatio)
+    return
+  appliedRatio = clamped
+  const amount = clamped < 0.03 ? 0 : 0.8 + 0.15 * clamped
   const now = ctx.currentTime
   chop.gain.setTargetAtTime(1 - amount / 2, now, 0.05)
   depth.gain.setTargetAtTime(amount / 2, now, 0.05)
-  lfo.frequency.setTargetAtTime(12 + 33 * currentRatio, now, 0.05)
+  lfo.frequency.setTargetAtTime(12 + 33 * clamped, now, 0.05)
 }
 
 function stopPlayback() {
@@ -193,6 +198,7 @@ export function disposeFanVoice() {
   lfo?.stop()
   lfo?.disconnect()
   chop = depth = lfo = undefined
+  appliedRatio = -1
   if (ctx) {
     void ctx.close().catch(() => {})
     ctx = undefined

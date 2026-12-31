@@ -38,8 +38,10 @@ const displayProgress = ref(props.progress.overall)
 const isReplaying = ref(false)
 const isDrawing = ref(false)
 
+const coarsePointer = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 let raf = 0
 let lastTick = 0
+let lastEmit = 0
 let replayTarget = 0
 let replayStartAt = 0
 let replayDurationMs = 0
@@ -51,6 +53,7 @@ function stopLoop() {
     raf = 0
   }
   lastTick = 0
+  lastEmit = 0
 }
 
 function snapTo(value: number) {
@@ -64,6 +67,7 @@ function ensureLoop() {
   if (unmounted || raf)
     return
   lastTick = 0
+  lastEmit = 0
   raf = requestAnimationFrame(tick)
 }
 
@@ -75,19 +79,21 @@ function tick(now: number) {
   if (isReplaying.value) {
     const target = Math.max(replayTarget, props.progress.overall)
     const f = replayDurationMs > 0 ? Math.min(1, Math.max(0, (now - replayStartAt) / replayDurationMs)) : 1
-    displayProgress.value = target * f
-    isDrawing.value = true
     if (f >= 1) {
-      isReplaying.value = false
       displayProgress.value = props.progress.overall
+      isReplaying.value = false
       isDrawing.value = false
       lastTick = 0
+      lastEmit = 0
       return
     }
-    else {
-      raf = requestAnimationFrame(tick)
-      return
+    isDrawing.value = true
+    if (!coarsePointer || !lastEmit || now - lastEmit >= 40) {
+      displayProgress.value = target * f
+      lastEmit = now
     }
+    raf = requestAnimationFrame(tick)
+    return
   }
 
   const target = props.progress.overall
@@ -98,10 +104,15 @@ function tick(now: number) {
     displayProgress.value = target
     isDrawing.value = false
     lastTick = 0
+    lastEmit = 0
     return
   }
   const alpha = 1 - Math.exp(-8 * dt)
-  displayProgress.value += diff * alpha
+  const nextValue = displayProgress.value + diff * alpha
+  if (!coarsePointer || !lastEmit || now - lastEmit >= 40 || Math.abs(target - nextValue) < 0.00035) {
+    displayProgress.value = nextValue
+    lastEmit = now
+  }
   isDrawing.value = true
   raf = requestAnimationFrame(tick)
 }
@@ -509,6 +520,12 @@ onUnmounted(() => {
 .title-contrail.is-instant .contrail-reveal,
 .title-contrail.is-instant .contrail-plane {
   transition: none;
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .title-calligraphy {
+    filter: none;
+  }
 }
 
 @media (max-width: 700px) and (orientation: portrait) {

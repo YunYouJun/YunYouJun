@@ -2,11 +2,13 @@ import type { Group, Material, Object3D, PerspectiveCamera, Texture } from 'thre
 import type { Journey } from '../game/journey'
 import type { FollowCamera } from './camera'
 import type { PaletteUniforms } from './palette'
+import type { QualityProfile } from './quality'
 import type { Art } from './textures'
 import {
   Color,
   DoubleSide,
   InstancedMesh,
+  LessEqualDepth,
   Mesh,
   MeshBasicMaterial,
   PlaneGeometry,
@@ -21,6 +23,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { smooth, start } from '../game/level'
 import { randomSource } from './models'
 import { paintShader } from './palette'
+import { desktopQuality } from './quality'
 
 export function disposeWorld(root: Group, art: Art) {
   const materials = new Set<Material>()
@@ -77,7 +80,7 @@ const skyPaint = `
   }
 `
 
-function cloudPuffs(parent: Group, uniforms: PaletteUniforms, night: { value: number }) {
+function cloudPuffs(parent: Group, uniforms: PaletteUniforms, night: { value: number }, count = desktopQuality.cloudPuffCount) {
   // One scalloped silhouette, with the smaller lobes tucked under the crown.
   const lobes = [
     [0, 0, 1.22, 1],
@@ -125,7 +128,7 @@ function cloudPuffs(parent: Group, uniforms: PaletteUniforms, night: { value: nu
         gl_FragColor.rgb = washSky(gl_FragColor.rgb, vec3(point.xy, 0.0));
       }
     `,
-  }), 18)
+  }), count)
   const transform = new Transform()
   const random = randomSource(811)
   for (let i = 0; i < puffs.count; i++) {
@@ -143,9 +146,23 @@ function cloudPuffs(parent: Group, uniforms: PaletteUniforms, night: { value: nu
   }
 }
 
-export function backdrop(parent: Group, _art: Art, uniforms: PaletteUniforms) {
+export function backdrop(parent: Group, _art: Art, uniforms: PaletteUniforms, quality: QualityProfile = desktopQuality) {
   const night = { value: 0 }
-  const drift = cloudPuffs(parent, uniforms, night)
+  const drift = cloudPuffs(parent, uniforms, night, quality.cloudPuffCount)
+  const nightStars = quality.skyNightDetail === 'mobile'
+    ? `vec3 heroStars = starLayer(starUv, 19.0, 0.84, 0.105, 1.4, clock, 1.0);
+          vec3 midStars = starLayer(starUv + vec2(3.7, 1.9), 42.0, 0.76, 0.115, 2.2, clock, 0.32);
+          color += (heroStars * 1.18 + midStars * 0.82) * horizonFade * night;`
+    : `vec3 heroStars = starLayer(starUv, 19.0, 0.84, 0.105, 1.4, clock, 1.0);
+          vec3 midStars = starLayer(starUv + vec2(3.7, 1.9), 42.0, 0.76, 0.115, 2.2, clock, 0.32);
+          vec3 fineDust = starLayer(starUv + vec2(9.2, 5.4), 86.0, 0.72, 0.13, 3.0, clock, 0.0) * (0.55 + 0.65 * milkyBand);
+          color += (heroStars * 1.18 + midStars * 0.82 + fineDust * 0.48) * horizonFade * night;`
+  const nightTrails = quality.skyNightDetail === 'mobile'
+    ? `vec3 trailsBold = starTrailPass(r, theta, 28.0, 0.54, 0.16, clock, 0.12);
+            color += trailsBold * 0.90 * trailMask * night;`
+    : `vec3 trailsBold = starTrailPass(r, theta, 28.0, 0.54, 0.16, clock, 0.12);
+            vec3 trailsFine = starTrailPass(r, theta, 48.0, 0.56, 0.12, clock, 0.105);
+            color += (trailsBold * 0.90 + trailsFine * 0.58) * trailMask * night;`
   const lens = new Vector2()
   const framing = new Vector2()
   const clock = { value: 0 }
@@ -161,7 +178,8 @@ export function backdrop(parent: Group, _art: Art, uniforms: PaletteUniforms) {
       night,
     },
     depthWrite: false,
-    depthTest: false,
+    depthTest: true,
+    depthFunc: LessEqualDepth,
     vertexShader: `
       varying vec3 ray;
       varying vec3 sheet;
@@ -170,7 +188,7 @@ export function backdrop(parent: Group, _art: Art, uniforms: PaletteUniforms) {
         // The sky always has perspective, even while the trail is parallel.
         ray = (vec4(position.xy * lens, -1.0, 0.0) * viewMatrix).xyz;
         sheet = vec3(cameraPosition.x + position.x * framing.x, position.y * framing.y, 0.0);
-        gl_Position = vec4(position.xy, 0.999, 1.0);
+        gl_Position = vec4(position.xy, 1.0, 1.0);
       }
     `,
     fragmentShader: `
@@ -266,6 +284,7 @@ export function backdrop(parent: Group, _art: Art, uniforms: PaletteUniforms) {
         vec3 color = mix(daySky, nightSky, night);
         float sun = max(0.0, dot(dir, normalize(vec3(0.42, 0.20, -1.0))));
         color = mix(color, vec3(1.0, 0.93, 0.75), (1.0 - night) * (0.4 * pow(sun, 23.0) + 0.55 * pow(sun, 450.0)));
+        color += (1.0 - night) * vec3(1.0, 0.90, 0.72) * 0.14 * pow(sun, 5.0) * smoothstep(-0.18, 0.25, h);
         if (night > 0.01) {
           float horizonFade = smoothstep(0.0, 0.14, h);
           vec2 starUv = vec2(angle * 6.2831853, h);
@@ -277,10 +296,7 @@ export function backdrop(parent: Group, _art: Art, uniforms: PaletteUniforms) {
           color += vec3(0.09, 0.17, 0.38) * milkyBand * 0.36 * night;
 
           // Three jittered star layers (hero sparkles, mid twinklers, fine stardust).
-          vec3 heroStars = starLayer(starUv, 19.0, 0.84, 0.105, 1.4, clock, 1.0);
-          vec3 midStars = starLayer(starUv + vec2(3.7, 1.9), 42.0, 0.76, 0.115, 2.2, clock, 0.32);
-          vec3 fineDust = starLayer(starUv + vec2(9.2, 5.4), 86.0, 0.72, 0.13, 3.0, clock, 0.0) * (0.55 + 0.65 * milkyBand);
-          color += (heroStars * 1.18 + midStars * 0.82 + fineDust * 0.48) * horizonFade * night;
+          ${nightStars}
 
           // Rotating concentric star trails around an upper-left celestial pole.
           vec3 poleDir = normalize(vec3(-0.22, 0.23, -1.0));
@@ -292,9 +308,7 @@ export function backdrop(parent: Group, _art: Art, uniforms: PaletteUniforms) {
             float r = length(pUv);
             float theta = atan(pUv.y, pUv.x);
             float trailMask = smoothstep(0.025, 0.085, r) * smoothstep(0.92, 0.45, r) * smoothstep(0.02, 0.14, h);
-            vec3 trailsBold = starTrailPass(r, theta, 28.0, 0.54, 0.16, clock, 0.12);
-            vec3 trailsFine = starTrailPass(r, theta, 48.0, 0.56, 0.12, clock, 0.105);
-            color += (trailsBold * 0.90 + trailsFine * 0.58) * trailMask * night;
+            ${nightTrails}
           }
 
           // Subtle periodic shooting star across the upper sky (paused when clock == 0).
@@ -336,11 +350,13 @@ export function backdrop(parent: Group, _art: Art, uniforms: PaletteUniforms) {
         vec3 cloudShadow = mix(shadowBlue, vec3(0.075, 0.145, 0.34), night);
         vec3 cloudMist = mix(mist, vec3(0.055, 0.125, 0.28), night);
         color = mix(color, cloudCrest, (0.073 - 0.03 * night) * smoothstep(0.6, 2.0, wisps) * smoothstep(0.02, 0.2, h));
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < ${quality.skyCloudLayers}; i++) {
           float layer = float(i);
           float depth = bank(angle, layer) - 0.036 - 0.072 * layer - h;
           vec3 cloud = mix(cloudCrest, cloudShadow, smoothstep(0.0, 0.089, depth));
           cloud = mix(cloud, cloudMist, 0.28 - layer * 0.085);
+          float rim = smoothstep(0.0, 0.016, depth) * (1.0 - smoothstep(0.016, 0.058, depth)) * (1.0 - night * 0.75);
+          cloud += vec3(0.08, 0.07, 0.045) * rim * (1.0 - layer * 0.18);
           color = mix(color, cloud, smoothstep(-0.005, 0.008, depth));
         }
         color = mix(cloudMist, color, smoothstep(-0.35, -0.18, h));
@@ -354,7 +370,7 @@ export function backdrop(parent: Group, _art: Art, uniforms: PaletteUniforms) {
     `,
   }))
   sky.frustumCulled = false
-  sky.renderOrder = -1000
+  sky.renderOrder = 1000
   parent.add(sky)
   return (_game: Journey, camera: FollowCamera, aspect: number, view: PerspectiveCamera, time: number, nightValue = 0) => {
     const tanHalfFov = Math.tan(view.fov * Math.PI / 360)
@@ -385,14 +401,14 @@ export class Garden {
     this.batches[kind].push({ x, y, z, w: h * stretch * 1.21, h, yaw, tint })
   }
 
-  build(parent: Group, art: Art) {
+  build(parent: Group, art: Art, alphaToCoverage = true) {
     for (const [i, plants] of this.batches.entries()) {
       if (!plants.length)
         continue
       const tree = i >= 4
       const geometry = tree ? tile(i - 4, 2, 0.094, 0.931) : tile(i, 4, 0.136, 0.717)
       geometry.translate(0, 0.5, 0)
-      const material = this.leaves(tree ? art.woods : art.plants, tree)
+      const material = this.leaves(tree ? art.woods : art.plants, tree, alphaToCoverage)
       const mesh = new InstancedMesh(geometry, material, plants.length)
       const transform = new Transform()
       const colour = new Color()
@@ -413,12 +429,12 @@ export class Garden {
     }
   }
 
-  private leaves(map: Texture, tree: boolean) {
+  private leaves(map: Texture, tree: boolean, alphaToCoverage = true) {
     const material = new MeshBasicMaterial({
       map,
       side: DoubleSide,
       alphaTest: 0.45,
-      alphaToCoverage: true,
+      alphaToCoverage,
     })
     const clock = this.clock
     material.customProgramCacheKey = () => tree ? 'tree' : 'flora'

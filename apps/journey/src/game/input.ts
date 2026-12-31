@@ -48,15 +48,35 @@ export function useInput(game: Journey, { active, pause, toggleBag, pickBag, unl
   }
 
   function read(): Movement {
-    const keys = new Set(held.values())
+    let left = 0
+    let right = 0
+    let up = 0
+    let down = 0
+    let orbitLeft = 0
+    let orbitRight = 0
+    const add = (action: Action) => {
+      if (action === 'left')
+        left = 1
+      else if (action === 'right')
+        right = 1
+      else if (action === 'up')
+        up = 1
+      else if (action === 'down')
+        down = 1
+      else if (action === 'orbitLeft')
+        orbitLeft = 1
+      else if (action === 'orbitRight')
+        orbitRight = 1
+    }
+    for (const action of held.values())
+      add(action)
     // Even a tap shorter than a render frame should take a small step.
     if (tap && game.time < tap.until)
-      keys.add(tap.action)
-    const press = (action: Action) => Number(keys.has(action))
+      add(tap.action)
     return {
-      right: press('right') - press('left') + stick.value.x,
-      forward: press('up') - press('down') - stick.value.y,
-      orbit: press('orbitRight') - press('orbitLeft'),
+      right: right - left + stick.value.x,
+      forward: up - down - stick.value.y,
+      orbit: orbitRight - orbitLeft,
     }
   }
 
@@ -80,6 +100,8 @@ export function useInput(game: Journey, { active, pause, toggleBag, pickBag, unl
     if (e.ctrlKey || e.metaKey || e.altKey)
       return
     if (e.code === 'Escape' || e.code === 'KeyB') {
+      if (e.code === 'KeyB' && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLElement && e.target.isContentEditable)))
+        return
       e.preventDefault()
       if (!e.repeat) {
         if (e.code === 'KeyB')

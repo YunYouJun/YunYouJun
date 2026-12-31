@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 // eslint-disable-next-line test/no-import-node-test -- Keep simulation tests on the built-in runner.
 import { test } from 'node:test'
-import { resolveTurnClimaxStart, resolveTurnClimaxUrl, turnClimaxConfig } from '../src/game/audioConfig'
+import { defaultTurnClimaxUrl, resolveTurnClimaxStart, resolveTurnClimaxUrl, turnClimaxConfig } from '../src/game/audioConfig'
 import { Autoplay } from '../src/game/autoplay'
 import { Journey } from '../src/game/journey'
 import { aiCouplets, birthIsland, cities, cityIndexAt, gradHollow, jumps, landmarks, memories, memoryForForm, propsX, seaEdge, seaLevel, seaStart, start, stations, vitalDuration, vitalsEvents, yearbook } from '../src/game/level'
@@ -427,6 +427,8 @@ test('interactables respond to poke, decay smoothly, auto-stay at 2015, and rese
 })
 
 test('turn climax audio resolver handles env, query overrides, offline file mode, and unsafe schemes', () => {
+  assert.equal(resolveTurnClimaxUrl('', 'https:'), defaultTurnClimaxUrl)
+  assert.equal(resolveTurnClimaxUrl('', 'file:'), undefined)
   assert.equal(resolveTurnClimaxUrl('', 'https:', 'https://cos.yunle.fun/journey/turn-climax.mp3'), 'https://cos.yunle.fun/journey/turn-climax.mp3')
   assert.equal(resolveTurnClimaxUrl('?climaxUrl=https%3A%2F%2Fcdn.example.com%2Fclip.mp3', 'https:', 'https://cos.yunle.fun/journey/turn-climax.mp3'), 'https://cdn.example.com/clip.mp3')
   assert.equal(resolveTurnClimaxUrl('', 'file:', 'https://cos.yunle.fun/journey/turn-climax.mp3'), undefined)

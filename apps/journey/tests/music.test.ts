@@ -506,6 +506,7 @@ test('every Effect plays cleanly with positive exponential ramps and cleans up o
     'discover',
     'change',
     'poke',
+    'check',
     'splash',
     'zip',
     'page',

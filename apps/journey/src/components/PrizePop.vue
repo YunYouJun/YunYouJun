@@ -251,6 +251,14 @@ onBeforeUnmount(() => {
   .prize-pop.has-extras {
     top: clamp(205px, 27vh, 255px);
   }
+
+  .extra-pop.is-left {
+    --ex: calc(-50% - clamp(92px, 26vw, 140px));
+  }
+
+  .extra-pop.is-right {
+    --ex: calc(-50% + clamp(92px, 26vw, 140px));
+  }
 }
 
 .extra-head {

@@ -18,10 +18,12 @@ export function hair(m: Models, head: Group) {
   const base = new Color('#222438')
   const high = new Color('#32374f')
   const glint = new Color('#899ccb')
-  const crown = surface(26, 64, (i, a, p, tint) => {
+  const crownRows = m.mobile ? 14 : 26
+  const crownSides = m.mobile ? 32 : 64
+  const crown = surface(crownRows, crownSides, (i, a, p, tint) => {
     const angle = Math.abs(a)
     const hem = 1.33 + 0.39 * smoothstep(angle, 0.51, 1.35) + 0.78 * smoothstep(angle, 1.48, 2.59)
-    const phi = (1 - i / 26) * hem
+    const phi = (1 - i / crownRows) * hem
     p.set(0.397 * sin(phi) * sin(a), 0.045 + 0.375 * cos(phi), -0.017 + 0.393 * sin(phi) * cos(a))
     tint.copy(night).lerp(base, smoothstep(p.y, -0.154, 0.31))
   })
@@ -31,7 +33,8 @@ export function hair(m: Models, head: Group) {
   const out = new Vector3()
   function lock(path: Point[], span: number, thickness: number, sheen = 0) {
     const guide = new CatmullRomCurve3(path.map(pt => new Vector3(...pt)))
-    const steps = 24
+    const steps = m.mobile ? 10 : 24
+    const lockSides = m.mobile ? 7 : 14
     const curve = Array.from({ length: steps + 1 }, (_, i) => {
       const t = i / steps
       const centre = guide.getPoint(t)
@@ -42,7 +45,7 @@ export function hair(m: Models, head: Group) {
       const r = 0.003 + sin(PI * t ** 0.82) ** 0.8
       return { centre, lateral: side.clone().multiplyScalar(span * r), normal: out.clone().multiplyScalar(thickness * r) }
     })
-    const strand = surface(steps, 14, (i, a, p, c) => {
+    const strand = surface(steps, lockSides, (i, a, p, c) => {
       const { centre, lateral, normal } = curve[i]
       p.copy(centre).addScaledVector(lateral, sin(a)).addScaledVector(normal, cos(a)).multiplyScalar(0.001)
       const up = smoothstep(p.y, -0.03, 0.32)

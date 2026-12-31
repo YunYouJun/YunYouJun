@@ -1028,6 +1028,12 @@ export class Sounds {
         this.playTone(ctx, dest, 'sine', 880 * pitch, 880 * pitch, now + 0.055, 0.165, 0.17, 0.06)
         return
       }
+      case 'check':
+        this.music?.duck(0.24, 0.8)
+        this.playTone(ctx, dest, 'sine', 783.99, 783.99, now, 0.13, 0.16, 0.06)
+        this.playTone(ctx, dest, 'sine', 1046.5, 1046.5, now + 0.055, 0.24, 0.18, 0.06)
+        this.playTone(ctx, dest, 'sine', 2093, 2093, now + 0.055, 0.18, 0.045, 0.05)
+        return
       case 'zip':
         this.playZip(ctx, dest)
         return

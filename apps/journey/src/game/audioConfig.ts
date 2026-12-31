@@ -27,6 +27,8 @@ function parseNonNegativeSeconds(value: string | null | undefined): number | und
 
 const env = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env : undefined
 
+export const defaultTurnClimaxUrl = 'https://assets.yunyoujun.cn/journey/audio/vicky-haishishenlou.mp3'
+
 export const turnClimaxConfig = {
   url: localTurnClimaxUrl,
   // Pre-tuned to the 01:07.9 chorus mark from Vicky宣宣《海市蜃楼》.lrc;
@@ -41,7 +43,7 @@ export const turnClimaxConfig = {
 export function resolveTurnClimaxUrl(
   search: string | undefined = typeof window !== 'undefined' ? window.location.search : undefined,
   protocol: string | undefined = typeof window !== 'undefined' ? window.location.protocol : undefined,
-  envUrl: string | undefined = env?.VITE_TURN_CLIMAX_URL,
+  envUrl: string | undefined = env?.VITE_TURN_CLIMAX_URL ?? defaultTurnClimaxUrl,
 ): string | undefined {
   if (localTurnClimaxUrl)
     return localTurnClimaxUrl

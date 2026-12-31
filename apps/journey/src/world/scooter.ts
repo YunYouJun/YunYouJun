@@ -2,12 +2,17 @@ import type { BufferGeometry, Material } from 'three'
 import {
   BoxGeometry,
   CatmullRomCurve3,
+  Color,
   CylinderGeometry,
   DoubleSide,
   ExtrudeGeometry,
+  Float32BufferAttribute,
   Group,
   MathUtils,
+  Matrix4,
   Mesh,
+  MeshBasicMaterial,
+  MeshLambertMaterial,
   MeshStandardMaterial,
   Shape,
   SphereGeometry,
@@ -26,7 +31,7 @@ export const scooterScale = 1.38
 
 // Adapted from YunLeFun/home yunbot-01 custom mobile builder.
 // +Z forward, +X rider's left, ground at Y = 0.
-export function createScooter() {
+export function createScooter(mobile = false) {
   const sides = [-1, 1] as const
   const bike = new Group()
   bike.name = 'yunbot_01'
@@ -626,27 +631,77 @@ export function createScooter() {
   }
   oval(hood, 0, 0.021, -0.079, 0.006, 0.004, 0.004, 0x392421)
 
-  // Batch only static surfaces within each rig node, retaining local pivots.
-  const groups: Group[] = []
-  bike.traverse((obj) => {
-    if (obj instanceof Group)
-      groups.push(obj)
-  })
-  for (const parent of groups) {
+  // Batch static surfaces at each rig root, retaining local pivots and named marker nodes.
+  bike.updateMatrixWorld(true)
+  const rigRoots = new Set<Group>([
+    body,
+    fork,
+    kickstand,
+    ...wheels,
+    seat,
+    back,
+  ])
+  const invRoot = new Matrix4()
+  const relMatrix = new Matrix4()
+  const tempColor = new Color()
+  const emissiveTint = new Color()
+  const mobileMatCache = new Map<string, Material>()
+  const getMobileMat = (key: string, emissive: boolean, doubleSide: boolean) => {
+    let mat = mobileMatCache.get(key)
+    if (!mat) {
+      mat = emissive
+        ? new MeshBasicMaterial(doubleSide ? { vertexColors: true, side: DoubleSide } : { vertexColors: true })
+        : new MeshLambertMaterial(doubleSide ? { vertexColors: true, side: DoubleSide } : { vertexColors: true })
+      mobileMatCache.set(key, mat)
+    }
+    return mat
+  }
+
+  for (const rigRoot of rigRoots) {
+    invRoot.copy(rigRoot.matrixWorld).invert()
+    const collected: Mesh[] = []
+    const walk = (node: Group) => {
+      for (const child of node.children) {
+        if (child instanceof Mesh)
+          collected.push(child)
+        else if (child instanceof Group && !rigRoots.has(child))
+          walk(child)
+      }
+    }
+    walk(rigRoot)
+
     const batches = new Map<Material, BufferGeometry[]>()
-    for (const part of [...parent.children]) {
-      if (!(part instanceof Mesh))
-        continue
-      part.updateMatrix()
-      const geo: BufferGeometry = part.geometry
-      geo.applyMatrix4(part.matrix)
+    for (const part of collected) {
+      const mat = part.material as MeshStandardMaterial
+      const isDouble = mat.side === DoubleSide
+      const hasEmissive = mat.emissive && (mat.emissive.r + mat.emissive.g + mat.emissive.b > 0.01) && (mat.emissiveIntensity ?? 1) > 0.01
+      relMatrix.multiplyMatrices(invRoot, part.matrixWorld)
+      const sourceGeo: BufferGeometry = part.geometry
+      const geo = sourceGeo.index ? sourceGeo.toNonIndexed() : sourceGeo.clone()
+      sourceGeo.dispose()
+      geo.applyMatrix4(relMatrix)
       geo.deleteAttribute('uv')
-      if (!geo.index)
-        geo.setIndex(Array.from({ length: geo.getAttribute('position').count }, (_, i) => i))
-      const list = batches.get(part.material) ?? []
+      if (!geo.hasAttribute('normal'))
+        geo.computeVertexNormals()
+      let targetMat: Material = mat
+      if (mobile) {
+        const key = `${hasEmissive ? 'e' : 'n'}|${isDouble ? 'd' : 's'}`
+        targetMat = getMobileMat(key, hasEmissive, isDouble)
+        tempColor.copy(mat.color)
+        if (hasEmissive) {
+          emissiveTint.copy(mat.emissive).multiplyScalar(mat.emissiveIntensity ?? 0.7)
+          tempColor.lerp(emissiveTint, 0.55)
+        }
+        const count = geo.attributes.position.count
+        const colors = new Float32Array(count * 3)
+        for (let i = 0; i < count; i++)
+          tempColor.toArray(colors, i * 3)
+        geo.setAttribute('color', new Float32BufferAttribute(colors, 3))
+      }
+      const list = batches.get(targetMat) ?? []
       list.push(geo)
-      batches.set(part.material, list)
-      parent.remove(part)
+      batches.set(targetMat, list)
+      part.removeFromParent()
     }
     for (const [mat, geos] of batches) {
       const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos)
@@ -656,7 +711,7 @@ export function createScooter() {
         geos.forEach(geo => geo.dispose())
       const joined = new Mesh(merged, mat)
       joined.castShadow = joined.receiveShadow = true
-      parent.add(joined)
+      rigRoot.add(joined)
     }
   }
 

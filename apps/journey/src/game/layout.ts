@@ -449,6 +449,13 @@ export const divergenceMeterSpot = {
   radius: 2.4,
 } as const
 
+export const meadowTodoSpot = {
+  id: 'meadowTodo',
+  x: 52.8,
+  z: 3.9,
+  radius: 2.4,
+} as const
+
 export const divergenceReadings = [
   '1.048596',
   '0.571024',

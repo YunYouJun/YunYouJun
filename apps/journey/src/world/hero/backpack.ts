@@ -18,7 +18,8 @@ const round = (v: number, exponent: number) => sign(v) * abs(v) ** exponent
 function tape(m: Models, bag: Group, guide: XYZ[], width: number, padding: number, paint: string, horizontal = false) {
   const path = new CatmullRomCurve3(guide.map(p => new Vector3(...p)))
   const base = new Color(paint)
-  const rows = 28
+  const rows = m.mobile ? 14 : 28
+  const sides = m.mobile ? 8 : 16
   const axis = horizontal ? new Vector3(0, 0, 1) : new Vector3(1, 0, 0)
   const sections = Array.from({ length: rows + 1 }, (_, i) => {
     const dir = path.getTangent(i / rows)
@@ -26,7 +27,7 @@ function tape(m: Models, bag: Group, guide: XYZ[], width: number, padding: numbe
     const across = dir.cross(up)
     return { pos: path.getPoint(i / rows), across, up }
   })
-  const band = surface(rows, 16, (i, a, p, tint) => {
+  const band = surface(rows, sides, (i, a, p, tint) => {
     const { pos, across, up } = sections[i]
     p.copy(pos).addScaledVector(across, width * round(sin(a), 0.5)).addScaledVector(up, padding * round(cos(a), 0.5))
     const bound = abs(sin(a)) > 0.9
@@ -46,7 +47,14 @@ export function backpack(m: Models, body: Group) {
   const height = 0.265
   // A regular grid gives the weave a consistent scale across the flat faces.
   // Round the eight corners around a smaller box without stretching the yarn.
-  const fabricMesh = new BoxGeometry(width * 2, height * 2, 0.282, 49, 64, 21)
+  const fabricMesh = new BoxGeometry(
+    width * 2,
+    height * 2,
+    0.282,
+    m.mobile ? 18 : 49,
+    m.mobile ? 24 : 64,
+    m.mobile ? 9 : 21,
+  )
   const vertices = fabricMesh.attributes.position
   const tints: number[] = []
   const point = new Vector3()
@@ -71,12 +79,14 @@ export function backpack(m: Models, body: Group) {
   m.mesh(bag, fabricMesh, '#fff', [0, 0, 0])
 
   function piping(z: number, thickness: number, extension: number, colour: string) {
-    const trim = surface(6, 80, (i, a, p, c) => {
-      const ripple = extension + 0.004 * sin(Math.PI * i / 6)
+    const pipeRows = m.mobile ? 4 : 6
+    const pipeSides = m.mobile ? 32 : 80
+    const trim = surface(pipeRows, pipeSides, (i, a, p, c) => {
+      const ripple = extension + 0.004 * sin(Math.PI * i / pipeRows)
       const x = sign(sin(a)) * (width - radii.x) + sin(a) * (radii.x + ripple)
       const y = sign(cos(a)) * (height - radii.y) + cos(a) * (radii.y + ripple)
-      p.set(x * (1 - 0.036 * y / height), y, z + y / height * 0.009 - thickness * (i / 6 - 0.5))
-      c.set(colour).multiplyScalar(i === 1 || i === 5 ? 1.24 : 1)
+      p.set(x * (1 - 0.036 * y / height), y, z + y / height * 0.009 - thickness * (i / pipeRows - 0.5))
+      c.set(colour).multiplyScalar(i === 1 || i === pipeRows - 1 ? 1.24 : 1)
     })
     m.mesh(bag, trim, '#fff', [0, 0, 0])
   }
@@ -89,12 +99,14 @@ export function backpack(m: Models, body: Group) {
   // Recess the teeth between the two folded edges of the outer pocket.
   const seam = 0.02
   const edge = [cloudGrey, '#adadaa', graphite, '#2e3138', '#2e3138', graphite, cloudGrey]
-  m.mesh(bag, sheet(32, edge.length - 1, (u, v, p, c) => {
+  const seamCols = m.mobile ? 16 : 32
+  m.mesh(bag, sheet(seamCols, edge.length - 1, (u, v, p, c) => {
     const x = (u - 0.5) * 0.37
     p.set(x, seam + (0.5 - v) * 0.017, -0.148 + x * x * 0.12)
     c.set(edge[Math.round(v * (edge.length - 1))])
   }), '#fff', [0, 0, 0])
-  for (let i = -22; i <= 22; i++) {
+  const toothStep = m.mobile ? 2 : 1
+  for (let i = -22; i <= 22; i += toothStep) {
     const x = i * 0.008
     m.box(bag, i % 2 ? graphite : pewter, [x, seam - 0.001, -0.149 + x * x * 0.12], [0.004, 0.002, 0.001])
   }
@@ -124,12 +136,16 @@ export function backpack(m: Models, body: Group) {
   slider.name = 'PocketSlider'
   m.box(slider, '#292c32', [0, 0, 0], [0.028, 0.018, 0.015], 0.005)
   m.box(slider, steel, [0, 0, -0.009], [0.013, 0.008, 0.008], 0.003)
-  paint(m, slider, { line: 0.001 })
+  const sliderMesh = paint(m, slider, { line: 0.001 })
+  if (sliderMesh)
+    sliderMesh.castShadow = false
   const pull = group(slider, 0, 0, -0.013)
   pull.name = 'PocketPull'
   m.box(pull, '#25272e', [0, -0.024, 0], [0.013, 0.048, 0.007], 0.003)
   m.box(pull, pewter, [0, -0.009, -0.004], [0.005, 0.01, 0.002])
-  paint(m, pull, { line: 0.001 })
+  const pullMesh = paint(m, pull, { line: 0.001 })
+  if (pullMesh)
+    pullMesh.castShadow = false
 
   // The open section grows from the left stop to just behind the slider.
   // A single folded sheet runs from the dark lining over the lip to the shell.
@@ -145,13 +161,15 @@ export function backpack(m: Models, body: Group) {
     [0.053, 0.035, cloudGrey],
     [0.107, -0.012, pewter],
   ] as const
-  m.mesh(pocket, sheet(32, folds.length - 1, (u, v, p, c) => {
+  m.mesh(pocket, sheet(seamCols, folds.length - 1, (u, v, p, c) => {
     const [drop, depth, colour] = folds[Math.round(v * (folds.length - 1))]
     const arc = Math.sin(u * Math.PI)
     p.set((u - 1) * 0.29, -drop * arc, -depth * arc)
     c.set(colour).multiplyScalar(0.4 + 0.6 * arc)
   }), '#fff', [0, 0, 0])
-  paint(m, pocket, { line: 0, light: 0 })
+  const pocketMesh = paint(m, pocket, { line: 0, light: 0 })
+  if (pocketMesh)
+    pocketMesh.castShadow = false
 
   function zip(open: number, time: number) {
     slider.position.x = 0.135 - 0.29 * open

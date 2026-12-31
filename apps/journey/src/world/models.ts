@@ -1,4 +1,5 @@
 import type { BufferGeometry, Material, Object3D } from 'three'
+import type { QualityProfile } from './quality'
 import {
   BoxGeometry,
   Color,
@@ -13,6 +14,7 @@ import {
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { desktopQuality } from './quality'
 
 type Paint = string | Material
 type V3 = [number, number, number]
@@ -34,12 +36,19 @@ export function randomSource(seed: number) {
 // All rigid parts with solid colours can share a single material and draw.
 // Batch each joint separately so limbs remain free to rotate about their pivots.
 export class Models {
+  readonly mobile: boolean
   private cube = new BoxGeometry()
-  private orb = new SphereGeometry(1, 18, 12)
+  private orb: SphereGeometry
   private rock = new DodecahedronGeometry(1)
-  private rod = new CylinderGeometry(1, 1, 1, 9)
+  private rod: CylinderGeometry
   private paints = new Map<string, MeshLambertMaterial>()
   private coloured = new MeshLambertMaterial({ vertexColors: true })
+
+  constructor(readonly quality: QualityProfile = desktopQuality) {
+    this.mobile = quality.mobile
+    this.orb = new SphereGeometry(1, quality.sphereSegments[0], quality.sphereSegments[1])
+    this.rod = new CylinderGeometry(1, 1, 1, quality.cylinderSegments)
+  }
 
   paint(colour: string) {
     if (!this.paints.has(colour))
@@ -59,7 +68,7 @@ export class Models {
   box(parent: Object3D, paint: Paint, position: V3, size: V3, round = 0) {
     if (!round)
       return this.mesh(parent, this.cube, paint, position, size)
-    const mesh = this.mesh(parent, new RoundedBoxGeometry(...size, 2, round), paint, position)
+    const mesh = this.mesh(parent, new RoundedBoxGeometry(...size, this.quality.roundedSegments, round), paint, position)
     mesh.userData.ownedGeo = true
     return mesh
   }

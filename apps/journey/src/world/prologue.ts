@@ -220,7 +220,9 @@ function seasideOcean(m: Models, parent: Group) {
   }
   water.setAttribute('color', new Float32BufferAttribute(colours, 3))
   m.mesh(sea, water, '#3fa5d8', [0, -1.5, 0])
-  m.batch(sea)
+  const seaBatch = m.batch(sea)
+  if (seaBatch)
+    seaBatch.castShadow = false
 
   const waves = Array.from({ length: 3 }, (_, i) => {
     const path = Array.from({ length: 25 }, (_, j) => {

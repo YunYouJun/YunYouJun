@@ -1,6 +1,7 @@
 import type { Group } from 'three'
 import type { Journey } from '../game/journey'
 import type { Models } from './models'
+import type { QualityProfile } from './quality'
 import {
   BufferAttribute,
   BufferGeometry,
@@ -28,6 +29,7 @@ import {
   worldlineNodes,
 } from '../game/level'
 import { group, randomSource } from './models'
+import { desktopQuality } from './quality'
 
 /**
  * Float worldline branches above grass blades (0.14-0.41m) in the meadow
@@ -575,7 +577,7 @@ function sampleArc(sign: -1 | 1, maxAbsZ = 38.5) {
   return points
 }
 
-export function makeWorldlines(_m: Models, root: Group) {
+export function makeWorldlines(_m: Models, root: Group, quality: QualityProfile = desktopQuality) {
   const layer = group(root)
   layer.name = 'Worldlines'
   layer.userData.keepColor = true
@@ -617,10 +619,10 @@ export function makeWorldlines(_m: Models, root: Group) {
     placed.push({ id: branch.id, curve, baseLift, liftEnd: branch.liftEnd })
   }
 
-  // 96 drifting worldline starlight motes floating along the exact elevated 16 branches.
+  // Drifting worldline starlight motes floating along the exact elevated 16 branches.
   const rng = randomSource(202612)
   const moteGeo = new OctahedronGeometry(0.16, 0)
-  const motes = new InstancedMesh(moteGeo, moteMat, 96)
+  const motes = new InstancedMesh(moteGeo, moteMat, quality.worldlineMotes)
   const dummy = new Object3D()
   for (let i = 0; i < motes.count; i++) {
     const idx = i % placed.length

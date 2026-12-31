@@ -1,12 +1,12 @@
 import type { HairpinChoice } from './hairpins'
 import type { AchievementId, CoupletEntry, EasterEgg, HomeInteractId, InteractableId, VitalMoment, WorldlineEdgeId } from './level'
 import { pinAt } from './hairpins'
-import { aiCouplets, birthIsland, clamp, cottageBounds, cottageLocal, divergenceMeterCopy, divergenceMeterSpot, divergenceReadings, easterEggs, fieldStart, floorAt, githubAchievements, gradHollow, ground, homeInteractCopy, homeInteractSpots, homeSpawn, interactables, jumps, landmarks, meadowBounds, meadowWestWall, meadowWestWallSlope, memories, propsX, resolveHomeWalls, seaEdge, seaLevel, seaLimit, smooth, stars, start, stations, trailFacing, viewDirection, vitalDuration, vitalsEvents } from './level'
+import { aiCouplets, birthIsland, clamp, cottageBounds, cottageLocal, divergenceMeterCopy, divergenceMeterSpot, divergenceReadings, easterEggs, fieldStart, floorAt, githubAchievements, gradHollow, ground, homeInteractCopy, homeInteractSpots, homeSpawn, interactables, jumps, landmarks, meadowBounds, meadowTodoCopy, meadowTodoSpot, meadowWestWall, meadowWestWallSlope, memories, propsX, resolveHomeWalls, seaEdge, seaLevel, seaLimit, smooth, stars, start, stations, trailFacing, viewDirection, vitalDuration, vitalsEvents } from './level'
 
 export type Phase = 'trail' | 'turn' | 'meadow' | 'home'
-export type Effect = 'jump' | 'land' | 'star' | 'wind' | 'grow' | 'letter' | 'turn' | 'turnBack' | 'return' | 'discover' | 'change' | 'poke' | 'splash' | 'zip' | 'page' | 'tick' | 'mount' | 'dismount' | 'coin' | 'erhu' | 'door' | 'doorOut' | 'pin' | 'blocked' | 'travel'
+export type Effect = 'jump' | 'land' | 'star' | 'wind' | 'grow' | 'letter' | 'turn' | 'turnBack' | 'return' | 'discover' | 'change' | 'poke' | 'check' | 'splash' | 'zip' | 'page' | 'tick' | 'mount' | 'dismount' | 'coin' | 'erhu' | 'door' | 'doorOut' | 'pin' | 'blocked' | 'travel'
 export type Form = 'traveller' | 'xiaoyun' | 'cloud'
-export type ActiveInteractId = InteractableId | 'enterHome' | HomeInteractId | 'divergenceMeter'
+export type ActiveInteractId = InteractableId | 'enterHome' | HomeInteractId | 'divergenceMeter' | 'meadowTodo'
 export interface ActiveInteractable {
   id: ActiveInteractId
   x: number
@@ -228,6 +228,8 @@ export class Journey {
         return { id: 'enterHome', x: this.x, radius: 4, label: homeInteractCopy.enterHome.label }
       if (Math.hypot(divergenceMeterSpot.x - this.x, divergenceMeterSpot.z - this.z) <= divergenceMeterSpot.radius)
         return { id: 'divergenceMeter', x: divergenceMeterSpot.x, radius: divergenceMeterSpot.radius, label: divergenceMeterCopy.label }
+      if (Math.hypot(meadowTodoSpot.x - this.x, meadowTodoSpot.z - this.z) <= meadowTodoSpot.radius)
+        return { id: 'meadowTodo', x: meadowTodoSpot.x, radius: meadowTodoSpot.radius, label: meadowTodoCopy.label }
       return undefined
     }
     if (this.phase === 'home') {
@@ -638,6 +640,15 @@ export class Journey {
       this.effect('discover')
       return 'divergenceMeter'
     }
+    if (item.id === 'meadowTodo') {
+      this.showEgg('yunTodo', 5.0)
+      this.boundaryNotice = null
+      this.boundaryTimer = 0
+      this.pokes.set('meadowTodo', this.time)
+      this.colorPulse = 1
+      this.effect('check')
+      return 'meadowTodo'
+    }
     if (item.id === 'homeWatermelon' || item.id === 'homeSignature') {
       this.showEgg(item.id, 5.2)
       this.pokes.set(item.id, this.time)
@@ -752,6 +763,8 @@ export class Journey {
     this.colorPulse = Math.max(this.colorPulse, 0.95)
     if (item.id === 'firstFlight')
       this.effect('wind')
+    else if (item.id === 'yunTodo')
+      this.effect('check')
     else if (item.id !== 'hamster')
       this.effect('poke')
     return item.id

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Journey } from '../game/journey'
+import type { QualityProfile } from '../world/quality'
 import type { Art } from '../world/textures'
 import type { Xiaoyun } from '../world/xiaoyun'
 import {
@@ -25,6 +26,7 @@ import {
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { backdrop, disposeWorld } from '../world/art'
 import { FollowCamera } from '../world/camera'
+import { setTrailCullMargin, TRAIL_CULL_MARGIN } from '../world/cull'
 import { cloudUrl, makeFlight } from '../world/flight'
 import { makeHomeInterior } from '../world/homeInterior'
 import { makeMeadow } from '../world/meadow'
@@ -32,6 +34,7 @@ import { group, Models } from '../world/models'
 import { makePalette } from '../world/palette'
 import { makePlayer } from '../world/player'
 import { makePuppy } from '../world/puppy'
+import { AdaptivePixelRatio } from '../world/quality'
 import { makeStreetlights } from '../world/streetlights'
 import { makeTrail } from '../world/trail'
 
@@ -39,6 +42,7 @@ const props = defineProps<{
   game: Journey
   xiaoyun?: Xiaoyun
   art: Art
+  quality: QualityProfile
   paused: boolean
   bagOpen: boolean
   colorReveal: boolean
@@ -46,14 +50,15 @@ const props = defineProps<{
   reduced: boolean
 }>()
 const emit = defineEmits<{ step: [seconds: number], ready: [], openBag: [], bagReady: [], error: [err: unknown] }>()
-const { game, art } = props
+const { game, art, quality } = props
+setTrailCullMargin(quality.trailCullMargin)
 const canvas = ref<HTMLCanvasElement>()
 const scene = new Scene()
 const cam = new PerspectiveCamera(44, 1, 0.05, 175)
 const root = new Group()
 scene.add(root)
 const rig = new FollowCamera()
-const models = new Models()
+const models = new Models(quality)
 const trail = group(root)
 const meadow = group(root)
 const homeInterior = group(root)
@@ -81,22 +86,29 @@ function pickBag(x: number, y: number) {
 }
 defineExpose({ pickBag })
 
-const travel = makeTrail(models, trail, art)
-const { update: updateStreetlights, nearestLampPositions, mountMeadowLamps } = makeStreetlights(models, trail, art)
+const travel = makeTrail(models, trail, art, quality)
+const { update: updateStreetlights, nearestLampPositions, mountMeadowLamps } = makeStreetlights(models, trail, art, quality)
 const flightGroup = group(root)
-const { update: fly, plane } = makeFlight(models, flightGroup)
+const { update: fly, plane } = makeFlight(models, flightGroup, quality)
 let explore: ReturnType<typeof makeMeadow> | undefined
 let exploreHome: ReturnType<typeof makeHomeInterior> | undefined
 let updatePuppy: ReturnType<typeof makePuppy>['update'] | undefined
-const sun = new DirectionalLight('#ffefd2', 2.12)
+const sun = new DirectionalLight('#fff0d0', 2.24)
 sun.castShadow = true
-const shadowSize = typeof window !== 'undefined' && window.innerWidth > 900 ? 1536 : 1024
-sun.shadow.mapSize.set(shadowSize, shadowSize)
-Object.assign(sun.shadow.camera, { left: -10, right: 10, bottom: -10, top: 10, near: 0.3, far: 47 })
+sun.shadow.mapSize.set(quality.shadowSize, quality.shadowSize)
+sun.shadow.radius = quality.shadowRadius
+const frustum = quality.shadowFrustum
+Object.assign(sun.shadow.camera, { left: -frustum, right: frustum, bottom: -frustum, top: frustum, near: 0.3, far: 47 })
 sun.shadow.camera.updateProjectionMatrix()
 sun.shadow.bias = -0.00024
 sun.shadow.normalBias = 0.021
-const hemi = new HemisphereLight('#f2fbff', '#efe1db', 1.60)
+const sunOffset = new Vector3(6, 12, 5)
+const lightDir = sunOffset.clone().normalize()
+const lightRight = new Vector3(0, 1, 0).cross(lightDir).normalize()
+const lightUp = lightDir.clone().cross(lightRight)
+const snappedTarget = new Vector3()
+const texelSize = (2 * frustum) / quality.shadowSize
+const hemi = new HemisphereLight('#d8f0ff', '#f0d8c4', 1.48)
 const lampLightA = new PointLight('#ffc978', 0, 22, 1.15)
 const lampLightB = new PointLight('#ffc978', 0, 22, 1.15)
 const lampPosA = new Vector3()
@@ -104,11 +116,11 @@ const lampPosB = new Vector3()
 root.add(sun, sun.target, hemi, lampLightA, lampLightB)
 const fog = new Fog('#cbe7f6', 38, 104)
 scene.fog = fog
-const daySun = new Color('#ffefd2')
+const daySun = new Color('#fff0d0')
 const nightSun = new Color('#9ec4ff')
-const daySkyHemi = new Color('#f2fbff')
+const daySkyHemi = new Color('#d8f0ff')
 const nightSkyHemi = new Color('#305698')
-const dayGroundHemi = new Color('#efe1db')
+const dayGroundHemi = new Color('#f0d8c4')
 const nightGroundHemi = new Color('#131d36')
 const dayFog = new Color('#cbe7f6')
 const nightFog = new Color('#0e2148')
@@ -116,6 +128,15 @@ const dayClear = new Color('#408dde')
 const nightClear = new Color('#07122c')
 const scratchClear = new Color()
 let nightBlend = 0
+let lastNightBlend = -1
+let lastInHome: boolean | undefined
+const adaptiveDpr = new AdaptivePixelRatio(
+  quality.maxPixelRatio,
+  quality.minAdaptivePixelRatio,
+  quality.mobile,
+)
+let lastWidth = 1
+let lastHeight = 1
 const shade = new Mesh(new PlaneGeometry(1.29, 0.81), new MeshBasicMaterial({
   map: art.soft,
   color: '#241920',
@@ -125,7 +146,7 @@ const shade = new Mesh(new PlaneGeometry(1.29, 0.81), new MeshBasicMaterial({
 shade.rotation.x = -Math.PI / 2
 root.add(shade)
 const palette = makePalette(root, trail, meadow)
-const sky = backdrop(root, art, palette.uniforms)
+const sky = backdrop(root, art, palette.uniforms, quality)
 
 function ensurePuppy() {
   if (!updatePuppy)
@@ -134,7 +155,7 @@ function ensurePuppy() {
 
 function ensureMeadow() {
   if (!explore) {
-    explore = makeMeadow(models, meadow, art)
+    explore = makeMeadow(models, meadow, art, quality)
     mountMeadowLamps(meadow)
     palette.patch(meadow)
   }
@@ -172,7 +193,7 @@ function cancelWarmup() {
   warmId = 0
 }
 function scheduleWarmup() {
-  if (contextLost || !renderer)
+  if (contextLost || !renderer || !quality.eagerWarmup)
     return
   const runNext = (fn: () => void, idleTimeout: number, fallbackMs: number) => {
     if (typeof requestIdleCallback === 'function') {
@@ -224,8 +245,12 @@ function resize() {
   const parent = canvas.value.parentElement
   const width = Math.max(1, parent?.clientWidth || window.innerWidth)
   const height = Math.max(1, parent?.clientHeight || window.innerHeight)
+  lastWidth = width
+  lastHeight = height
   aspect = width / height
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65))
+  const baseDpr = Math.min(window.devicePixelRatio || 1, quality.maxPixelRatio)
+  adaptiveDpr.reset(baseDpr)
+  renderer.setPixelRatio(adaptiveDpr.current)
   renderer.setSize(width, height, false)
   invalidate()
 }
@@ -240,6 +265,13 @@ function render(now: number) {
   last = now
   const frame = ready ? Math.min(0.1, delta) : 0
   const dt = ready && !props.paused ? Math.min(0.15, delta) : 0
+  if (ready && !props.paused) {
+    const nextRatio = adaptiveDpr.sample(delta, now)
+    if (nextRatio !== null) {
+      renderer.setPixelRatio(nextRatio)
+      renderer.setSize(lastWidth, lastHeight, false)
+    }
+  }
   if (dt)
     emit('step', dt)
   const t = props.reduced ? 0 : game.time
@@ -248,15 +280,19 @@ function render(now: number) {
     ? nightTarget
     : MathUtils.damp(nightBlend, nightTarget, 2.8, frame || dt)
   const inHome = game.phase === 'home'
-  sun.color.copy(daySun).lerp(nightSun, nightBlend)
-  sun.intensity = inHome ? MathUtils.lerp(1.92, 0.95, nightBlend) : MathUtils.lerp(2.12, 1.22, nightBlend)
-  hemi.color.copy(daySkyHemi).lerp(nightSkyHemi, nightBlend)
-  hemi.groundColor.copy(dayGroundHemi).lerp(nightGroundHemi, nightBlend)
-  hemi.intensity = inHome ? MathUtils.lerp(1.75, 0.92, nightBlend) : MathUtils.lerp(1.60, 0.72, nightBlend)
-  fog.color.copy(dayFog).lerp(nightFog, nightBlend)
-  fog.near = inHome ? 60 : 38
-  fog.far = inHome ? 150 : 104
-  renderer.setClearColor(scratchClear.copy(dayClear).lerp(nightClear, nightBlend), 1)
+  if (inHome !== lastInHome || Math.abs(nightBlend - lastNightBlend) > 1e-4) {
+    lastInHome = inHome
+    lastNightBlend = nightBlend
+    sun.color.copy(daySun).lerp(nightSun, nightBlend)
+    sun.intensity = inHome ? MathUtils.lerp(1.92, 0.95, nightBlend) : MathUtils.lerp(2.24, 1.22, nightBlend)
+    hemi.color.copy(daySkyHemi).lerp(nightSkyHemi, nightBlend)
+    hemi.groundColor.copy(dayGroundHemi).lerp(nightGroundHemi, nightBlend)
+    hemi.intensity = inHome ? MathUtils.lerp(1.75, 0.92, nightBlend) : MathUtils.lerp(1.48, 0.72, nightBlend)
+    fog.color.copy(dayFog).lerp(nightFog, nightBlend)
+    fog.near = inHome ? 60 : 38
+    fog.far = inHome ? 150 : 104
+    renderer.setClearColor(scratchClear.copy(dayClear).lerp(nightClear, nightBlend), 1)
+  }
   updateStreetlights(game, t, inHome ? 0 : nightBlend)
   const lampPower = inHome ? 0 : 3.6 * nightBlend
   lampLightA.intensity = lampPower
@@ -266,11 +302,11 @@ function render(now: number) {
     lampLightA.position.set(lampPosA.x, lampPosA.y - 0.15, lampPosA.z + 0.85)
     lampLightB.position.set(lampPosB.x, lampPosB.y - 0.15, lampPosB.z + 0.85)
   }
-  if (!updatePuppy && (game.x > 16 || game.puppyAdopted || game.phase !== 'trail'))
+  if (!updatePuppy && (game.x > 10 || game.puppyAdopted || game.phase !== 'trail'))
     ensurePuppy()
   if (inHome)
     ensureHomeInterior()
-  else if (!explore && (game.x > 18 || game.phase !== 'trail'))
+  else if (!explore && (game.x > 16 || game.phase !== 'trail'))
     ensureMeadow()
   rig.update(cam, game, aspect, dt, props.reduced, props.watching)
   if (!inHome)
@@ -300,8 +336,16 @@ function render(now: number) {
     travel(game, t, dt)
   if (meadow.visible)
     explore?.(t, game, cam.position, rig.reveal, props.reduced)
-  sun.target.position.set(game.x, 0, game.z)
-  sun.position.set(game.x + 6, 12, game.z + 5)
+  snappedTarget.set(game.x, 0, game.z)
+  const u = Math.round(snappedTarget.dot(lightRight) / texelSize) * texelSize
+  const v = Math.round(snappedTarget.dot(lightUp) / texelSize) * texelSize
+  const w = snappedTarget.dot(lightDir)
+  sun.target.position
+    .copy(lightRight)
+    .multiplyScalar(u)
+    .addScaledVector(lightUp, v)
+    .addScaledVector(lightDir, w)
+  sun.position.copy(sun.target.position).add(sunOffset)
   const floor = game.floor
   shade.visible = Number.isFinite(floor)
   if (shade.visible) {
@@ -345,6 +389,8 @@ function onContextLost(event: Event) {
 
 function onContextRestored() {
   contextLost = false
+  lastNightBlend = -1
+  lastInHome = undefined
   last = 0
   invalidate()
 }
@@ -367,7 +413,7 @@ onMounted(() => {
   if (!el)
     return
   try {
-    renderer = new WebGLRenderer({ canvas: el, antialias: true, powerPreference: 'high-performance' })
+    renderer = new WebGLRenderer({ canvas: el, antialias: true, stencil: false, powerPreference: 'high-performance' })
     renderer.toneMapping = NoToneMapping
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = PCFShadowMap
@@ -399,6 +445,7 @@ onBeforeUnmount(() => {
   palette.dispose()
   sun.shadow.dispose()
   disposeWorld(root, art)
+  setTrailCullMargin(TRAIL_CULL_MARGIN)
   renderer?.dispose()
   renderer = undefined
 })

@@ -22,7 +22,7 @@ import trees from '../art/trees.webp'
 import valaxy from '../art/valaxy.png'
 import { smooth } from '../game/level'
 
-export async function loadArt(onProgress?: (loaded: number, total: number) => void) {
+export async function loadArt(onProgress?: (loaded: number, total: number) => void, anisotropy = 4) {
   const loader = new TextureLoader()
   const urls = [stone, flora, trees, keepsakes, grass, adv, valaxy, cook, together, element, plane, fantasyStarImg, elementUiSvg, pixiSvg, cocImg, cspImg, overwatchSvg, saiImg, ghArcticImg, ghPullSharkImg, ghStarstruckImg]
   let loaded = 0
@@ -30,7 +30,7 @@ export async function loadArt(onProgress?: (loaded: number, total: number) => vo
     urls.map(async (url) => {
       const texture = await loader.loadAsync(url)
       texture.colorSpace = SRGBColorSpace
-      texture.anisotropy = 4
+      texture.anisotropy = anisotropy
       onProgress?.(++loaded, urls.length)
       return texture
     }),

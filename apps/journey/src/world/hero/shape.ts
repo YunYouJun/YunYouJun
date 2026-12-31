@@ -32,10 +32,10 @@ export function surface(rows: number, sides: number, sample: Vertex) {
 
 type Ring = [y: number, width: number, depth: number, x?: number, z?: number, light?: number]
 
-export function tailor(paint: string, rings: Ring[], roundness = 0.8) {
+export function tailor(paint: string, rings: Ring[], roundness = 0.8, sides = 20) {
   const curve = (value: number) => Math.sign(value) * Math.abs(value) ** roundness
   const base = new Color(paint)
-  return surface(rings.length + 1, 20, (i, a, p, color) => {
+  return surface(rings.length + 1, sides, (i, a, p, color) => {
     const [y, w, d, x = 0, z = 0, light = 1] = rings[Math.max(0, Math.min(rings.length - 1, i - 1))]
     const rim = i && i <= rings.length ? 1 : 0.001
     p.set(x + rim * w * curve(Math.sin(a)), y, z + rim * d * curve(Math.cos(a)))

@@ -13,6 +13,7 @@ const trousers = '#242739'
 const boot = '#282a39'
 
 export function coat(m: Models, body: Group) {
+  const sides = m.mobile ? 12 : 20
   m.box(body, trousers, [0, 0.589, 0], [0.428, 0.177, 0.321], 0.081)
   m.mesh(body, tailor(jacket, [
     [0.578, 0.205, 0.148, 0, 0, 0.7],
@@ -24,7 +25,7 @@ export function coat(m: Models, body: Group) {
     [1.053, 0.254, 0.164],
     [1.113, 0.221, 0.151],
     [1.164, 0.107, 0.105, 0, 0, 0.6],
-  ], 0.65), '#fff', [0, 0, 0])
+  ], 0.65, sides), '#fff', [0, 0, 0])
   m.box(body, '#11131b', [0, 0.79, 0.181], [0.016, 0.367, 0.011])
   for (let i = 0; i < 4; i++)
     m.ball(body, '#85889c', [0.026, 0.653 + 0.079 * i, 0.184], [0.011, 0.011, 0.006], true)
@@ -64,6 +65,7 @@ function shoe(m: Models, foot: Group) {
 }
 
 export function limbs(m: Models, body: Group, k: number) {
+  const sides = m.mobile ? 12 : 20
   const side = k > 0 ? 'Left' : 'Right'
   const arm = group(body, k * 0.233, 1.044, 0)
   arm.name = `${side}UpperArm`
@@ -74,7 +76,7 @@ export function limbs(m: Models, body: Group, k: number) {
     [0.015, 0.108, 0.109],
     [0.063, 0.077, 0.074],
     [0.081, 0.024, 0.025],
-  ]), '#fff', [0, 0, 0])
+  ], 0.8, sides), '#fff', [0, 0, 0])
   const elbow = group(arm, k * 0.048, -0.205, -0.014)
   elbow.name = `${side}Forearm`
   m.mesh(elbow, tailor(jacket, [
@@ -83,7 +85,7 @@ export function limbs(m: Models, body: Group, k: number) {
     [-0.043, 0.097, 0.1],
     [0.018, 0.096, 0.097],
     [0.064, 0.047, 0.051],
-  ]), '#fff', [0, 0, 0])
+  ], 0.8, sides), '#fff', [0, 0, 0])
   m.beam(elbow, cuff, [-0.018 * k, -0.171, 0], [-0.019 * k, -0.217, 0], 0.079)
   const hand = group(elbow, -0.017 * k, -0.205, 0)
   hand.name = `${side}Hand`
@@ -96,7 +98,9 @@ export function limbs(m: Models, body: Group, k: number) {
     finger.rotation.z = -k * 0.23
     finger.rotation.x = (1.6 - j) * 0.17
   }
-  paint(m, hand, { line: 0.0035, ink: '#7a4c48', light: 0.16 })
+  const handMesh = paint(m, hand, { line: 0.0035, ink: '#7a4c48', light: 0.16 })
+  if (handMesh && m.mobile)
+    handMesh.castShadow = false
 
   const leg = group(body, k * 0.112, 0.6, 0)
   leg.name = `${side}Thigh`
@@ -106,7 +110,7 @@ export function limbs(m: Models, body: Group, k: number) {
     [-0.185, 0.106, 0.119],
     [-0.081, 0.114, 0.143],
     [0.016, 0.113, 0.147],
-  ]), '#fff', [0, 0, 0])
+  ], 0.8, sides), '#fff', [0, 0, 0])
   const knee = group(leg, 0, -0.229, 0)
   knee.name = `${side}Shin`
   m.mesh(knee, tailor(trousers, [
@@ -117,7 +121,7 @@ export function limbs(m: Models, body: Group, k: number) {
     [-0.02, 0.103, 0.113],
     [0.02, 0.108, 0.128],
     [0.069, 0.088, 0.09],
-  ]), '#fff', [0, 0, 0])
+  ], 0.8, sides), '#fff', [0, 0, 0])
   const foot = group(knee, 0, -0.265, 0)
   foot.name = `${side}Boot`
   shoe(m, foot)

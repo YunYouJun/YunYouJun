@@ -5,6 +5,7 @@ import type { Xiaoyun } from './xiaoyun'
 import { Color, InstancedMesh, MathUtils, Mesh, MeshBasicMaterial, Object3D, OctahedronGeometry, PlaneGeometry } from 'three'
 import { clamp, stations } from '../game/level'
 import { buildCloudAvatar } from './cloudAvatar'
+import { inTrailRange } from './cull'
 import { group } from './models'
 import { createScooter } from './scooter'
 import { buildTraveller } from './traveller'
@@ -17,7 +18,7 @@ export function makePlayer(m: Models, scene: Group, softShadow?: Texture, cloudU
   const cloudAvatar = buildCloudAvatar(m, root, cloudUrl)
   const greeting = group(scene, stations.yun + 3.14, 0.34, -0.68)
   greeting.rotation.y = -0.18
-  const scooter = createScooter()
+  const scooter = createScooter(m.mobile)
   const parked = group(scene)
   parked.name = 'ParkedScooter'
   parked.add(scooter.root)
@@ -132,7 +133,9 @@ export function makePlayer(m: Models, scene: Group, softShadow?: Texture, cloudU
         : MathUtils.damp(scooter.steering.rotation.y, 0.16, 8, frame || dt)
       parked.position.set(game.parked.x, game.parked.y, game.parked.z)
       parked.rotation.y = game.parked.facing
-      parked.visible = game.parked.phase === 'trail' ? game.x < 87 : game.x > 30
+      parked.visible = game.parked.phase === 'trail'
+        ? game.phase === 'trail' && inTrailRange(game.x, game.parked.x)
+        : game.phase === 'meadow'
       active.root.position.set(
         0,
         rideBlend * (active === cloudAvatar ? 0.1 : active === yun ? 0.115 : 0.135),

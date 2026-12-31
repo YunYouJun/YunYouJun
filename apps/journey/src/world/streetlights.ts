@@ -1,6 +1,7 @@
 import type { Group, Vector3 } from 'three'
 import type { Journey, Phase } from '../game/journey'
 import type { Models } from './models'
+import type { QualityProfile } from './quality'
 import type { Art } from './textures'
 import {
   AdditiveBlending,
@@ -21,6 +22,7 @@ import {
 import { floorAt, ground } from '../game/level'
 import { inTrailRange } from './cull'
 import { group, randomSource } from './models'
+import { desktopQuality } from './quality'
 
 const trailLampXs = [
   -107.6,
@@ -63,7 +65,7 @@ function makeLightConeGeometry() {
   return geo
 }
 
-export function makeStreetlights(m: Models, trailRoot: Group, art: Art) {
+export function makeStreetlights(m: Models, trailRoot: Group, art: Art, quality: QualityProfile = desktopQuality) {
   const iron = '#233245'
   const ironLight = '#34475e'
   const brass = '#f5c15d'
@@ -175,7 +177,7 @@ export function makeStreetlights(m: Models, trailRoot: Group, art: Art) {
     blending: AdditiveBlending,
     depthWrite: false,
   })
-  const fireflies = new InstancedMesh(new DodecahedronGeometry(1, 0), fireflyMat, 22)
+  const fireflies = new InstancedMesh(new DodecahedronGeometry(1, 0), fireflyMat, quality.fireflyCount)
   fireflies.userData.keepColor = true
   fireflies.frustumCulled = false
   fireflies.visible = false

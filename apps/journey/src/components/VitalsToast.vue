@@ -57,8 +57,8 @@ const showMpGhost = computed(() => !props.reduced && mpDropping.value && mpGhost
       </svg>
       <span class="tag hp">HP</span>
       <span class="track">
-        <span v-if="showHpGhost" class="ghost" :style="{ width: `${hpGhost}%` }" />
-        <span class="fill hp" :style="{ width: `${hpLive}%` }" />
+        <span v-if="showHpGhost" class="ghost" :style="{ transform: `scaleX(${hpGhost / 100})` }" />
+        <span class="fill hp" :style="{ transform: `scaleX(${hpLive / 100})` }" />
       </span>
       <span class="val">{{ Math.round(hpLive) }}</span>
     </div>
@@ -69,8 +69,8 @@ const showMpGhost = computed(() => !props.reduced && mpDropping.value && mpGhost
       </svg>
       <span class="tag mp">MP</span>
       <span class="track">
-        <span v-if="showMpGhost" class="ghost" :style="{ width: `${mpGhost}%` }" />
-        <span class="fill mp" :style="{ width: `${mpLive}%` }" />
+        <span v-if="showMpGhost" class="ghost" :style="{ transform: `scaleX(${mpGhost / 100})` }" />
+        <span class="fill mp" :style="{ transform: `scaleX(${mpLive / 100})` }" />
       </span>
       <span class="val">{{ Math.round(mpLive) }}</span>
     </div>
@@ -174,8 +174,10 @@ const showMpGhost = computed(() => !props.reduced && mpDropping.value && mpGhost
 .fill {
   position: absolute;
   inset: 0 auto 0 0;
+  width: 100%;
   height: 100%;
   border-radius: 999px;
+  transform-origin: left center;
 }
 
 .ghost {
@@ -217,11 +219,15 @@ const showMpGhost = computed(() => !props.reduced && mpDropping.value && mpGhost
 @media (max-width: 720px), (pointer: coarse) {
   .vitals-hud {
     bottom: calc(max(5dvh, env(safe-area-inset-bottom)) + clamp(70px, 16vmin, 94px));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: linear-gradient(145deg, rgba(8, 30, 58, 0.92), rgba(14, 46, 82, 0.88));
   }
 }
 
 @media (max-width: 700px) and (orientation: portrait) {
   .vitals-hud {
+    bottom: calc(max(5dvh, env(safe-area-inset-bottom)) + clamp(114px, 26vmin, 140px));
     min-width: 186px;
     padding: 7px 10px 6px;
     border-radius: 12px;

@@ -1,8 +1,8 @@
-import type { Group, Object3D } from 'three'
+import type { Group, MeshPhongMaterialParameters, MeshStandardMaterialParameters, Object3D } from 'three'
 import type { Journey } from '../game/journey'
 import type { Models } from './models'
 import type { Art } from './textures'
-import { CatmullRomCurve3, CircleGeometry, Color, CylinderGeometry, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, LatheGeometry, MeshBasicMaterial, MeshStandardMaterial, Path, PlaneGeometry, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3 } from 'three'
+import { CatmullRomCurve3, CircleGeometry, Color, CylinderGeometry, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, LatheGeometry, MeshBasicMaterial, MeshPhongMaterial, MeshStandardMaterial, Path, PlaneGeometry, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3 } from 'three'
 import { floorAt, propsX, smooth } from '../game/level'
 import { erhuDuration } from '../game/sound'
 import { inTrailRange } from './cull'
@@ -32,6 +32,34 @@ function trim<T extends Object3D>(part: T, keepColor = false) {
 
 function glass(color: string, opacity: number) {
   return new MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false })
+}
+
+function shinyMaterial(params: MeshStandardMaterialParameters, mobile: boolean): MeshStandardMaterial | MeshPhongMaterial {
+  if (!mobile)
+    return new MeshStandardMaterial(params)
+  const roughness = params.roughness ?? 0.5
+  const metalness = params.metalness ?? 0
+  const phong: MeshPhongMaterialParameters = {
+    shininess: Math.round((1 - roughness) * 90 + 15),
+    specular: metalness > 0.25 ? '#fff3d6' : '#333b48',
+  }
+  if (params.color !== undefined)
+    phong.color = params.color
+  if (params.vertexColors !== undefined)
+    phong.vertexColors = params.vertexColors
+  if (params.emissive !== undefined)
+    phong.emissive = params.emissive
+  if (params.emissiveIntensity !== undefined)
+    phong.emissiveIntensity = params.emissiveIntensity
+  if (params.transparent !== undefined)
+    phong.transparent = params.transparent
+  if (params.opacity !== undefined)
+    phong.opacity = params.opacity
+  if (params.depthWrite !== undefined)
+    phong.depthWrite = params.depthWrite
+  if (params.side !== undefined)
+    phong.side = params.side
+  return new MeshPhongMaterial(phong)
 }
 
 function stand(m: Models, root: Group, color = ink) {
@@ -312,7 +340,7 @@ function offerChoice(m: Models, root: Group) {
     m.mesh(board, arrow, color, [0, 0, 0])
     m.mesh(board, pebble, brass, [-0.304, 0, 0.087], [0.025, 0.025, 0.014])
     const body = m.batch(board)!
-    const paint = new MeshStandardMaterial({ vertexColors: true, roughness: 0.78 })
+    const paint = shinyMaterial({ vertexColors: true, roughness: 0.78 }, m.mobile)
     body.material = paint
     const logo = group(board, -0.046, 0, 0.086)
     if (!i) {
@@ -645,7 +673,7 @@ function nnrm(m: Models, root: Group) {
   m.batch(face)
   trim(lights, true)
   const lever = group(face, 0, -0.096, 0.089)
-  m.beam(lever, new MeshStandardMaterial({ color: '#c9d9ef', metalness: 0.38, roughness: 0.32 }), [0, 0, 0], [0, 0.105, 0.226], 0.033)
+  m.beam(lever, shinyMaterial({ color: '#c9d9ef', metalness: 0.38, roughness: 0.32 }, m.mobile), [0, 0, 0], [0, 0.105, 0.226], 0.033)
   m.box(lever, '#f59057', [0, 0.105, 0.226], [0.145, 0.135, 0.135], 0.06)
   let selected = 0
   let previous = 0
@@ -748,36 +776,120 @@ function saier(m: Models, root: Group) {
   }
 }
 
-function yunTodo(m: Models, root: Group) {
+export function buildYunTodoStand(m: Models, root: Group): (p: number, t: number, game?: Journey) => void {
+  const sky = '#1c84ff'
+  const cyan = '#33c9ff'
+  const doneGreen = '#34c759'
+  const ringIdle = '#9ab4cc'
+  const strikeColor = '#5b82a3'
+
+  // Warm Dot. wooden dock, terracotta-wood shell, cream bezel, amber antenna bead.
   m.box(root, wood, [0, 0.06, 0], [0.61, 0.12, 0.38], 0.052)
-  m.box(root, '#da9f6e', [0, 0.391, 0], [0.824, 0.621, 0.205], 0.098)
-  m.box(root, cream, [0, 0.391, 0.08], [0.782, 0.584, 0.108], 0.053)
-  m.beam(root, ink, [0.25, 0.67, 0], [0.273, 0.748, 0], 0.016)
-  m.mesh(root, bead, amber, [0.273, 0.748, 0], [0.043, 0.043, 0.043])
+  m.box(root, '#da9f6e', [0, 0.391, 0], [0.84, 0.64, 0.205], 0.098)
+  m.box(root, cream, [0, 0.391, 0.08], [0.796, 0.6, 0.108], 0.053)
+  m.beam(root, ink, [0.25, 0.68, 0], [0.273, 0.758, 0], 0.016)
+  m.mesh(root, bead, amber, [0.273, 0.758, 0], [0.043, 0.043, 0.043])
+
+  // 3D YunTodo sky-blue emblem mounted on the upper-left corner of the frame.
+  const emblem = group(root, -0.37, 0.67, 0.145)
+  emblem.rotation.z = 0.08
+  m.box(emblem, new MeshBasicMaterial({ color: sky }), [0, 0, 0], [0.16, 0.16, 0.046], 0.042)
+  m.box(emblem, new MeshBasicMaterial({ color: cyan }), [0, 0.052, 0.004], [0.132, 0.036, 0.042], 0.018)
+  m.beam(emblem, new MeshBasicMaterial({ color: '#d8f1ff' }), [-0.042, 0.002, 0.029], [-0.01, -0.032, 0.029], 0.014)
+  m.beam(emblem, new MeshBasicMaterial({ color: '#ffffff' }), [-0.012, -0.034, 0.033], [0.045, 0.034, 0.033], 0.014)
+  trim(emblem, true)
+
+  // E-ink display face.
   const display = group(root, 0, 0.391, 0.133)
-  m.box(display, '#fff9e9', [0, 0, 0], [0.7, 0.506, 0.039], 0.019)
-  const rows = [0.349, 0.245, 0.306].map((w) => {
-    const row = group(display, 0, 0, 0.026)
-    m.box(row, ink, [w / 2 - 0.122, 0, 0], [w, 0.032, 0.014])
-    const check = group(row, -0.232)
-    m.mesh(check, bead, jade, [0, 0, 0], [0.058, 0.058, 0.016])
-    m.beam(check, ivory, [-0.03, 0, 0.016], [-0.007, -0.022, 0.016], 0.009)
-    m.beam(check, ivory, [-0.012, -0.023, 0.016], [0.031, 0.022, 0.016], 0.009)
-    m.batch(check)
-    return { row, check }
-  })
-  const active = m.mesh(rows[2].row, bead, amber, [-0.232, 0, 0])
+  m.box(display, '#fff9e9', [0, 0, 0], [0.72, 0.524, 0.039], 0.019)
+
+  // Header indicator pill + progress bar track/fill.
+  m.box(display, new MeshBasicMaterial({ color: sky }), [-0.24, 0.194, 0.024], [0.095, 0.034, 0.012], 0.016)
+  m.box(display, '#dce6ef', [0.08, 0.194, 0.022], [0.44, 0.026, 0.01], 0.012)
+  const progressFill = m.box(display, new MeshBasicMaterial({ color: doneGreen }), [-0.14, 0.194, 0.026], [0.44, 0.026, 0.012], 0.012)
+  progressFill.userData.keepColor = true
   trim(display)
+
+  const rowWidths = [0.36, 0.27, 0.33, 0.29]
+  const rowYs = [0.105, 0.015, -0.075, -0.165]
+  const rows = rowWidths.map((w, i) => {
+    const row = group(display, 0, rowYs[i], 0.026)
+    const textX = w / 2 - 0.14
+    m.box(row, ink, [textX, 0, 0], [w, 0.03, 0.014], 0.008)
+
+    // Animated left-to-right strikethrough bar.
+    const strike = m.box(row, new MeshBasicMaterial({ color: strikeColor }), [textX - w / 2, 0, 0.012], [w + 0.02, 0.012, 0.008])
+    strike.userData.keepColor = true
+
+    // Idle checkbox ring/dot.
+    const ring = m.mesh(row, bead, ringIdle, [-0.228, 0, 0], [0.044, 0.044, 0.012])
+
+    // Popping checked badge + white checkmark strokes.
+    const check = group(row, -0.228, 0, 0.004)
+    m.mesh(check, bead, new MeshBasicMaterial({ color: doneGreen }), [0, 0, 0], [0.052, 0.052, 0.016])
+    m.beam(check, new MeshBasicMaterial({ color: '#ffffff' }), [-0.025, 0.001, 0.015], [-0.006, -0.019, 0.015], 0.008)
+    m.beam(check, new MeshBasicMaterial({ color: '#ffffff' }), [-0.01, -0.02, 0.017], [0.027, 0.02, 0.017], 0.008)
+    trim(check, true)
+
+    return { row, ring, check, strike, w, textX, baseY: rowYs[i] }
+  })
+
+  // 4 mini sparkle confetti beads popping above the frame on check cascade / poke.
+  const sparkleSpecs = [
+    { color: cyan, x: -0.24, dx: -0.14, dy: 0.22 },
+    { color: doneGreen, x: -0.08, dx: -0.05, dy: 0.28 },
+    { color: '#ff9500', x: 0.08, dx: 0.06, dy: 0.25 },
+    { color: '#ffe38f', x: 0.24, dx: 0.14, dy: 0.21 },
+  ] as const
+  const sparkles = sparkleSpecs.map((spec) => {
+    const mesh = m.mesh(root, bead, new MeshBasicMaterial({ color: spec.color }), [spec.x, 0.68, 0.13])
+    trim(mesh, true)
+    return { mesh, spec }
+  })
+
+  const cycleSeconds = 4.2
   return (p: number, t: number) => {
-    rows.forEach(({ row, check }, i) => {
-      const f = smooth((1 - p - i * 0.173) * 3.7)
-      const wave = Math.sin(Math.PI * f)
-      row.position.y = 0.149 * (1 - i) + wave * 0.027
-      check.visible = p ? f > 0 : i < 2
-      check.scale.setScalar(f + wave * 0.51)
+    const phase = (t % cycleSeconds) / cycleSeconds
+    const ambientReset = smooth((phase - 0.86) / 0.14)
+    let doneTotal = 0
+
+    rows.forEach(({ row, ring, check, strike, w, textX, baseY }, i) => {
+      const checkStart = i * 0.17 + 0.04
+      const ambientCheck = smooth((phase - checkStart) / 0.11) * (1 - ambientReset)
+      const pokeCheck = p > 0 ? smooth((1 - p - i * 0.13) * 3.8) : 0
+      const f = Math.max(p > 0 ? pokeCheck : ambientCheck, p > 0 ? 0.08 : 0)
+      const wave = Math.sin(Math.PI * Math.min(1, f))
+      doneTotal += f
+
+      row.position.y = baseY + wave * 0.02
+      check.visible = f > 0.04
+      check.scale.setScalar(f + wave * 0.42)
+      ring.visible = f < 0.72
+      ring.scale.set(0.044 * (1 - f * 0.35), 0.044 * (1 - f * 0.35), 0.012)
+
+      const s = Math.max(0.001, f)
+      strike.visible = f > 0.04
+      strike.scale.x = s
+      strike.position.x = (textX - w / 2 - 0.01) + ((w + 0.02) * s) / 2
     })
-    active.visible = !rows[2].check.visible
-    active.scale.setScalar(0.033 + 0.012 * Math.sin(t * 5))
+
+    const progress = Math.max(0.02, doneTotal / rows.length)
+    progressFill.scale.x = progress
+    progressFill.position.x = -0.14 + (0.44 * progress) / 2
+
+    const pulseBeat = phase < 0.75 ? Math.max(0, Math.sin(((phase * 4) % 1) * Math.PI)) * 0.45 : 0
+    const burst = p > 0 ? Math.sin(Math.PI * (1 - p)) : pulseBeat * 0.35
+    sparkles.forEach(({ mesh, spec }, i) => {
+      const life = p > 0 ? smooth((1 - p - i * 0.05) * 2.2) : ((phase * 4 + i * 0.12) % 1)
+      const spread = p > 0 ? Math.sin(Math.PI * Math.min(1, life)) : burst
+      mesh.visible = spread > 0.06
+      mesh.position.set(
+        spec.x + spec.dx * life,
+        0.69 + spec.dy * Math.sin(Math.PI * Math.min(1, life * 0.85)),
+        0.14 + (i % 2 === 0 ? 0.03 : -0.02),
+      )
+      mesh.scale.setScalar(Math.max(0.001, spread * (p > 0 ? 0.036 : 0.022)))
+    })
   }
 }
 
@@ -1341,7 +1453,7 @@ function rhinoBird(m: Models, root: Group) {
   m.mesh(badge, new TorusGeometry(0.332, 0.024, 8, 36), gold, [0, 0, 0.035])
   m.mesh(badge, new TorusGeometry(0.287, 0.012, 6, 36), '#1677FF', [0, 0, 0.056])
   m.batch(badge)
-  m.mesh(badge, new CylinderGeometry(0.277, 0.277, 0.014, 36), new MeshStandardMaterial({ color: '#1e80ff', roughness: 0.24 }), [0, 0, 0.054]).rotation.x = Math.PI / 2
+  m.mesh(badge, new CylinderGeometry(0.277, 0.277, 0.014, 36), shinyMaterial({ color: '#1e80ff', roughness: 0.24 }, m.mobile), [0, 0, 0.054]).rotation.x = Math.PI / 2
   const rhino = group(badge, 0, 0, 0.076)
   const white = '#ffffff'
   m.ball(rhino, white, [-0.057, -0.036, 0], [0.155, 0.098, 0.035])
@@ -1620,17 +1732,17 @@ function emeraldTrophy(yaw: number) {
     trophy.rotation.y = yaw
 
     // Celadon jade optical inner core matching the storybook palette without IBL.
-    const coreMat = new MeshStandardMaterial({
+    const coreMat = shinyMaterial({
       color: '#1f7a54',
       emissive: '#0c3b28',
       emissiveIntensity: 0.08,
       roughness: 0.28,
       metalness: 0.05,
-    })
+    }, m.mobile)
     m.box(trophy, coreMat, [0, 0.118, 0], [0.215, 0.185, 0.215], 0.008)
 
     // Subtle embedded frosted-silver/mint circular magnets inside the acrylic block.
-    const magnetMat = new MeshStandardMaterial({
+    const magnetMat = shinyMaterial({
       color: '#d4eadf',
       emissive: '#1e4a38',
       emissiveIntensity: 0.08,
@@ -1638,7 +1750,7 @@ function emeraldTrophy(yaw: number) {
       metalness: 0.14,
       transparent: true,
       opacity: 0.72,
-    })
+    }, m.mobile)
     for (const my of [0.075, 0.16]) {
       const sideMag = m.mesh(trophy, new CylinderGeometry(0.032, 0.032, 0.014, 16), magnetMat, [-0.105, my, 0.01])
       sideMag.rotation.z = Math.PI / 2
@@ -1646,17 +1758,17 @@ function emeraldTrophy(yaw: number) {
     }
     const bottomMag = m.mesh(trophy, new CylinderGeometry(0.044, 0.044, 0.012, 18), magnetMat, [0, 0.025, 0])
     bottomMag.castShadow = false
-    const socket = m.mesh(trophy, new CylinderGeometry(0.066, 0.066, 0.012, 20), new MeshStandardMaterial({
+    const socket = m.mesh(trophy, new CylinderGeometry(0.066, 0.066, 0.012, 20), shinyMaterial({
       color: '#6ec49c',
       emissive: '#1c543b',
       emissiveIntensity: 0.08,
       roughness: 0.26,
       metalness: 0.1,
-    }), [0, 0.236, 0])
+    }, m.mobile), [0, 0.236, 0])
     socket.castShadow = false
 
     // Outer translucent celadon acrylic shell.
-    const shellMat = new MeshStandardMaterial({
+    const shellMat = shinyMaterial({
       color: '#3fae7a',
       emissive: '#12402c',
       emissiveIntensity: 0.07,
@@ -1665,7 +1777,7 @@ function emeraldTrophy(yaw: number) {
       transparent: true,
       opacity: 0.5,
       depthWrite: false,
-    })
+    }, m.mobile)
     const shell = trim(m.box(trophy, shellMat, [0, 0.118, 0], [0.265, 0.235, 0.265], 0.01))
     shell.renderOrder = 2
 
@@ -1682,13 +1794,13 @@ function emeraldTrophy(yaw: number) {
       trim(m.box(trophy, rimMat, [...pos], [...size]))
 
     // Warm matte-gold pedestal disc & minimalist standing figurine (low metalness since scene has no IBL).
-    const goldMat = new MeshStandardMaterial({
+    const goldMat = shinyMaterial({
       color: '#f2c95a',
       emissive: '#785610',
       emissiveIntensity: 0.18,
       metalness: 0.14,
       roughness: 0.38,
-    })
+    }, m.mobile)
     m.mesh(trophy, new CylinderGeometry(0.056, 0.058, 0.018, 20), goldMat, [0, 0.244, 0])
     for (const k of [-1, 1]) {
       m.box(trophy, goldMat, [k * 0.014, 0.305, 0], [0.016, 0.105, 0.018], 0.006)
@@ -1985,13 +2097,13 @@ function openArtFork(m: Models, root: Group) {
   const nightColor = new Color('#f2f5fa')
   const dayEmissive = new Color('#141720')
   const nightEmissive = new Color('#c4d3eb')
-  const ribbonMat = new MeshStandardMaterial({
+  const ribbonMat = shinyMaterial({
     color: dayColor.clone(),
     emissive: dayEmissive.clone(),
     emissiveIntensity: 0.14,
     roughness: 0.34,
     metalness: 0.12,
-  })
+  }, m.mobile)
   const tubeRadius = 0.021
   const mainPts: [number, number, number][] = [
     [-0.188, 0.095, 0],
@@ -2101,13 +2213,13 @@ function buildCodexEmblem(m: Models, parent: Group) {
     else
       out.copy(bot).lerp(mid, t * 2)
   })
-  const shellMat = new MeshStandardMaterial({
+  const shellMat = shinyMaterial({
     vertexColors: true,
     roughness: 0.34,
     metalness: 0.08,
     emissive: '#2e3660',
     emissiveIntensity: 0.16,
-  })
+  }, m.mobile)
   m.mesh(mark, geo, shellMat, [0, 0, 0])
 
   // Dark navy circular inset center.
@@ -2130,13 +2242,13 @@ function buildCodexEmblem(m: Models, parent: Group) {
 function buildClaudeEmblem(m: Models, parent: Group) {
   const mark = group(parent)
   // Terracotta starburst matching Claude's official #D97757 mark.
-  const burstMat = new MeshStandardMaterial({
+  const burstMat = shinyMaterial({
     color: '#d97757',
     emissive: '#6e2e1a',
     emissiveIntensity: 0.15,
     roughness: 0.38,
     metalness: 0.06,
-  })
+  }, m.mobile)
   m.mesh(mark, new CylinderGeometry(0.068, 0.068, 0.052, 20), burstMat, [0, 0, 0]).rotation.x = Math.PI / 2
   m.ball(mark, '#f0a384', [0, 0, 0.024], [0.036, 0.036, 0.016])
   const rayOffsets = [0.02, -0.05, 0.06, -0.03, 0.04, -0.06, 0.01, -0.04, 0.05, -0.02, 0.04, -0.05]
@@ -2188,13 +2300,13 @@ function buildGeminiEmblem(m: Models, parent: Group) {
       : new Color().copy(yellow).lerp(green, Math.min(1, -ny * 1.35 + 0.15))
     out.copy(leftBlend).lerp(blue, rightWeight)
   })
-  const starMat = new MeshStandardMaterial({
+  const starMat = shinyMaterial({
     vertexColors: true,
     roughness: 0.25,
     metalness: 0.08,
     emissive: '#1e3a6e',
     emissiveIntensity: 0.16,
-  })
+  }, m.mobile)
   m.mesh(mark, geo, starMat, [0, 0, 0])
 
   // Tiny companion pale-blue mini sparkle orbiting gently.
@@ -2326,7 +2438,7 @@ export function makeWorkEggs(m: Models, scene: Group, art?: Art): (game: Journey
     ['wxXiaowei', -0.76, kiosk],
     ['aiCodexClaude', -0.72, aiCodexClaude],
     ['aiGemini', -0.72, aiGemini],
-    ['yunTodo', -0.60, yunTodo],
+    ['yunTodo', -0.60, buildYunTodoStand],
     ['yunPad', -0.64, buildYunPadDiorama],
     ['bbq', -0.66, bbq],
     ['wxAward3', -0.68, emeraldTrophy(0.36)],

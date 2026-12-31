@@ -35,8 +35,10 @@ function depth(x: number, y: number, front = true) {
 }
 
 function face(m: Models, head: Group) {
-  const shell = surface(56, 84, (i, a, p, color) => {
-    const y = 0.014 - 0.333 * cos(i * PI / 56)
+  const faceRows = m.mobile ? 24 : 56
+  const faceSides = m.mobile ? 36 : 84
+  const shell = surface(faceRows, faceSides, (i, a, p, color) => {
+    const y = 0.014 - 0.333 * cos(i * PI / faceRows)
     const x = width(y) * sin(a)
     p.set(x, y, depth(x, y, cos(a) > 0))
     const cheek = exp(-(((abs(x) - 0.234) / 0.071) ** 2) - ((y + 0.183) / 0.033) ** 2)
@@ -63,7 +65,9 @@ function features(m: Models, head: Group) {
   eyes.name = 'Blink'
 
   function strip(parent: Group, side: number, offset: number, from: number, to: number, bottom: (u: number) => number, top: (u: number) => number, tint: string | ((v: number, u: number, c: Color) => void), rows = 2) {
-    const shape = sheet(26, rows, (u, v, p, color) => {
+    const cols = m.mobile ? 12 : 26
+    const segRows = m.mobile ? Math.max(1, rows > 2 ? Math.ceil(rows / 2) : rows) : rows
+    const shape = sheet(cols, segRows, (u, v, p, color) => {
       const t = side > 0 ? u : 1 - u
       const x = side * lerp(from, to, t)
       const y = lerp(bottom(t), top(t), v)
@@ -119,8 +123,12 @@ function features(m: Models, head: Group) {
   }
   stroke(lines, 1, 0.004, -0.012, 0.011, t => -0.176 + 0.006 * t, () => 0.0027, '#d98879')
   stroke(lines, 1, 0.004, -0.058, 0.061, t => -0.232 + 0.012 * (2 * t - 1) ** 2 + 0.009 * t, () => 0.0047, '#803d45')
-  paint(m, lines, { line: 0, light: 0 })
-  paint(m, eyes, { line: 0, light: 0 })
+  const linesMesh = paint(m, lines, { line: 0, light: 0 })
+  if (linesMesh)
+    linesMesh.castShadow = false
+  const eyesMesh = paint(m, eyes, { line: 0, light: 0 })
+  if (eyesMesh)
+    eyesMesh.castShadow = false
   return eyes
 }
 

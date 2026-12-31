@@ -2,12 +2,14 @@ import type { Group, PerspectiveCamera } from 'three'
 import type { Journey } from '../game/journey'
 import type { FollowCamera } from './camera'
 import type { Models } from './models'
+import type { QualityProfile } from './quality'
 import { BufferGeometry, Color, DodecahedronGeometry, DoubleSide, Float32BufferAttribute, InstancedMesh, MathUtils, MeshBasicMaterial, Object3D, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import cloudUrl from '../art/models/cloud.glb?url'
 import { fieldStart, propsX, smooth, start, stations } from '../game/level'
 import { group, randomSource } from './models'
 import { halo } from './parts'
+import { desktopQuality } from './quality'
 
 export { cloudUrl }
 
@@ -241,7 +243,13 @@ function littleCloud(m: Models, root: Group) {
     if (!cloud.visible)
       return
 
-    const recentPoke = [...game.pokes.values()].some(at => game.time - at >= 0 && game.time - at < 1.8)
+    let recentPoke = false
+    for (const at of game.pokes.values()) {
+      if (game.time - at >= 0 && game.time - at < 1.8) {
+        recentPoke = true
+        break
+      }
+    }
     const happy = game.prizeTimer > 0 || recentPoke || (game.found.size > 0 && game.phase === 'meadow') || game.colorPulse > 0.55
     const excited = (!game.grounded && !game.inSea) || game.windborne || (game.riding && game.run > 0.25)
     const surprised = game.inSea
@@ -293,12 +301,12 @@ function littleCloud(m: Models, root: Group) {
   }
 }
 
-export function makeFlight(m: Models, root: Group) {
+export function makeFlight(m: Models, root: Group, quality: QualityProfile = desktopQuality) {
   const { update: send, plane } = courier(m, root)
   const first = paperPlane(m, root)
   const float = littleCloud(m, root)
   const random = randomSource(2019)
-  const petals = new InstancedMesh(new DodecahedronGeometry(), new MeshBasicMaterial(), 42)
+  const petals = new InstancedMesh(new DodecahedronGeometry(), new MeshBasicMaterial(), quality.flightPetals)
   petals.frustumCulled = false
   root.add(petals)
   const transform = new Object3D()

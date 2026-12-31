@@ -125,7 +125,7 @@ export const paintShader = `
   vec3 wetPaint(vec3 ink, vec3 pigment, float mask) {
     float luma = dot(pigment, vec3(0.299, 0.587, 0.114));
     float room = 1.0 - smoothstep(0.65, 0.98, luma);
-    float edge = pow(4.0 * mask * (1.0 - mask), 2.5) * room;
+    float edge = pow(max(0.0, 4.0 * mask * (1.0 - mask)), 2.5) * room;
     float glint = uBurst * (1.0 - uBurst) * sin(uBurstRadius * 0.7 + mask * 6.283);
     return mix(ink, pigment, mask)
       + edge * glint * vec3(0.12, 0.025, -0.16)
@@ -135,16 +135,23 @@ export const paintShader = `
 
 const fragment = `
   if (uReveal > 0.0) {
-    vec3 p = vBloomWorld;
-    vec2 uv = (p.xz - vec2(44.0, -44.0)) / vec2(70.0, 88.0);
-    // Don't let a previous visit's brush strokes preempt the courier on replay.
-    float field = texture2D(uCanvas, uv).r * smoothstep(42.0, 44.0, p.x)
-                * smoothstep(0.65, 0.85, uBurst);
-    float colorMask = max(paintMask(p), field);
-    float luma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-    float tooth = sin(dot(vBloomWorld.xy * 18.0, vec2(12.9898, 78.233)));
-    vec3 ink = vec3(0.088, 0.094, 0.105) + 0.87 * luma + 0.014 * tooth;
-    gl_FragColor.rgb = wetPaint(ink, gl_FragColor.rgb, colorMask);
+    if (uBurst < 1.0) {
+      vec3 p = vBloomWorld;
+      float field = 0.0;
+      if (uBurst > 0.65) {
+        vec2 uv = (p.xz - vec2(44.0, -44.0)) / vec2(70.0, 88.0);
+        // Don't let a previous visit's brush strokes preempt the courier on replay.
+        field = texture2D(uCanvas, uv).r * smoothstep(42.0, 44.0, p.x)
+              * smoothstep(0.65, 0.85, uBurst);
+      }
+      float colorMask = max(paintMask(p), field);
+      if (colorMask < 0.999) {
+        float luma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
+        float tooth = sin(dot(vBloomWorld.xy * 18.0, vec2(12.9898, 78.233)));
+        vec3 ink = vec3(0.088, 0.094, 0.105) + 0.87 * luma + 0.014 * tooth;
+        gl_FragColor.rgb = wetPaint(ink, gl_FragColor.rgb, colorMask);
+      }
+    }
   }
 `
 

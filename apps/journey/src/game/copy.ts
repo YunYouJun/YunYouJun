@@ -89,7 +89,7 @@ export const interactables = [
   { id: 'puppy', x: propsX.puppy, radius: 1.15, label: '领养普通小狗' },
   { id: 'aiGemini', x: propsX.aiGemini, radius: 0.78, label: '看看 Gemini 彩蛋' },
   { id: 'akui', x: propsX.akui, radius: 0.65, label: '唤醒 ak-ui' },
-  { id: 'yunTodo', x: propsX.yunTodo, radius: 0.58, label: '划掉一条云待办' },
+  { id: 'yunTodo', x: propsX.yunTodo, radius: 0.58, label: '翻开云待办 · 未来清单' },
   { id: 'yunPad', x: propsX.yunPad, radius: 0.62, label: '躺床用云板写代码' },
   { id: 'bbq', x: propsX.bbq, radius: 0.62, label: '和室友烤一串圣诞烧烤' },
 ] as const
@@ -154,7 +154,7 @@ export const easterEggs: Partial<Record<typeof interactables[number]['id'], East
   },
   puppy: { title: '2026.05 · 普通小狗', text: '领养了「普通小狗」！戴着草莓贝雷帽和蓝色蝴蝶结，以后它会一直跟在你脚边走路啦。', href: normalPuppyUrl, hrefLabel: '捏捏普通小狗 ↗' },
   akui: { title: '小云梦工坊 #01 · ak-ui', text: '七年前咕掉的明日方舟风格 UI，2026 年用 AI 重新复活啦！' },
-  yunTodo: { title: '2026 · 云待办 YunTodo', text: '离线优先的跨端待办，还连上了桌面的 Dot. 墨水屏——把脑海里的灵感一条条收进清单再划掉。', href: 'https://todo.yunle.fun', hrefLabel: '打开云待办 ↗' },
+  yunTodo: { title: '2026 · 云待办 YunTodo', text: '离线优先的跨端待办，还连上了桌面的 Dot. 墨水屏——里面收着「不上班后想做的一百件事」和 108 个项目点子，准备未来一个个勾掉。', href: 'https://todo.yunle.fun', hrefLabel: '打开云待办 ↗' },
   yunPad: { title: '2026.12 · 云板 YunPad', text: '冬天冷得不想坐回书桌，干脆把 Mac 投屏到电视、手机当无线触控板和语音输入——躺着也能把代码写完！', href: 'https://pad.yunle.fun', hrefLabel: '了解云板 YunPad ↗' },
   bbq: { title: '2026.12 圣诞 · 大学室友烧烤局', text: '十一年前写下「舍不得室友」决定留下；2026 年圣诞节，我们又围在炭火炉边撸了一顿热气腾腾的烧烤。' },
 }
@@ -487,6 +487,10 @@ export const divergenceMeterCopy = {
       text: '「欺骗世界吧，去往未知的明天。」——2026 的年底，站在这片 3D 旷野里，下一段故事刚刚亮起暖橙色的光。',
     },
   ],
+} as const
+
+export const meadowTodoCopy = {
+  label: '翻开云待办 · 未来清单',
 } as const
 
 export const githubAchievements: Record<AchievementId, { title: string, short: string, tier: string, text: string, href: string, hrefLabel: string }> = {

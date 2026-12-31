@@ -29,9 +29,12 @@ import { choices } from './game/hairpins'
 import { useInput } from './game/input'
 import { computeFoldProgress, computeRevealDelayMs, introLeaveDurationMs, resolveIntroMode } from './game/intro'
 import { Journey } from './game/journey'
-import { cities, cityIndexAt, essay, fieldStart, gradHollow, ground, homeInteractSpots, homeVideoUrl, landmarks, memories, narrativeCopy, propsX, resolveMemory, stars, stations, storyStops, vitalDuration, worldlineCopy } from './game/level'
+import { cities, cityIndexAt, essay, fieldStart, gradHollow, ground, homeInteractSpots, homeVideoUrl, landmarks, meadowTodoSpot, memories, narrativeCopy, propsX, resolveMemory, stars, start, stations, storyStops, vitalDuration, worldlineCopy } from './game/level'
 import { Sounds } from './game/sound'
+import { detectQuality } from './world/quality'
 import { loadArt } from './world/textures'
+
+const quality = detectQuality()
 
 const sounds = new Sounds()
 const game = new Journey(event => sounds.play(event))
@@ -89,6 +92,7 @@ const previewStops = new Map([
   ['aicodex', propsX.aiCodexClaude],
   ['puppy', propsX.puppy - 0.5],
   ['aigemini', propsX.aiGemini],
+  ['yuntodo', propsX.yunTodo],
   ['yunpad', propsX.yunPad],
   ['bbq', propsX.bbq],
   ['year', stations.yearbook + 0.47],
@@ -98,6 +102,17 @@ const previewStops = new Map([
 const previewX = previewStops.get(preview ?? '')
 if (preview === 'meadow') {
   game.toMeadow(true)
+}
+else if (preview === 'meadowtodo') {
+  game.toMeadow(false)
+  game.x = meadowTodoSpot.x - 1.9
+  game.z = meadowTodoSpot.z - 1.9
+  game.y = ground(game.x, game.z)
+  game.yaw = Math.atan2(meadowTodoSpot.z - game.z, meadowTodoSpot.x - game.x)
+  game.pitch = 0.16
+  game.facing = game.yaw
+  game.orbited = true
+  game.meadowTime = 10
 }
 else if (preview === 'peach') {
   game.toMeadow(true)
@@ -165,6 +180,10 @@ const bagReady = ref(false)
 const theatreOpen = ref(false)
 const theatreStatus = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
 const theatreComponent = shallowRef<Component>()
+const todoOpen = ref(false)
+const todoStatus = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
+const todoComponent = shallowRef<Component>()
+const todoSource = shallowRef<'yunTodo' | 'meadowTodo'>('yunTodo')
 const interactBtn = ref<HTMLButtonElement>()
 const titleRef = ref<InstanceType<typeof TitleCalligraphy>>()
 const worldReady = ref(false)
@@ -254,8 +273,10 @@ const openSourceBonusPrizes = [
 ] as const
 const prizeAmount = ref(game.prizeAmount)
 const prizeLabel = ref(game.prizeLabel)
-const prizeTimer = ref(game.prizeTimer)
+const prizeActive = ref(game.prizeTimer > 0)
 const prizeSeq = ref(game.prizeSeq)
+let lastFanVoiceRatio = -1
+let yunInvited = false
 const fanActive = ref(game.fanActive)
 const fanHint = ref(game.fanHint > 0)
 const fanTalking = ref(false)
@@ -345,6 +366,7 @@ const inHome = computed(() => phase.value === 'home')
 const openWorld = computed(() => meadow.value || inHome.value)
 const turning = computed(() => phase.value === 'turn')
 const theatreVisible = computed(() => theatreOpen.value && !paused.value && !hidden.value && !turning.value)
+const todoVisible = computed(() => todoOpen.value && !paused.value && !hidden.value && !turning.value)
 const isYun = computed(() => form.value === 'xiaoyun')
 const isCloud = computed(() => form.value === 'cloud')
 const boundaryNote = computed(() =>
@@ -391,7 +413,7 @@ const directions = [
   { label: 'D', action: 'right', name: '向右' },
 ] as const
 const { read, reset, down, move, up, stick } = useInput(game, {
-  active: () => entered.value && !paused.value && !hidden.value && !theatreOpen.value,
+  active: () => entered.value && !paused.value && !hidden.value && !theatreOpen.value && !todoOpen.value,
   pause: togglePause,
   toggleBag,
   pickBag: (x, y) => world.value?.pickBag(x, y),
@@ -411,8 +433,13 @@ function takeOver() {
 
 function syncTrailVital() {
   if (game.vital && game.vital.id !== 'home') {
-    trailVital.value = game.vital
-    trailVitalTimer.value = game.vitalTimer
+    const changed = trailVital.value !== game.vital
+    if (changed)
+      trailVital.value = game.vital
+    const duration = vitalDuration(game.vital)
+    const quantized = Math.round(game.vitalTimer * 30) / 30
+    if (changed || (trailVitalTimer.value !== quantized && (trailVitalTimer.value <= duration + 0.05 || quantized < trailVitalTimer.value)))
+      trailVitalTimer.value = quantized
   }
   else if (trailVital.value) {
     if (game.phase !== 'trail' || memories[game.chapter].x !== trailVital.value.x || game.time === 0)
@@ -422,6 +449,30 @@ function syncTrailVital() {
   }
 }
 
+function syncInteractable() {
+  const next = game.interactable
+  const prev = interactable.value
+  if (next?.id !== prev?.id || next?.label !== prev?.label || next?.x !== prev?.x)
+    interactable.value = next
+}
+
+function syncEgg() {
+  const next = game.egg
+  const prev = egg.value
+  if (
+    next?.title !== prev?.title
+    || next?.text !== prev?.text
+    || next?.href !== prev?.href
+    || next?.hrefLabel !== prev?.hrefLabel
+    || next?.couplet?.ink !== prev?.couplet?.ink
+  ) {
+    egg.value = next
+  }
+  const quantized = Math.round(game.eggProgress * 60) / 60
+  if (eggProgress.value !== quantized)
+    eggProgress.value = quantized
+}
+
 function watch(fromStart: boolean) {
   reset()
   takeOver()
@@ -429,6 +480,7 @@ function watch(fromStart: boolean) {
     sounds.stop()
     trailVital.value = null
     game.restart()
+    furthest.value = game.furthest
     step(0)
     titleSnap.value = false
     titleResetSeq.value++
@@ -482,6 +534,8 @@ function finishEnter() {
   setThemeColor(nightMode.value ? '#07122c' : '#3688df')
   if (preview === 'year')
     openBook()
+  if (!quality.mobile || game.x > stations.yun - 35 || game.unlocked || game.phase !== 'trail')
+    void inviteYun()
 }
 
 async function beginLeave() {
@@ -521,11 +575,14 @@ loadArt((loaded, total) => {
   textureTotal.value = total
   if (!failed.value && introPhase.value === 'paper')
     introPhase.value = 'folding'
-}).then((value) => {
+}, quality.anisotropy).then((value) => {
   art.value = value
 }).catch(error)
 
 async function inviteYun(transformOnLoad = false) {
+  if (yunInvited && !unavailable.value)
+    return
+  yunInvited = true
   unavailable.value = false
   try {
     const { loadXiaoyun } = await import('./world/xiaoyun')
@@ -537,6 +594,7 @@ async function inviteYun(transformOnLoad = false) {
   }
   catch {
     // Keep the trail playable even if the optional model failed to arrive.
+    yunInvited = false
     unavailable.value = true
   }
 }
@@ -547,7 +605,8 @@ function onReady() {
   worldReady.value = true
   introPhase.value = 'ready'
   sounds.preloadTurnAudio()
-  void inviteYun(preview === 'xiaoyun')
+  if (preview === 'xiaoyun')
+    void inviteYun(true)
   const delay = computeRevealDelayMs(performance.now() - introStartAt, introMode)
   if (delay <= 0)
     void beginLeave()
@@ -559,7 +618,7 @@ function transform() {
   if (!game.unlocked || game.phase === 'turn')
     return
   takeOver()
-  if (unavailable.value && game.unlocked) {
+  if (!xiaoyun.value && (unavailable.value || !yunInvited) && game.unlocked) {
     void inviteYun(true)
     return
   }
@@ -646,6 +705,55 @@ function closeTheatre(restoreFocus = true) {
   }
 }
 
+async function openTodoOverlay(source: 'yunTodo' | 'meadowTodo' = todoSource.value) {
+  todoSource.value = source
+  reset()
+  unlock()
+  sounds.play('page')
+  todoOpen.value = true
+  if (todoComponent.value) {
+    todoStatus.value = 'ready'
+    return
+  }
+  todoStatus.value = 'loading'
+  try {
+    const mod = await import('./components/yuntodo/YunTodoBoard.vue')
+    todoComponent.value = mod.default
+    if (todoOpen.value)
+      todoStatus.value = 'ready'
+  }
+  catch {
+    if (todoOpen.value)
+      todoStatus.value = 'error'
+  }
+}
+
+function closeTodo(restoreFocus = true) {
+  if (!todoOpen.value)
+    return
+  if (!paused.value && !hidden.value)
+    sounds.play('page')
+  todoOpen.value = false
+  todoStatus.value = 'idle'
+  if (restoreFocus) {
+    nextTick(() => {
+      interactBtn.value?.focus({ preventScroll: true })
+    })
+  }
+}
+
+function handleTodoCheck(checked: boolean) {
+  unlock()
+  sounds.play(checked ? 'check' : 'tick')
+  game.pokes.set(todoSource.value, game.time)
+  game.colorPulse = Math.max(game.colorPulse, checked ? 0.72 : 0.4)
+}
+
+function handleTodoSound(kind: 'tick' | 'page') {
+  unlock()
+  sounds.play(kind)
+}
+
 function interact() {
   if (!game.interactable)
     return
@@ -669,17 +777,18 @@ function interact() {
     cloudObtained.value = game.cloudObtained
     riding.value = game.riding
     interactable.value = game.interactable
-    egg.value = game.egg
-    eggProgress.value = game.eggProgress
+    syncEgg()
     syncEggPause()
     prizeAmount.value = game.prizeAmount
     prizeLabel.value = game.prizeLabel
-    prizeTimer.value = game.prizeTimer
+    prizeActive.value = game.prizeTimer > 0
     prizeSeq.value = game.prizeSeq
     if (hit === 'galacean')
       titleReplaySeq.value++
     if (hit === 'theatre')
       void openTheatreOverlay()
+    if (hit === 'yunTodo' || hit === 'meadowTodo')
+      void openTodoOverlay(hit)
   }
 }
 
@@ -790,8 +899,18 @@ function step(dt: number) {
   seaNotice.value = game.seaNotice > 0
   activeCity.value = cityIndexAt(game.phase, game.x)
   reachedCity.value = cityIndexAt(game.phase, game.furthest)
-  furthest.value = game.furthest
-  titleVisibility.value = titleVisibilityAt(game.x, game.phase)
+  if (
+    Math.abs(game.furthest - furthest.value) >= 0.01
+    || game.furthest === start
+    || game.furthest === stations.yearbook
+  ) {
+    furthest.value = game.furthest
+  }
+  const nextTitleVis = titleVisibilityAt(game.x, game.phase)
+  if (Math.abs(nextTitleVis - titleVisibility.value) >= 0.005 || nextTitleVis === 0 || nextTitleVis === 1)
+    titleVisibility.value = nextTitleVis
+  if (!yunInvited && entered.value && (game.x > stations.yun - 35 || game.unlocked || game.phase !== 'trail'))
+    void inviteYun()
   const nextCity = activeCity.value
   if (cityBannerTimer > 0) {
     cityBannerTimer = Math.max(0, cityBannerTimer - dt)
@@ -808,28 +927,49 @@ function step(dt: number) {
   nightUnlocked.value = game.furthest >= stations.toggle || game.unlocked
   prizeAmount.value = game.prizeAmount
   prizeLabel.value = game.prizeLabel
-  prizeTimer.value = game.prizeTimer
+  prizeActive.value = game.prizeTimer > 0
   prizeSeq.value = game.prizeSeq
   fanActive.value = game.fanActive
   fanHint.value = game.fanHint > 0
-  setFanVoiceSpeed(game.fanActive ? Math.max(1, game.fanSpeed) / 3 : 0)
+  const fanRatio = game.fanActive ? Math.max(1, game.fanSpeed) / 3 : 0
+  if (fanRatio !== lastFanVoiceRatio) {
+    lastFanVoiceRatio = fanRatio
+    setFanVoiceSpeed(fanRatio)
+  }
   if (memories[game.chapter].x !== stations.decision || game.stayed)
     refused.value = false
   posted.value = game.posted && game.x >= stations.envelope
   action.value = game.prompt?.action
-  interactable.value = game.interactable
+  syncInteractable()
   cooked.value = game.x >= stations.cook - 2.55
-  count.value = game.collected.filter(Boolean).length
-  if (game.collected.some((v, i) => v !== earnedBadges.value[i]))
+  let collectedCount = 0
+  let badgesChanged = false
+  for (let i = 0; i < game.collected.length; i++) {
+    if (game.collected[i])
+      collectedCount++
+    if (game.collected[i] !== earnedBadges.value[i])
+      badgesChanged = true
+  }
+  if (count.value !== collectedCount)
+    count.value = collectedCount
+  if (badgesChanged)
     earnedBadges.value = [...game.collected]
   location.value = game.landmark
-  egg.value = game.egg
-  eggProgress.value = game.eggProgress
+  syncEgg()
   if (!game.eggId && (eggHovered || eggFocused || eggPaused.value))
     clearEggPause()
   boundaryNotice.value = game.boundaryNotice
-  vital.value = game.vital
-  vitalTimer.value = game.vitalTimer
+  if (vital.value !== game.vital)
+    vital.value = game.vital
+  if (game.vital) {
+    const quantizedVital = Math.round(game.vitalTimer * 30) / 30
+    const duration = vitalDuration(game.vital)
+    if (vitalTimer.value !== quantizedVital && (vitalTimer.value <= duration + 0.05 || quantizedVital < vitalTimer.value))
+      vitalTimer.value = quantizedVital
+  }
+  else if (vitalTimer.value !== 0) {
+    vitalTimer.value = 0
+  }
   syncTrailVital()
   recovering.value = game.recovering > 0
   found.value = game.found.size
@@ -912,6 +1052,10 @@ function togglePause() {
     closeTheatre()
     return
   }
+  if (todoOpen.value) {
+    closeTodo()
+    return
+  }
   reset()
   paused.value = !paused.value
   if (paused.value) {
@@ -935,7 +1079,7 @@ function togglePause() {
 }
 
 function toggleBag() {
-  if (!entered.value || hidden.value || bookOpen.value || theatreOpen.value)
+  if (!entered.value || hidden.value || bookOpen.value || theatreOpen.value || todoOpen.value)
     return
   if (bagOpen.value) {
     togglePause()
@@ -955,6 +1099,8 @@ function toggleBag() {
 function openBook() {
   if (theatreOpen.value)
     closeTheatre(false)
+  if (todoOpen.value)
+    closeTodo(false)
   bookOpen.value = true
   if (!paused.value) {
     togglePause()
@@ -967,11 +1113,13 @@ function openBook() {
 
 function travelTo(x: number) {
   closeTheatre(false)
+  closeTodo(false)
   takeOver()
   sounds.stop()
   trailVital.value = null
   titleSnap.value = true
   game.visit(x)
+  furthest.value = game.furthest
   lastCityIndex = cityIndexAt(game.phase, game.x)
   cityBanner.value = null
   cityBannerTimer = 0
@@ -1017,6 +1165,7 @@ function replay(preview: boolean) {
     game.restart()
   }
   lastCityIndex = cityIndexAt(game.phase, game.x)
+  furthest.value = game.furthest
   cityBanner.value = null
   cityBannerTimer = 0
   step(0)
@@ -1033,6 +1182,7 @@ function replay(preview: boolean) {
 
 function skipToMeadow(closePause = false) {
   closeTheatre(false)
+  closeTodo(false)
   takeOver()
   reset()
   sounds.stop()
@@ -1040,6 +1190,7 @@ function skipToMeadow(closePause = false) {
   usedShortcut = true
   titleSnap.value = true
   game.toMeadow(true)
+  furthest.value = game.furthest
   lastCityIndex = cityIndexAt(game.phase, game.x)
   cityBanner.value = null
   cityBannerTimer = 0
@@ -1085,14 +1236,14 @@ function visibility() {
   if (hidden.value) {
     clearEggPause()
     reset()
-    if (theatreOpen.value)
+    if (theatreOpen.value || todoOpen.value)
       sounds.pause()
     else if (!paused.value && !playback.value)
       togglePause()
     else
       sounds.pause()
   }
-  else if (playback.value || theatreOpen.value) {
+  else if (playback.value || theatreOpen.value || todoOpen.value) {
     unlock()
   }
 }
@@ -1116,7 +1267,7 @@ onUnmounted(() => {
   >
     <div v-if="art && !failed" class="scene">
       <World
-        ref="world" :art="art" :game="game" :xiaoyun="xiaoyun" :paused="paused || hidden || !entered" :bag-open="bagOpen"
+        ref="world" :art="art" :game="game" :quality="quality" :xiaoyun="xiaoyun" :paused="paused || hidden || !entered" :bag-open="bagOpen"
         :color-reveal="colorReveal" :watching="!!playback" :reduced="reduced" @step="step" @ready="onReady"
         @open-bag="toggleBag" @bag-ready="bagReady = true" @error="error"
       />
@@ -1209,7 +1360,7 @@ onUnmounted(() => {
         :moment="activeVital" :elapsed="activeVitalTimer" :reduced="reduced" :meadow="meadow"
       />
       <PrizePop
-        v-if="prizeTimer > 0 && !turning && !openWorld && !bareCapture"
+        v-if="prizeActive && !turning && !openWorld && !bareCapture"
         :key="prizeSeq"
         :seq="prizeSeq"
         :amount="prizeAmount"
@@ -1219,7 +1370,7 @@ onUnmounted(() => {
       />
 
       <nav v-if="!cleanCapture" class="tools" aria-label="游戏选项">
-        <div v-if="!meadow && !turning" class="score" :aria-label="`已收集 ${count} 枚 GitHub 成就，共 ${stars.length} 枚`">
+        <div v-if="!openWorld && !turning" class="score" :aria-label="`已收集 ${count} 枚 GitHub 成就，共 ${stars.length} 枚`">
           <span class="score-badges" aria-hidden="true">
             <img
               v-for="(badge, i) in badgeAssets"
@@ -1316,7 +1467,7 @@ onUnmounted(() => {
       <div v-if="fanAhVisible && !turning && !meadow && !bareCapture" class="fan-ah-bubble" role="status">
         啊—啊—啊—啊——
       </div>
-      <footer v-if="!turning && !theatreOpen && !cleanCapture" class="controls">
+      <footer v-if="!turning && !theatreOpen && !todoOpen && !cleanCapture" class="controls">
         <div v-if="showBottomDock" class="bottom-dock" :class="{ 'with-action': Boolean(action) }">
           <div
             v-if="egg"
@@ -1480,6 +1631,27 @@ onUnmounted(() => {
             重试
           </button>
           <button type="button" @click="closeTheatre()">
+            关闭
+          </button>
+        </div>
+      </section>
+      <component
+        :is="todoComponent"
+        v-if="todoOpen && todoComponent && todoStatus === 'ready'"
+        v-show="todoVisible"
+        :active="todoVisible" :reduced="reduced"
+        @check="handleTodoCheck" @sound="handleTodoSound" @close="closeTodo()"
+      />
+      <section
+        v-else-if="todoVisible"
+        class="theatre-fallback" role="status" @pointerdown.stop
+      >
+        <p>{{ todoStatus === 'error' ? '云待办清单加载失败，可以重试或先继续旅程。' : '正在打开云待办清单…' }}</p>
+        <div class="theatre-fallback__actions">
+          <button v-if="todoStatus === 'error'" type="button" @click="openTodoOverlay(todoSource)">
+            重试
+          </button>
+          <button type="button" @click="closeTodo()">
             关闭
           </button>
         </div>

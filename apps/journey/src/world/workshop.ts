@@ -1,19 +1,21 @@
 import type { Group, Texture } from 'three'
 import type { Journey } from '../game/journey'
 import type { Models } from './models'
+import type { QualityProfile } from './quality'
 import type { Art } from './textures'
 import { Color, MathUtils, MeshBasicMaterial, PlaneGeometry } from 'three'
 import { smooth, stations } from '../game/level'
 import { inTrailRange } from './cull'
 import { group } from './models'
+import { desktopQuality } from './quality'
 
 const wood = '#92563a'
 const blue = '#398de4'
 const ink = '#244462'
 const pearl = '#fffcf3'
 
-export function emblem(m: Models, stage: Group, map: Texture, y: number, z: number, size: number) {
-  const material = new MeshBasicMaterial({ map, alphaTest: 0.36, alphaToCoverage: true })
+export function emblem(m: Models, stage: Group, map: Texture, y: number, z: number, size: number, alphaToCoverage = true) {
+  const material = new MeshBasicMaterial({ map, alphaTest: 0.36, alphaToCoverage })
   const sign = m.mesh(stage, new PlaneGeometry(size, size), material, [0, y, z])
   sign.castShadow = false
   return sign
@@ -33,10 +35,10 @@ function browserFrame(m: Models, scene: Group, x: number, y: number) {
 
 // The notification emerges from the top-right of the window when the
 // player jumps onto the ledge. Walking back slides it back into place.
-function notification(m: Models, scene: Group, art: Art) {
+function notification(m: Models, scene: Group, art: Art, quality: QualityProfile = desktopQuality) {
   const frame = browserFrame(m, scene, stations.notification + 1.87, 0.93)
   m.box(frame, pearl, [0, 1.44, 0.082], [2.435, 1.49, 0.046], 0.019)
-  emblem(m, frame, art.ep, 1.552, 0.112, 0.89)
+  emblem(m, frame, art.ep, 1.552, 0.112, 0.89, quality.alphaToCoverage)
   m.box(frame, blue, [0, 0.904, 0.111], [0.719, 0.161, 0.043], 0.035)
   m.batch(frame)
   const toast = group(frame)
@@ -140,8 +142,8 @@ function starters(m: Models, scene: Group) {
   }
 }
 
-export function makeWorkshop(m: Models, scene: Group, art: Art) {
-  const notify = notification(m, scene, art)
+export function makeWorkshop(m: Models, scene: Group, art: Art, quality: QualityProfile = desktopQuality) {
+  const notify = notification(m, scene, art, quality)
   const toggle = themeSwitch(m, scene)
   const start = starters(m, scene)
   return (game: Journey) => {

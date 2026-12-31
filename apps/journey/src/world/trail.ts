@@ -1,6 +1,7 @@
 import type { Group } from 'three'
 import type { Journey } from '../game/journey'
 import type { Models } from './models'
+import type { QualityProfile } from './quality'
 import type { Art } from './textures'
 import {
   AdditiveBlending,
@@ -21,12 +22,14 @@ import {
   Vector3,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { birthIsland, clamp, floorAt, gradHollow, platforms, propsX, seaEdge, smooth, stars, start, stations } from '../game/level'
 import { Garden, pickup } from './art'
-import { inTrailRange } from './cull'
+import { getTrailCullMargin, inTrailRange } from './cull'
 import { group, randomSource } from './models'
 import { acBody, electricFanUnit, roundedArrow } from './parts'
 import { makeProjects } from './projects'
+import { desktopQuality } from './quality'
 
 const wood = '#895338'
 const plank = '#b27850'
@@ -99,8 +102,18 @@ function zoneAt(x: number): TrailZone {
 
 function buildZonedDecor(m: Models, root: Group, art: Art) {
   const rng = randomSource(2027)
-  const staticDecor = group(root)
-  const bollards: { lens: MeshBasicMaterial, glow: SpriteMaterial, phase: number }[] = []
+  const chunkSize = 25
+  const decorChunks = new Map<number, Group>()
+  const chunkFor = (x: number) => {
+    const key = Math.floor(x / chunkSize)
+    let bucket = decorChunks.get(key)
+    if (!bucket) {
+      bucket = group(root)
+      decorChunks.set(key, bucket)
+    }
+    return bucket
+  }
+  const bollards: { x: number, lamp: Mesh, glow: Sprite, lens: MeshBasicMaterial, glowMat: SpriteMaterial, phase: number }[] = []
   let lastBollardX = -Infinity
 
   for (const [left, right, y] of platforms) {
@@ -112,6 +125,7 @@ function buildZonedDecor(m: Models, root: Group, art: Art) {
       const clearance = propClearance(u)
       if (clearance < 0.88)
         continue
+      const staticDecor = chunkFor(u)
       const zone = zoneAt(u)
       const z = -0.92 - rng() * 0.14
       const roll = rng()
@@ -188,7 +202,7 @@ function buildZonedDecor(m: Models, root: Group, art: Art) {
           glow.renderOrder = 2
           glow.userData.keepColor = true
           root.add(glow)
-          bollards.push({ lens, glow: glowMat, phase: u * 0.37 })
+          bollards.push({ x: postX, lamp, glow, lens, glowMat, phase: u * 0.37 })
         }
         else if (roll < 0.68) {
           // Neat trimmed low boxwood hedge with stone planter kerb.
@@ -232,7 +246,7 @@ function buildZonedDecor(m: Models, root: Group, art: Art) {
           glow.renderOrder = 2
           glow.userData.keepColor = true
           root.add(glow)
-          bollards.push({ lens, glow: glowMat, phase: u * 0.43 })
+          bollards.push({ x: u, lamp, glow, lens, glowMat, phase: u * 0.43 })
         }
         else if (roll < 0.55) {
           // Honey-wood garden border pegs + smooth pebble.
@@ -252,17 +266,29 @@ function buildZonedDecor(m: Models, root: Group, art: Art) {
       }
     }
   }
-  const batched = m.batch(staticDecor)
-  if (batched)
-    batched.castShadow = false
+  const chunks: { group: Group, centerX: number, halfSpan: number }[] = []
+  for (const [key, bucket] of decorChunks) {
+    const batched = m.batch(bucket)
+    if (batched)
+      batched.castShadow = false
+    chunks.push({ group: bucket, centerX: (key + 0.5) * chunkSize, halfSpan: chunkSize / 2 })
+  }
 
   let nightBlend = 0
   return (game: Journey, t: number, dt: number) => {
+    const margin = getTrailCullMargin()
+    for (const chunk of chunks)
+      chunk.group.visible = Math.abs(game.x - chunk.centerX) <= chunk.halfSpan + margin
     const target = game.nightMode ? 1 : 0
     nightBlend = dt > 0 ? nightBlend + (target - nightBlend) * Math.min(1, dt * 4) : target
-    for (const { lens, glow, phase } of bollards) {
+    for (const { x, lamp, glow, lens, glowMat, phase } of bollards) {
+      const visible = inTrailRange(game.x, x, margin)
+      lamp.visible = visible
+      glow.visible = visible
+      if (!visible && game.time > 0)
+        continue
       const shimmer = 0.04 * Math.sin(t * 2.2 + phase)
-      glow.opacity = 0.12 + 0.62 * nightBlend + shimmer * (0.4 + nightBlend)
+      glowMat.opacity = 0.12 + 0.62 * nightBlend + shimmer * (0.4 + nightBlend)
       lens.color.setRGB(1, 0.92 + 0.05 * nightBlend, 0.72 + 0.12 * (1 - nightBlend))
     }
   }
@@ -413,11 +439,12 @@ function directionSign(m: Models, root: Group, x: number) {
   m.batch(sign)
 }
 
-function makePlatforms(m: Models, root: Group, art: Art) {
+function makePlatforms(m: Models, root: Group, art: Art, quality: QualityProfile = desktopQuality) {
   const rng = randomSource(2018)
   const patch = new Garden()
   const wall = new MeshLambertMaterial({ map: art.rock })
   const stones = group(root)
+  const platformChunks: { group: Group, centerX: number, halfSpan: number }[] = []
   const cliffDepth = 2.28
   let fringe = 0
   for (const [left, right, y] of platforms) {
@@ -430,14 +457,19 @@ function makePlatforms(m: Models, root: Group, art: Art) {
     const uv = geometry.attributes.uv
     for (let i = 0; i < uv.count; i++)
       uv.setXY(i, uv.getX(i) * span / 2.45, uv.getY(i) * height / 2.45 + 0.17)
-    m.mesh(root, geometry, wall, [x, surfaceY - height / 2 - 0.069, 0])
-    m.box(stones, leaf, [x, surfaceY - 0.087, 0], [span, 0.159, cliffDepth + 0.046], 0.074)
-    m.box(stones, '#c4b965', [x, surfaceY - 0.024, 0], [span, 0.037, 1.19])
+    m.mesh(root, geometry, wall, [x, surfaceY - height / 2 - 0.069, 0]).castShadow = false
+    const platStones = group(root)
+    m.box(platStones, leaf, [x, surfaceY - 0.087, 0], [span, 0.159, cliffDepth + 0.046], 0.074)
+    m.box(platStones, '#c4b965', [x, surfaceY - 0.024, 0], [span, 0.037, 1.19])
     for (let u = left; u < right - 0.035;) {
       const width = Math.min(0.36 + rng() * 0.42, right - u)
-      m.ball(stones, rng() > 0.48 ? '#edcf90' : '#ffe2ac', [u + width / 2, surfaceY - 0.029, 0.01], [width * 0.62, 0.057, 0.62], true)
+      m.ball(platStones, rng() > 0.48 ? '#edcf90' : '#ffe2ac', [u + width / 2, surfaceY - 0.029, 0.01], [width * 0.62, 0.057, 0.62], true)
       u += width
     }
+    const platBatch = m.batch(platStones)
+    if (platBatch)
+      platBatch.castShadow = false
+    platformChunks.push({ group: platStones, centerX: x, halfSpan: span / 2 })
     // Never overlap wind-blown cards at identical depth. Repeat a lane only
     // after walking farther than the widest tuft, including across seams.
     for (let u = left; u < right; u += 0.145 + rng() * 0.095) {
@@ -500,7 +532,9 @@ function makePlatforms(m: Models, root: Group, art: Art) {
   m.box(stones, earth, [earthLeft + earthSpan / 2, -2.89, 1.43], [earthSpan, 2.35, 1.48])
   const islandSpan = birthIsland.right - birthIsland.left
   m.box(stones, earth, [birthIsland.left + islandSpan / 2, -2.89, 1.43], [islandSpan, 2.35, 1.48])
-  m.batch(stones)
+  const stonesBatch = m.batch(stones)
+  if (stonesBatch)
+    stonesBatch.castShadow = false
   const rails = group(root)
   const fences: [number, number, number, number?, [number, number]?][] = [
     [seaEdge + 0.45, 0, 7.0],
@@ -521,12 +555,16 @@ function makePlatforms(m: Models, root: Group, art: Art) {
     [stations.template + 0.2, 0.36, 5.2, 3565, [1.15, 2.25]],
     [41.4, 0, 2.2],
   ]
+  const fenceEntries: { section: Group, centerX: number, halfSpan: number }[] = []
   for (const [x, y, span, ivySeed, ivyGap] of fences) {
     const section = group(rails, x, y, -0.9)
     fence(m, section, span)
     if (ivySeed)
       ivyRail(m, section, span, ivySeed, ivyGap)
-    m.batch(section)
+    const fenceBatch = m.batch(section)
+    if (fenceBatch && quality.mobile)
+      fenceBatch.castShadow = false
+    fenceEntries.push({ section, centerX: x + span / 2, halfSpan: span / 2 })
   }
   directionSign(m, root, start + 2.72)
   patch.place(5, seaEdge + 1.05, -0.64, -1.85, 4.25)
@@ -539,12 +577,20 @@ function makePlatforms(m: Models, root: Group, art: Art) {
   const highlights = group(root)
   const water = new MeshBasicMaterial({ color: '#4baac8', side: DoubleSide })
   for (const [x, length] of [[stations.fan + 2.6, 3.28], [(stations.bridgeStart + stations.bridgeEnd) / 2, 4.74]]) {
-    m.box(root, water, [x, -1.22, 0], [length, 0.18, 4.4])
+    m.box(root, water, [x, -1.22, 0], [length, 0.18, 4.4]).castShadow = false
     for (let i = 0; i < 15; i++)
       m.box(highlights, '#b2f9ff', [x + (rng() - 0.5) * length, -1.118, rng() * 4 - 2], [rng() * 0.35, 0.024, 0.074])
   }
   m.batch(highlights)!.castShadow = false
-  return patch.build(root, art)
+  const breeze = patch.build(root, art, quality.alphaToCoverage)
+  return (gameX: number, t: number) => {
+    const margin = getTrailCullMargin()
+    for (const chunk of platformChunks)
+      chunk.group.visible = Math.abs(gameX - chunk.centerX) <= chunk.halfSpan + margin
+    for (const fenceEntry of fenceEntries)
+      fenceEntry.section.visible = Math.abs(gameX - fenceEntry.centerX) <= fenceEntry.halfSpan + margin
+    breeze(t)
+  }
 }
 
 function fan(m: Models, root: Group) {
@@ -597,15 +643,24 @@ function fan(m: Models, root: Group) {
     const x = riverRight - (i + 0.5) * slabW
     const y = floorAt(x, 0, true)
     const slab = group(holder, x, y, 0)
-    const deck = m.box(slab, iceMat, [0, -0.09, 0], [slabW * 1.02, 0.18, 1.92], 0.036)
-    deck.castShadow = false
-    const cap = m.box(slab, trimMat, [0, -0.006, 0], [slabW * 0.94, 0.025, 1.72], 0.01)
-    cap.castShadow = false
+    const deckGeo = new RoundedBoxGeometry(slabW * 1.02, 0.18, 1.92, 1, 0.036)
+    deckGeo.translate(0, -0.09, 0)
+    const iceGeos = [deckGeo.index ? deckGeo.toNonIndexed() : deckGeo]
     for (const z of [-0.72, 0.08, 0.72]) {
       const len = 0.22 + ((i * 7 + (z > 0 ? 3 : 1)) % 5) * 0.09
-      const icicle = m.mesh(slab, new RoundedBoxGeometry(0.09, len, 0.09, 1, 0.02), iceMat, [((i % 2) - 0.5) * 0.06, -0.18 - len * 0.45, z])
-      icicle.castShadow = false
+      const icicleGeo = new RoundedBoxGeometry(0.09, len, 0.09, 1, 0.02)
+      icicleGeo.translate(((i % 2) - 0.5) * 0.06, -0.18 - len * 0.45, z)
+      iceGeos.push(icicleGeo.index ? icicleGeo.toNonIndexed() : icicleGeo)
     }
+    const mergedIce = mergeGeometries(iceGeos)!
+    iceGeos.forEach(geo => geo.dispose())
+    if (deckGeo.index)
+      deckGeo.dispose()
+    const iceMesh = m.mesh(slab, mergedIce, iceMat, [0, 0, 0])
+    iceMesh.castShadow = false
+    iceMesh.userData.ownedGeo = true
+    const cap = m.box(slab, trimMat, [0, -0.006, 0], [slabW * 0.94, 0.025, 1.72], 0.01)
+    cap.castShadow = false
     return slab
   })
 
@@ -699,10 +754,10 @@ function bridge(m: Models, root: Group) {
   }
 }
 
-export function makeTrail(m: Models, root: Group, art: Art) {
-  const garden = makePlatforms(m, root, art)
+export function makeTrail(m: Models, root: Group, art: Art, quality: QualityProfile = desktopQuality) {
+  const garden = makePlatforms(m, root, art, quality)
   const updateDecor = buildZonedDecor(m, root, art)
-  const projects = makeProjects(m, root, art)
+  const projects = makeProjects(m, root, art, quality)
   const contacts = [
     [propsX.hamster, -0.8, 1.58],
     [propsX.electricFan, -0.56, 1.48],
@@ -732,7 +787,7 @@ export function makeTrail(m: Models, root: Group, art: Art) {
   const sapling = new Garden()
   sapling.place(5, 0, 0, 0, 3.73)
   const tree = group(root, stations.badge + 0.98, 0.84, -1.81)
-  const rustle = sapling.build(tree, art)
+  const rustle = sapling.build(tree, art, quality.alphaToCoverage)
   const post = group(root, stations.envelope, 0.99, -0.93)
   m.box(post, wood, [0, 0.53, 0], [0.1, 0.99, 0.1])
   m.batch(post)
@@ -816,7 +871,7 @@ export function makeTrail(m: Models, root: Group, art: Art) {
     return { item, glow, flecks, x, y, kind, since: 0 }
   })
   return (game: Journey, t: number, dt: number) => {
-    garden(t)
+    garden(game.x, t)
     updateDecor(game, t, dt)
     projects(game, t)
     const treeVis = inTrailRange(game.x, tree.position.x)

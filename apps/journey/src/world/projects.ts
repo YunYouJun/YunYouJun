@@ -1,6 +1,7 @@
 import type { Group } from 'three'
 import type { Journey } from '../game/journey'
 import type { Models } from './models'
+import type { QualityProfile } from './quality'
 import type { Art } from './textures'
 import { CylinderGeometry, TorusGeometry } from 'three'
 import { smooth, stations } from '../game/level'
@@ -11,12 +12,13 @@ import { makeMilestones } from './milestones'
 import { group } from './models'
 import { halo, roundedArrow } from './parts'
 import { makePrologue } from './prologue'
+import { desktopQuality } from './quality'
 import { emblem, makeWorkshop } from './workshop'
 
 const wood = '#92563a'
 const gold = '#f7b747'
 
-function theatre(m: Models, scene: Group, art: Art) {
+function theatre(m: Models, scene: Group, art: Art, quality: QualityProfile = desktopQuality) {
   const stage = group(scene, stations.adv, 0.24, -0.98)
   for (const k of [-1, 1]) {
     m.box(stage, wood, [k * 1.14, 1.22, 0], [0.12, 2.47, 0.16])
@@ -30,7 +32,7 @@ function theatre(m: Models, scene: Group, art: Art) {
     m.ball(stage, '#ffe3a2', [i * 0.223, 2.35, 0.14], [0.059, 0.059, 0.052], true)
   m.box(stage, gold, [0, 2.39, 0.16], [0.94, 0.94, 0.119], 0.071)
   m.batch(stage)
-  const crest = emblem(m, stage, art.novel, 2.39, 0.23, 0.86)
+  const crest = emblem(m, stage, art.novel, 2.39, 0.23, 0.86, quality.alphaToCoverage)
   const glow = halo(m, stage, 0, 2.39, 1.35, '#ffe38f')
   glow.position.z = 0.09
   const arrowGeo = roundedArrow({
@@ -68,10 +70,10 @@ function theatre(m: Models, scene: Group, art: Art) {
   }
 }
 
-function notebook(m: Models, scene: Group, art: Art) {
+function notebook(m: Models, scene: Group, art: Art, quality: QualityProfile = desktopQuality) {
   const desk = group(scene, stations.book + 1.22, 0.91, -0.81)
   const spine = group(desk, 0, 0.99)
-  const mark = emblem(m, spine, art.blog, 0.041, 0.415, 0.9)
+  const mark = emblem(m, spine, art.blog, 0.041, 0.415, 0.9, quality.alphaToCoverage)
   const paper = [-1, 1].map((k) => {
     const book = group(spine)
     m.box(book, '#6239bc', [0.612 * k, 0, -0.121], [1.242, 1.744, 0.131], 0.04)
@@ -111,7 +113,7 @@ function notebook(m: Models, scene: Group, art: Art) {
   }
 }
 
-function kitchen(m: Models, scene: Group, art: Art) {
+function kitchen(m: Models, scene: Group, art: Art, quality: QualityProfile = desktopQuality) {
   const stall = group(scene, stations.cook, 0.24, -0.83)
   for (const k of [-1, 1]) {
     m.box(stall, wood, [1.178 * k, 1.199, -0.306], [0.1, 2.398, 0.116])
@@ -130,7 +132,7 @@ function kitchen(m: Models, scene: Group, art: Art) {
   for (const k of [-1, 1])
     m.box(pan, '#532f27', [k * 0.726, 0.326, 0], [0.32, 0.116, 0.221], 0.045)
   m.batch(pan)
-  emblem(m, stall, art.food, 1.985, 0.66, 0.629).position.x = 1.13
+  emblem(m, stall, art.food, 1.985, 0.66, 0.629, quality.alphaToCoverage).position.x = 1.13
   m.batch(stall)
   const meal = group(pan, 0, 0.413)
   const portions = [group(meal), group(meal), group(meal)]
@@ -186,15 +188,15 @@ function kitchen(m: Models, scene: Group, art: Art) {
   }
 }
 
-export function makeProjects(m: Models, scene: Group, art: Art) {
+export function makeProjects(m: Models, scene: Group, art: Art, quality: QualityProfile = desktopQuality) {
   const prologue = makePrologue(m, scene)
   const keepsakes = makeKeepsakes(m, scene, art)
   const milestones = makeMilestones(m, scene, art)
-  const workshop = makeWorkshop(m, scene, art)
+  const workshop = makeWorkshop(m, scene, art, quality)
   const manor = makeManor(m, scene)
-  const branch = theatre(m, scene, art)
-  const write = notebook(m, scene, art)
-  const cook = kitchen(m, scene, art)
+  const branch = theatre(m, scene, art, quality)
+  const write = notebook(m, scene, art, quality)
+  const cook = kitchen(m, scene, art, quality)
   const cloud = group(scene, stations.yun + 3.14, 0.25, -0.68)
   for (const k of [-2, -1, 0, 1, 2])
     m.ball(cloud, '#ecfaff', [k * 0.42, 0, 0], [0.5, 0.096 + 0.11 * Math.abs(k), 0.43])
