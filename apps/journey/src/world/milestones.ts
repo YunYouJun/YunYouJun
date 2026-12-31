@@ -64,17 +64,22 @@ function blog(m: Models, scene: Group, art: Art) {
 function chat(m: Models, scene: Group) {
   const holder = group(scene)
   const bot = group(holder, stations.mirai + 2.38, 1.143, -0.67)
-  m.box(bot, '#dff5ff', [0, 0, 0], [1.35, 0.93, 0.683], 0.265)
-  m.box(bot, navy, [0, 0, 0.287], [1.111, 0.736, 0.166], 0.14)
-  for (const k of [-1, 1]) {
-    m.ball(bot, blue, [k * 0.672, 0, 0], [0.144, 0.243, 0.169])
-    m.ball(bot, '#63edff', [k * 0.242, 0.077, 0.388], [0.054, 0.124, 0.026])
-    m.beam(bot, '#ffffff', [k * 0.096, -0.083, 0.383], [0, -0.161, 0.383], 0.022)
-  }
-  m.beam(bot, navy, [0, 0.461, 0], [0, 0.776, 0], 0.025)
-  m.ball(bot, '#ffad3f', [0, 0.78, 0], [0.113, 0.113, 0.113])
+  // Rounded-pill el-bot-mark head (#3867a4 / #4b86c8) with single centered antenna.
+  m.box(bot, '#3867a4', [0, 0, 0], [1.24, 0.90, 0.56], 0.23)
+  m.box(bot, '#4b86c8', [0, 0.008, 0.245], [1.10, 0.78, 0.09], 0.19)
+  m.beam(bot, '#3867a4', [0, 0.43, 0], [0, 0.68, 0], 0.048)
+  m.ball(bot, '#4b86c8', [0, 0.68, 0], [0.048, 0.048, 0.048])
+  for (const k of [-1, 1])
+    m.box(bot, '#254672', [k * 0.215, 0.035, 0.282], [0.114, 0.322, 0.024], 0.052)
   m.batch(bot)
-  const reply = group(bot, 0.738, 0.924, 0.135)
+  const eyes = group(bot, 0, 0.035, 0.298)
+  const eyeMat = new MeshBasicMaterial({ color: '#ffffff' })
+  for (const k of [-1, 1]) {
+    const eye = m.box(eyes, eyeMat, [k * 0.215, 0, 0], [0.092, 0.296, 0.022], 0.042)
+    eye.castShadow = false
+    eye.userData.keepColor = true
+  }
+  const reply = group(bot, 0.72, 0.88, 0.135)
   m.box(reply, '#68db9a', [0, 0, 0], [0.973, 0.518, 0.143], 0.071)
   m.box(reply, '#68db9a', [-0.238, -0.206, 0], [0.281, 0.281, 0.111], 0.03).rotation.z = 0.78
   for (let i = -1; i <= 1; i++)
@@ -130,6 +135,8 @@ function chat(m: Models, scene: Group) {
     const f = smooth((game.x - stations.mirai + 0.56) / 1.06)
     const pulse = game.pulse('bot', 1)
     const bounce = pulse * Math.sin((1 - pulse) * Math.PI * 4)
+    const blink = smooth(1 - Math.abs(t % 3.6 - 3.45) / 0.09)
+    eyes.scale.y = Math.max(0.12, 1 - 0.88 * blink + 0.14 * Math.abs(bounce))
     reply.scale.setScalar(f * (1 + 0.39 * bounce))
     bot.position.y = 1.196 + 0.083 * Math.cos(3.7 * t) + 0.35 * Math.abs(bounce)
     bot.rotation.y = -0.36 + 0.66 * smooth((game.x - stations.mirai) / 3.99) + 0.29 * bounce
@@ -542,7 +549,7 @@ export function makeMilestones(m: Models, scene: Group, art: Art) {
     ['shanghai', stations.exam - 0.55],
     ['beijing', gradHollow.right + 0.15],
     ['hangzhou', stations.manor + 0.42],
-    ['guangzhou', stations.wechat + 0.72],
+    ['guangzhou', stations.wechat + 0.82],
   ] as const).map(([city, x]) => {
     const z = city === 'town' ? -0.64 : city === 'guangzhou' ? -0.57 : city === 'hangzhou' ? -0.58 : -0.62
     const postGroup = group(scene, x, floorAt(x, 1), z)

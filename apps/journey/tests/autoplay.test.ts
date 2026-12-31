@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert'
 // eslint-disable-next-line test/no-import-node-test -- Keep simulation tests on the built-in runner.
 import { test } from 'node:test'
+import { resolveTurnClimaxStart, resolveTurnClimaxUrl, turnClimaxConfig } from '../src/game/audioConfig'
 import { Autoplay } from '../src/game/autoplay'
 import { Journey } from '../src/game/journey'
 import { aiCouplets, birthIsland, cities, cityIndexAt, gradHollow, jumps, landmarks, memories, memoryForForm, propsX, seaEdge, seaLevel, seaStart, start, stations, vitalDuration, vitalsEvents, yearbook } from '../src/game/level'
@@ -327,6 +328,7 @@ test('interactables respond to poke, decay smoothly, auto-stay at 2015, and rese
     [propsX.foxtail, 'foxtail', /狗尾巴草/, undefined],
     [propsX.sponsors, 'sponsors', /冰镇西瓜/, /sponsors\.yunyoujun\.cn/],
     [propsX.fishing, 'fishing', /give-me-money/, undefined],
+    [stations.mirai + 2.38, 'bot', /el-bot/, /YunYouJun\/el-bot/],
     [propsX.augma, 'augma', /Augma/, /YunYouJun\/augma/],
     [propsX.nnrm, 'nnrm', /nnrm/, /YunYouJun\/nnrm/],
     [propsX.home01, 'home01', /折叠燕子窝/, undefined],
@@ -334,9 +336,11 @@ test('interactables respond to poke, decay smoothly, auto-stay at 2015, and rese
     [propsX.offerChoice, 'offerChoice', /岔路口/, undefined],
     [stations.dark - 0.55, 'chardust', /char-dust/, undefined],
     [propsX.home02, 'home02', /独立大开间/, undefined],
+    [propsX.diyPc, 'diyPc', /自组 PC/, undefined],
     [propsX.pixi, 'pixi', /PixiJS/, undefined],
     [propsX.home03, 'home03', /阴森天鹅堡/, undefined],
     [propsX.spine, 'spine', /Spine/, undefined],
+    [propsX.firstFlight, 'firstFlight', /第一次坐飞机/, undefined],
     [propsX.galacean, 'galacean', /Galacean/, undefined],
     [propsX.saier, 'saier', /Saier/, /saier\.yunle\.fun/],
     [propsX.wxCheckout, 'wxCheckout', /微信支付收银台/, undefined],
@@ -345,6 +349,8 @@ test('interactables respond to poke, decay smoothly, auto-stay at 2015, and rese
     [propsX.wxMockery, 'wxMockery', /Mockery/, undefined],
     [propsX.akui, 'akui', /ak-ui/, undefined],
     [propsX.yunTodo, 'yunTodo', /云待办/, /todo\.yunle\.fun/],
+    [propsX.aiCodexClaude, 'aiCodexClaude', /Codex & Claude/, undefined],
+    [propsX.aiGemini, 'aiGemini', /Gemini/, undefined],
     [propsX.yunPad, 'yunPad', /云板/, /pad\.yunle\.fun/],
     [propsX.bbq, 'bbq', /圣诞.*烧烤/, undefined],
   ] as const) {
@@ -363,6 +369,24 @@ test('interactables respond to poke, decay smoothly, auto-stay at 2015, and rese
   assert.equal(current()?.id, 'wxXiaowei')
   assert.equal(game.interact(), 'wxXiaowei')
   assert.ok(game.pulse('wxXiaowei', 1) > 0)
+
+  assert.ok(propsX.spine < propsX.firstFlight && propsX.firstFlight < propsX.galacean)
+  assert.ok(propsX.couplets < propsX.openArtFork && propsX.openArtFork < propsX.wechatLogo)
+  assert.ok(stations.manor < propsX.diyPc && propsX.diyPc < propsX.littleCloud)
+  assert.ok(propsX.scooter < propsX.aiCodexClaude && propsX.aiCodexClaude < propsX.puppy)
+  assert.ok(stations.fridge <= propsX.aiGemini && propsX.aiGemini < propsX.akui)
+
+  const planeSounds: string[] = []
+  const planeGame = new Journey(event => planeSounds.push(event))
+  planeGame.visit(propsX.firstFlight)
+  assert.equal(planeGame.interact(), 'firstFlight')
+  assert.ok(planeSounds.includes('wind'))
+
+  planeGame.visit(propsX.openArtFork)
+  assert.notEqual(planeGame.interactable?.id, 'openArtFork')
+
+  planeGame.visit(propsX.littleCloud)
+  assert.equal(planeGame.interactable?.id, 'littleCloud')
   assert.equal(game.egg, undefined)
 
   game.visit(stations.thesis + 1.55)
@@ -400,6 +424,20 @@ test('interactables respond to poke, decay smoothly, auto-stay at 2015, and rese
   assert.equal(game.riverFrozen, false)
   assert.equal(game.iceProgress, 0)
   assert.equal(game.egg, undefined)
+})
+
+test('turn climax audio resolver handles env, query overrides, offline file mode, and unsafe schemes', () => {
+  assert.equal(resolveTurnClimaxUrl('', 'https:', 'https://cos.yunle.fun/journey/turn-climax.mp3'), 'https://cos.yunle.fun/journey/turn-climax.mp3')
+  assert.equal(resolveTurnClimaxUrl('?climaxUrl=https%3A%2F%2Fcdn.example.com%2Fclip.mp3', 'https:', 'https://cos.yunle.fun/journey/turn-climax.mp3'), 'https://cdn.example.com/clip.mp3')
+  assert.equal(resolveTurnClimaxUrl('', 'file:', 'https://cos.yunle.fun/journey/turn-climax.mp3'), undefined)
+  assert.equal(resolveTurnClimaxUrl('?climaxUrl=https%3A%2F%2Fcdn.example.com%2Fclip.mp3', 'file:', ''), undefined)
+  assert.equal(resolveTurnClimaxUrl('?climaxUrl=javascript%3Aalert(1)', 'https:', ''), undefined)
+  assert.equal(resolveTurnClimaxUrl('?climaxUrl=data%3Aaudio%2Fmp3%3Bbase64%2CAA==', 'https:', ''), undefined)
+
+  assert.equal(resolveTurnClimaxStart('', undefined), turnClimaxConfig.startSec)
+  assert.equal(resolveTurnClimaxStart('', '12.5'), 12.5)
+  assert.equal(resolveTurnClimaxStart('?climaxStart=0', '12.5'), 0)
+  assert.equal(resolveTurnClimaxStart('?climaxStart=-5', '12.5'), 12.5)
 })
 
 test('mini-home dioramas sit on solid platforms without overlapping adjacent interactables', async () => {

@@ -516,7 +516,7 @@ function makePlatforms(m: Models, root: Group, art: Art) {
     [stations.manor + 0.04, 0.24, 0.58],
     [stations.reading - 0.85, 0.24, 2.4],
     [stations.torch + 0.9, 1.12, 1.6],
-    [stations.wechat + 0.5, 0.24, 1.9],
+    [stations.wechat + 0.68, 0.24, 1.72],
     [stations.maintain + 0.1, 0.65, 1.0],
     [stations.template + 0.2, 0.36, 5.2, 3565, [1.15, 2.25]],
     [41.4, 0, 2.2],

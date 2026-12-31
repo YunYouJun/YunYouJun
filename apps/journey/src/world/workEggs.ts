@@ -2,7 +2,7 @@ import type { Group, Object3D } from 'three'
 import type { Journey } from '../game/journey'
 import type { Models } from './models'
 import type { Art } from './textures'
-import { CatmullRomCurve3, CircleGeometry, Color, CylinderGeometry, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, MeshBasicMaterial, MeshStandardMaterial, Path, PlaneGeometry, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector3 } from 'three'
+import { CatmullRomCurve3, CircleGeometry, Color, CylinderGeometry, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, LatheGeometry, MeshBasicMaterial, MeshStandardMaterial, Path, PlaneGeometry, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3 } from 'three'
 import { floorAt, propsX, smooth } from '../game/level'
 import { erhuDuration } from '../game/sound'
 import { inTrailRange } from './cull'
@@ -1067,42 +1067,157 @@ function erhu(m: Models, root: Group) {
   }
 }
 
-// A little sky penguin welcomes travellers through a star gate.
+// Doraemon waving beside the Anywhere Door on the birth island.
 function doraemon(m: Models, root: Group) {
-  const blue = '#169be7'
-  const gold = '#ffd24a'
-  const bird = group(root, -0.32)
-  m.ball(bird, blue, [0, 0.32, 0], [0.212, 0.292, 0.19])
-  m.ball(bird, ivory, [0, 0.274, 0.079], [0.174, 0.218, 0.127])
-  for (const k of [-1, 1]) {
-    m.ball(bird, gold, [k * 0.102, 0.038, 0.06], [0.098, 0.038, 0.121])
-    m.ball(bird, ivory, [k * 0.065, 0.424, 0.14], [0.09, 0.106, 0.049])
-    m.ball(bird, ink, [k * 0.067, 0.437, 0.186], [0.014, 0.026, 0.012])
+  const blue = '#009be5'
+  const white = '#ffffff'
+  const red = '#e53935'
+  const tonguePink = '#ff8a80'
+  const gold = '#ffd23f'
+  const charcoal = '#1b2230'
+  const dora = group(root, -0.38)
+  dora.rotation.y = 0.18
+  for (const side of [-1, 1]) {
+    m.ball(dora, white, [side * 0.088, 0.042, 0.03], [0.088, 0.042, 0.118])
+    m.mesh(dora, new CylinderGeometry(0.064, 0.068, 0.09, 16), blue, [side * 0.084, 0.105, 0.005])
   }
-  m.ball(bird, amber, [0, 0.382, 0.192], [0.051, 0.026, 0.043], true)
-  m.ball(bird, blue, [0.189, 0.261, 0], [0.055, 0.132, 0.066]).rotation.z = 0.39
-  m.mesh(bird, starGeometry(5), gold, [0, 0.216, 0.205], [0.053, 0.053, 0.05])
-  const wing = group(bird, -0.174, 0.33)
-  m.ball(wing, blue, [0, 0.095, 0], [0.059, 0.139, 0.07])
-  m.batch(bird)
-  const pink = '#ff7aa8'
-  const gate = group(root, 0.28, 0.445)
-  m.box(gate, pink, [0, 0, 0], [0.57, 0.89, 0.125], 0.059)
-  m.batch(gate)
-  trim(m.box(gate, new MeshBasicMaterial({ color: '#7ce8ff' }), [0, 0, 0.064], [0.461, 0.78, 0.012], 0.006), true)
-  for (const k of [-1, 1])
-    m.mesh(gate, starGeometry(4), ivory, [k * 0.09, k * 0.17, 0.071], [0.053, 0.091, 0.02])
-  const leaf = group(gate, 0.233, 0, 0.105)
-  m.box(leaf, pink, [-0.233, 0, 0], [0.466, 0.79, 0.054], 0.026)
-  m.box(leaf, '#ffadc5', [-0.233, 0, 0.026], [0.39, 0.705, 0.022], 0.011)
-  m.mesh(leaf, starGeometry(4), ivory, [-0.233, 0.14, 0.04], [0.09, 0.145, 0.061])
-  m.ball(leaf, gold, [-0.389, -0.038, 0.067], [0.038, 0.038, 0.038])
-  m.batch(leaf)
-  return (p: number) => {
-    const open = smooth(Math.min(p, 1 - p) * 3)
-    leaf.rotation.y = open * 1.86
-    bird.position.y = 0.135 * open * Math.abs(Math.sin(turn * p))
-    wing.rotation.z = 1.09 + open * (0.43 * Math.sin(3 * turn * p) - 0.36)
+  m.batch(dora)
+
+  const body = group(dora, 0, 0.12)
+  m.ball(body, blue, [0, 0.165, 0], [0.195, 0.185, 0.178])
+  m.ball(body, white, [0, 0.155, 0.072], [0.148, 0.142, 0.122])
+  // Half-circle 4D pocket with crisp top lip and rim.
+  const pocketShape = new Shape()
+  pocketShape.absarc(0, 0, 0.102, 0, -Math.PI, true)
+  pocketShape.closePath()
+  m.mesh(
+    body,
+    new ExtrudeGeometry(pocketShape, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.004, bevelSegments: 2, curveSegments: 20 }),
+    '#f5f9ff',
+    [0, 0.135, 0.18],
+  )
+  m.box(body, '#2b394a', [0, 0.137, 0.207], [0.2, 0.007, 0.007], 0.002)
+  m.mesh(body, new TorusGeometry(0.103, 0.004, 5, 20, Math.PI), '#2b394a', [0, 0.135, 0.205]).rotation.z = Math.PI
+  // Red collar and centered golden bell.
+  m.mesh(body, new TorusGeometry(0.146, 0.024, 10, 28), red, [0, 0.312, 0.006]).rotation.x = Math.PI / 2
+  m.ball(body, gold, [0, 0.292, 0.168], [0.044, 0.044, 0.044])
+  m.mesh(body, new TorusGeometry(0.043, 0.0065, 6, 20), '#f2b71d', [0, 0.292, 0.168]).rotation.x = Math.PI / 2
+  m.ball(body, charcoal, [0, 0.278, 0.208], [0.009, 0.009, 0.008])
+  m.box(body, charcoal, [0, 0.262, 0.204], [0.005, 0.024, 0.008])
+  // Red spherical tail behind the lower back.
+  m.beam(body, charcoal, [0, 0.095, -0.155], [0, 0.085, -0.195], 0.009)
+  m.ball(body, red, [0, 0.082, -0.212], [0.036, 0.036, 0.036])
+  // Left resting arm with round white paw.
+  m.beam(body, blue, [-0.155, 0.255, 0.01], [-0.236, 0.155, 0.045], 0.046)
+  m.ball(body, white, [-0.254, 0.132, 0.056], [0.06, 0.06, 0.06])
+  m.batch(body)
+
+  // Waving right arm with round white paw.
+  const arm = group(body, 0.152, 0.255, 0.02)
+  m.beam(arm, blue, [0, 0, 0], [0.08, 0.09, 0.042], 0.046)
+  m.ball(arm, white, [0.098, 0.112, 0.054], [0.06, 0.06, 0.06])
+  m.batch(arm)
+
+  const head = group(body, 0, 0.515, 0.005)
+  m.ball(head, blue, [0, 0, 0], [0.246, 0.232, 0.226])
+  m.ball(head, white, [0, -0.026, 0.048], [0.212, 0.192, 0.19])
+  for (const side of [-1, 1]) {
+    // Touching tall vertical oval eyes.
+    m.ball(head, '#243142', [side * 0.047, 0.072, 0.201], [0.05, 0.065, 0.025])
+    m.ball(head, white, [side * 0.047, 0.072, 0.207], [0.046, 0.06, 0.027])
+    m.ball(head, charcoal, [side * 0.032, 0.068, 0.232], [0.015, 0.022, 0.01])
+    m.ball(head, white, [side * 0.028, 0.076, 0.241], [0.006, 0.008, 0.004])
+    // 3 crisp whiskers fanning across each cheek.
+    m.beam(head, charcoal, [side * 0.072, -0.002, 0.234], [side * 0.196, 0.024, 0.193], 0.0042)
+    m.beam(head, charcoal, [side * 0.078, -0.022, 0.234], [side * 0.208, -0.022, 0.188], 0.0042)
+    m.beam(head, charcoal, [side * 0.072, -0.044, 0.23], [side * 0.194, -0.068, 0.186], 0.0042)
+  }
+  // Glossy red spherical nose, highlight dot, and philtrum line.
+  m.ball(head, red, [0, 0.016, 0.24], [0.036, 0.034, 0.035])
+  m.ball(head, white, [-0.011, 0.028, 0.271], [0.01, 0.009, 0.006])
+  m.beam(head, charcoal, [0, -0.014, 0.246], [0, -0.06, 0.244], 0.0045)
+  // Wide cheerful open U-smile with warm pink tongue.
+  const smileShape = new Shape()
+  smileShape.moveTo(-0.112, -0.056)
+  smileShape.quadraticCurveTo(0, -0.228, 0.112, -0.056)
+  smileShape.closePath()
+  m.mesh(head, new ExtrudeGeometry(smileShape, { depth: 0.024, bevelEnabled: false, curveSegments: 20 }), '#c62828', [0, 0, 0.219])
+  m.ball(head, tonguePink, [0, -0.114, 0.242], [0.052, 0.025, 0.012])
+  m.beam(head, charcoal, [-0.112, -0.056, 0.245], [0.112, -0.056, 0.245], 0.004)
+  m.batch(head)
+
+  // The hinge sits at the front right edge so the leaf swings clear of the jamb.
+  const pink = '#ff6fa5'
+  const rose = '#ff86b6'
+  const recess = '#e3548c'
+  const frame = group(root, 0.28)
+  m.box(frame, pink, [0, 0.022, 0], [0.61, 0.044, 0.16], 0.009)
+  m.box(frame, pink, [0, 0.998, 0], [0.61, 0.064, 0.138], 0.012)
+  for (const side of [-1, 1]) {
+    m.box(frame, pink, [side * 0.269, 0.505, 0], [0.058, 0.93, 0.128], 0.009)
+    m.box(frame, '#ff9cc6', [side * 0.263, 0.505, 0.063], [0.012, 0.923, 0.008], 0.004)
+    m.box(frame, recess, [side * 0.24, 0.505, -0.016], [0.014, 0.924, 0.024], 0.003)
+  }
+  for (const y of [0.2, 0.81])
+    m.mesh(frame, new CylinderGeometry(0.011, 0.011, 0.086, 12), recess, [0.24, y, 0.067])
+  m.batch(frame)
+
+  const leaf = group(frame, 0.236, 0.505, 0.067)
+  const face = group(leaf, -0.236)
+  m.box(face, rose, [0, 0, -0.032], [0.472, 0.914, 0.036], 0.006)
+  for (const side of [-1, 1])
+    m.box(face, rose, [side * 0.205, 0, -0.01], [0.062, 0.912, 0.02], 0.004)
+  for (const y of [-0.424, -0.052, 0.424])
+    m.box(face, rose, [0, y, -0.01], [0.348, 0.064, 0.02], 0.004)
+  // The panel fields sit below the stiles, with a shaded bevel and a fine pink lip.
+  for (const [y, height] of [[0.186, 0.412], [-0.238, 0.308]]) {
+    m.box(face, recess, [0, y, -0.014], [0.348, height, 0.012], 0.006)
+    m.box(face, '#ffa4c9', [0, y, -0.011], [0.32, height - 0.028, 0.012], 0.006)
+    m.box(face, rose, [0, y, -0.008], [0.302, height - 0.046, 0.01], 0.005)
+  }
+  m.mesh(face, new CylinderGeometry(0.042, 0.042, 0.012, 24), '#c88632', [-0.186, -0.052, 0.005]).rotation.x = Math.PI / 2
+  m.mesh(face, new TorusGeometry(0.035, 0.004, 6, 24), gold, [-0.186, -0.052, 0.012])
+  m.beam(face, '#dd9232', [-0.186, -0.052, 0.01], [-0.186, -0.052, 0.048], 0.016)
+  m.ball(face, gold, [-0.186, -0.052, 0.057], [0.034, 0.034, 0.034])
+  m.ball(face, '#fff6cc', [-0.196, -0.04, 0.086], [0.008, 0.008, 0.004])
+  m.batch(face)
+
+  // Keep the sky and twinkles out of both the solid batch and the scenery palette.
+  const portal = group(frame, 0, 0.505, -0.034)
+  const sky = new MeshBasicMaterial({ vertexColors: true })
+  const horizon = new PlaneGeometry(0.49, 0.934)
+  const top = new Color('#51baff')
+  const bottom = new Color('#f3ffff')
+  horizon.setAttribute('color', new Float32BufferAttribute([...top, ...top, ...bottom, ...bottom], 3))
+  m.mesh(portal, horizon, sky, [0, 0, 0])
+  const cloud = new MeshBasicMaterial({ color: '#f6ffff' })
+  for (const [x, y, r] of [[-0.17, -0.21, 0.073], [-0.09, -0.234, 0.047], [0.103, -0.32, 0.068], [0.178, -0.293, 0.063]])
+    m.ball(portal, cloud, [x, y, 0.008], [r, r * 0.68, 0.007])
+  const glow = halo(m, portal, 0, -0.02, 0.238, '#dcffff')
+  glow.position.z = 0.017
+  glow.scale.y = 1.72
+  const glint = starGeometry(4)
+  const light = new MeshBasicMaterial({ color: '#fffef0' })
+  const sparkles = [[-0.14, 0.21], [0.055, 0.31], [0.14, 0.055], [-0.055, -0.06], [0.074, -0.19]].map(([x, y]) =>
+    m.mesh(portal, glint, light, [x, y, 0.024]))
+  trim(portal, true)
+
+  return (p: number, t: number) => {
+    const open = smooth(Math.min(p, 1 - p) * 3.5)
+    leaf.rotation.y = open * 1.51
+    portal.visible = open > 0
+    sky.color.setScalar(0.75 + 0.25 * open)
+    glow.material.opacity = open * (0.57 + 0.09 * Math.sin(4 * t))
+    sparkles.forEach((sparkle, i) => {
+      const size = (0.018 + 0.009 * Math.sin(5 * t + i * 2.4)) * open
+      sparkle.scale.set(size, size * 1.55, 0.012)
+    })
+
+    const breath = Math.sin(2.6 * t)
+    dora.position.y = 0.12 * Math.sin(Math.PI * smooth((1 - p) / 0.72)) ** 2
+    body.scale.y = 1 + 0.013 * breath
+    head.rotation.z = 0.045 * breath - 0.09 * open
+    arm.rotation.z = 0.12 * Math.sin(3.6 * t) + open * (0.34 * Math.sin(3 * turn * p) + 0.22)
   }
 }
 
@@ -1594,6 +1709,588 @@ function emeraldTrophy(yaw: number) {
   }
 }
 
+function diyPc(m: Models, root: Group) {
+  // Warm peach-wood mini desk stand + lower shelf bar.
+  m.box(root, '#c98863', [0, 0.21, 0], [0.88, 0.044, 0.44], 0.014)
+  for (const x of [-0.38, 0.38]) {
+    for (const z of [-0.16, 0.16])
+      m.box(root, '#8f5939', [x, 0.1, z], [0.045, 0.2, 0.045], 0.012)
+  }
+  m.box(root, '#8f5939', [0, 0.06, -0.14], [0.76, 0.028, 0.032], 0.008)
+
+  // Tiny amber-handled Phillips screwdriver resting on the front edge.
+  const driver = group(root, 0.02, 0.244, 0.16)
+  driver.rotation.y = 0.28
+  m.mesh(driver, new CylinderGeometry(0.018, 0.016, 0.088, 10), '#f59e0b', [-0.04, 0, 0]).rotation.z = Math.PI / 2
+  m.mesh(driver, new CylinderGeometry(0.019, 0.019, 0.012, 10), '#223146', [0.002, 0, 0]).rotation.z = Math.PI / 2
+  m.mesh(driver, new CylinderGeometry(0.005, 0.005, 0.095, 8), '#cfd9e6', [0.052, 0, 0]).rotation.z = Math.PI / 2
+  m.batch(driver)
+
+  // Modern slim widescreen monitor + 65% white mechanical keyboard & mouse.
+  m.box(root, '#3a4b61', [-0.17, 0.246, -0.05], [0.16, 0.024, 0.12], 0.008)
+  m.box(root, '#3a4b61', [-0.17, 0.34, -0.075], [0.04, 0.18, 0.035], 0.008)
+  m.box(root, '#223146', [-0.17, 0.47, -0.05], [0.44, 0.27, 0.038], 0.016)
+
+  const kb = group(root, -0.18, 0.242, 0.065)
+  kb.rotation.y = 0.08
+  m.box(kb, '#f4f7fb', [0, 0, 0], [0.29, 0.024, 0.105], 0.008)
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 9; col++) {
+      const isEsc = row === 0 && col === 0
+      m.box(kb, isEsc ? '#ff9f5a' : '#d9e4f0', [-0.112 + col * 0.028, 0.016, -0.028 + row * 0.028], [0.022, 0.014, 0.022], 0.003)
+    }
+  }
+  m.batch(kb)
+  m.ball(root, '#f4f7fb', [0.02, 0.242, 0.05], [0.028, 0.018, 0.044])
+
+  // White tempered-glass DIY PC tower angled so the cutaway faces the viewer.
+  const tower = group(root, 0.24, 0.232, -0.02)
+  tower.rotation.y = -0.24
+  const chassis = group(tower)
+  // Feet, outer top/bottom/rear frame, front bezel pillars & PSU shroud.
+  for (const x of [-0.085, 0.085]) {
+    for (const z of [-0.13, 0.13])
+      m.box(chassis, '#2a3953', [x, 0.012, z], [0.034, 0.024, 0.034], 0.006)
+  }
+  m.box(chassis, '#f4f7fb', [0, 0.032, 0], [0.22, 0.028, 0.34], 0.009)
+  m.box(chassis, '#f4f7fb', [0, 0.415, 0], [0.22, 0.032, 0.34], 0.009)
+  m.box(chassis, '#f4f7fb', [0, 0.225, -0.155], [0.22, 0.41, 0.03], 0.008)
+  m.box(chassis, '#f4f7fb', [0, 0.225, 0.155], [0.22, 0.41, 0.03], 0.008)
+  m.box(chassis, '#1e2a3b', [0.08, 0.225, 0], [0.03, 0.36, 0.29], 0.004)
+  m.box(chassis, '#dce4ee', [0, 0.085, 0], [0.18, 0.095, 0.29], 0.008)
+  // Chunky horizontal GPU shroud + 4 corner thumbscrews on the glass side.
+  m.box(chassis, '#2b3a4f', [0.01, 0.165, 0.03], [0.16, 0.042, 0.13], 0.008)
+  for (const y of [0.06, 0.39]) {
+    for (const z of [-0.135, 0.135])
+      m.ball(chassis, '#cfd9e6', [-0.115, y, z], [0.011, 0.011, 0.008])
+  }
+  m.batch(chassis)
+
+  // Two spinning RGB cooling fans (front-upper intake & rear exhaust).
+  const makeFan = (x: number, y: number, z: number, radius: number, orient: 'x' | 'z') => {
+    const fan = group(tower, x, y, z)
+    if (orient === 'x')
+      fan.rotation.y = Math.PI / 2
+    m.mesh(fan, new CylinderGeometry(radius * 0.28, radius * 0.28, 0.02, 12), '#2b3a4f', [0, 0, 0]).rotation.x = Math.PI / 2
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2
+      const blade = m.box(fan, '#eef4fa', [Math.cos(a) * radius * 0.52, Math.sin(a) * radius * 0.52, 0], [radius * 0.65, radius * 0.24, 0.012], 0.003)
+      blade.rotation.z = a + 0.35
+    }
+    m.batch(fan)
+    return fan
+  }
+  const fans = [
+    makeFan(-0.015, 0.31, -0.118, 0.058, 'z'),
+    makeFan(-0.015, 0.29, 0.118, 0.062, 'z'),
+  ]
+
+  // Unbatched glowing monitor screen & desktop window glyphs.
+  const screenGlow = group(root)
+  const screenMat = new MeshBasicMaterial({ color: '#66d1ff' })
+  m.box(screenGlow, screenMat, [-0.17, 0.47, -0.029], [0.39, 0.22, 0.008], 0.004)
+  m.box(screenGlow, '#fffdf8', [-0.23, 0.485, -0.022], [0.18, 0.12, 0.006], 0.003)
+  m.box(screenGlow, '#3f51b5', [-0.23, 0.528, -0.018], [0.18, 0.026, 0.004])
+  m.box(screenGlow, '#fffdf8', [-0.075, 0.445, -0.022], [0.095, 0.095, 0.006], 0.003)
+  m.ball(screenGlow, '#fffdf8', [-0.085, 0.525, -0.018], [0.032, 0.018, 0.005])
+  m.ball(screenGlow, '#fffdf8', [-0.065, 0.532, -0.018], [0.024, 0.022, 0.005])
+  trim(screenGlow, true)
+
+  // Unbatched tower RGB accents & translucent tempered-glass cutaway panel.
+  const glow = group(tower)
+  const rgbA = new MeshBasicMaterial({ color: '#45e5ff' })
+  const rgbB = new MeshBasicMaterial({ color: '#c084fc' })
+  // CPU cooler glowing ring + 2 vertical RAM light bars + GPU RGB side strip.
+  m.mesh(glow, new TorusGeometry(0.044, 0.009, 6, 20), rgbA, [0.042, 0.29, 0.02]).rotation.y = Math.PI / 2
+  m.box(glow, rgbB, [0.045, 0.29, -0.052], [0.016, 0.082, 0.011], 0.003)
+  m.box(glow, rgbA, [0.045, 0.29, -0.032], [0.016, 0.082, 0.011], 0.003)
+  m.box(glow, rgbB, [-0.072, 0.165, 0.03], [0.01, 0.014, 0.118], 0.003)
+  // Fan halo rings & top power LED.
+  m.mesh(glow, new TorusGeometry(0.06, 0.007, 6, 20), rgbA, [-0.015, 0.31, -0.115])
+  m.mesh(glow, new TorusGeometry(0.064, 0.007, 6, 20), rgbB, [-0.015, 0.29, 0.115])
+  m.ball(glow, new MeshBasicMaterial({ color: '#52ffa8' }), [0.04, 0.434, 0.125], [0.01, 0.008, 0.01])
+  // Translucent tempered-glass side panel enclosing the cutaway.
+  m.box(glow, glass('#cceeff', 0.24), [-0.112, 0.225, 0], [0.008, 0.36, 0.29])
+  trim(glow, true)
+
+  const paletteA = [new Color('#45e5ff'), new Color('#60a5fa'), new Color('#c084fc'), new Color('#4ade80')]
+  const paletteB = [new Color('#c084fc'), new Color('#4ade80'), new Color('#45e5ff'), new Color('#60a5fa')]
+  const screenBase = new Color('#66d1ff')
+  const screenBright = new Color('#b4ecff')
+
+  return (p: number, t: number, game: Journey) => {
+    const spin = t * 2.8 + turn * 3 * smooth(1 - p)
+    fans[0].rotation.z = spin
+    fans[1].rotation.z = -spin * 1.15
+    const cycle = (t * 0.35 + smooth(1 - p)) % 1
+    const idx = Math.floor(cycle * paletteA.length) % paletteA.length
+    const next = (idx + 1) % paletteA.length
+    const blend = cycle * paletteA.length - Math.floor(cycle * paletteA.length)
+    const boost = 1 + 0.38 * p + (game.nightMode ? 0.32 : 0)
+    rgbA.color.copy(paletteA[idx]).lerp(paletteA[next], blend).multiplyScalar(boost)
+    rgbB.color.copy(paletteB[idx]).lerp(paletteB[next], blend).multiplyScalar(boost)
+    screenMat.color.copy(screenBase).lerp(screenBright, Math.min(1, p * 0.9 + (game.nightMode ? 0.25 : 0)))
+  }
+}
+
+function firstFlight(m: Models, root: Group) {
+  // Pedestal rim, sky-blue plinth, and brass accent ring.
+  m.mesh(root, new CylinderGeometry(0.32, 0.34, 0.045, 24), '#8f5939', [0, 0.0225, 0])
+  m.mesh(root, new CylinderGeometry(0.27, 0.30, 0.085, 24), '#2c6fb3', [0, 0.075, 0])
+  m.mesh(root, new TorusGeometry(0.272, 0.011, 6, 28), '#f5c15d', [0, 0.115, 0]).rotation.x = Math.PI / 2
+  // Layered cream-white cloud puffs resting on top of the plinth.
+  m.ball(root, '#fffaf0', [-0.11, 0.155, -0.02], [0.135, 0.072, 0.115])
+  m.ball(root, '#f4f9ff', [0.06, 0.148, 0.02], [0.145, 0.065, 0.11])
+  m.ball(root, '#fffdf8', [-0.01, 0.192, -0.01], [0.118, 0.068, 0.105])
+  m.ball(root, '#edf5ff', [-0.17, 0.142, 0.05], [0.088, 0.048, 0.082])
+
+  // Miniature folded paper plane echoing the 2018 launch and aviation dream.
+  const miniPaper = group(root, 0.22, 0.145, 0.13)
+  miniPaper.rotation.set(0.12, 0.24, 0.26)
+  m.mesh(miniPaper, panel([[0.07, 0], [-0.07, 0.048], [-0.042, 0.004]], 0.006), '#fffdf8', [0, 0.002, 0]).rotation.x = Math.PI / 2
+  m.mesh(miniPaper, panel([[0.07, 0], [-0.042, -0.004], [-0.07, -0.048]], 0.006), '#f0f5fc', [0, 0.002, 0]).rotation.x = Math.PI / 2
+  m.mesh(miniPaper, panel([[0.07, 0], [-0.042, 0.004], [-0.056, -0.022]], 0.006), '#d9e6f6', [0, -0.004, 0])
+  m.mesh(miniPaper, panel([[0.07, 0], [-0.07, 0.048], [-0.064, 0.036]], 0.006), '#1a5fd0', [0, 0.005, 0]).rotation.x = Math.PI / 2
+  m.mesh(miniPaper, panel([[0.07, 0], [-0.064, -0.036], [-0.07, -0.048]], 0.006), '#1a5fd0', [0, 0.005, 0]).rotation.x = Math.PI / 2
+  m.batch(miniPaper)
+
+  // Translucent contrail, drifting cloud puffs, and golden sparkles kept unbatched.
+  const sky = group(root)
+  const contrailCurve = new CatmullRomCurve3([
+    new Vector3(-0.22, 0.21, -0.03),
+    new Vector3(-0.31, 0.40, -0.02),
+    new Vector3(-0.24, 0.62, 0),
+  ])
+  m.mesh(sky, new TubeGeometry(contrailCurve, 24, 0.016, 6, false), glass('#edf7ff', 0.68), [0, 0, 0])
+  const puffMat = glass('#ffffff', 0.56)
+  const puffs = [0, 1, 2].map(() => m.mesh(sky, bead, puffMat, [0, 0, 0]))
+  const sparkMat = new MeshBasicMaterial({ color: '#ffdf73' })
+  const sparkGeo = starGeometry(4)
+  const sparkles = [
+    m.mesh(sky, sparkGeo, sparkMat, [0.34, 0.96, 0.08]),
+    m.mesh(sky, sparkGeo, sparkMat, [-0.14, 0.92, 0.14]),
+  ]
+  trim(sky, true)
+
+  // Miniature 3D civil airliner taking off toward +X.
+  const plane = group(root, 0.05, 0.78, 0.02)
+  const fuselageProfile = [
+    new Vector2(0.0, -0.37),
+    new Vector2(0.022, -0.34),
+    new Vector2(0.048, -0.25),
+    new Vector2(0.066, -0.14),
+    new Vector2(0.068, 0.12),
+    new Vector2(0.062, 0.22),
+    new Vector2(0.044, 0.30),
+    new Vector2(0.02, 0.35),
+    new Vector2(0.0, 0.37),
+  ]
+  const fuselage = m.mesh(plane, new LatheGeometry(fuselageProfile, 24), '#fffdf8', [0, 0, 0])
+  fuselage.rotation.z = -Math.PI / 2
+  // Sky-blue belly fairing and subtle coral-red cheatline stripes.
+  m.box(plane, '#2b86e0', [-0.01, -0.048, 0], [0.36, 0.036, 0.095], 0.014)
+  for (const k of [-1, 1])
+    m.box(plane, '#ef5b5b', [0.01, -0.008, k * 0.061], [0.46, 0.012, 0.008], 0.003)
+  // Wraparound cockpit windshield and sky glint.
+  m.box(plane, '#1c334f', [0.245, 0.028, 0], [0.072, 0.028, 0.088], 0.012)
+  m.box(plane, '#9ee6ff', [0.255, 0.036, 0.041], [0.036, 0.01, 0.006], 0.002)
+  // 6 tiny dark-navy passenger cabin windows per side.
+  for (const k of [-1, 1]) {
+    for (let i = 0; i < 6; i++)
+      m.box(plane, '#1c334f', [-0.14 + i * 0.058, 0.014, k * 0.065], [0.022, 0.024, 0.006], 0.003)
+  }
+  // Swept main wings with slight dihedral, winglets, and twin underwing turbofan nacelles.
+  const wingGeo = panel([[0.09, 0], [-0.09, 0], [-0.21, 0.31], [-0.13, 0.31]], 0.018)
+  for (const k of [-1, 1]) {
+    const wing = group(plane, 0.03, -0.016, k * 0.04)
+    const blade = m.mesh(wing, wingGeo, '#eef4fa', [0, 0, 0])
+    blade.rotation.x = k > 0 ? Math.PI / 2 - 0.11 : -Math.PI / 2 + 0.11
+    // Upward sky-blue winglet at wingtip.
+    const winglet = m.mesh(wing, panel([[0, 0], [-0.065, 0], [-0.085, 0.062], [-0.038, 0.062]], 0.01), '#2b86e0', [-0.13, 0.034, k * 0.305])
+    winglet.rotation.x = k * -0.18
+    // Underwing turbofan nacelle.
+    const eng = group(wing, 0.03, -0.034, k * 0.135)
+    m.mesh(eng, new CylinderGeometry(0.034, 0.031, 0.125, 14), '#f3f7fc', [0, 0, 0]).rotation.z = -Math.PI / 2
+    m.mesh(eng, new TorusGeometry(0.033, 0.007, 6, 16), '#2b86e0', [0.056, 0, 0]).rotation.y = Math.PI / 2
+    m.mesh(eng, new CylinderGeometry(0.025, 0.025, 0.014, 12), '#1f2e40', [0.061, 0, 0]).rotation.z = -Math.PI / 2
+    m.batch(wing)
+  }
+  // Swept sky-blue vertical tailfin with coral-red accent on both flanks.
+  m.mesh(plane, panel([[-0.18, 0], [-0.33, 0], [-0.38, 0.18], [-0.29, 0.18]], 0.016), '#2b86e0', [0, 0.028, -0.008])
+  for (const k of [-1, 1])
+    m.mesh(plane, panel([[-0.255, 0.04], [-0.32, 0.04], [-0.345, 0.125], [-0.295, 0.125]], 0.006), '#ff6262', [0, 0.028, k * 0.011])
+  // Paired horizontal tailplanes.
+  const hTailGeo = panel([[0.04, 0], [-0.04, 0], [-0.095, 0.135], [-0.05, 0.135]], 0.012)
+  for (const k of [-1, 1]) {
+    const hTail = m.mesh(plane, hTailGeo, '#eef4fa', [-0.295, 0.012, k * 0.024])
+    hTail.rotation.x = k > 0 ? Math.PI / 2 - 0.08 : -Math.PI / 2 + 0.08
+  }
+  m.batch(plane)
+
+  return (p: number, t: number) => {
+    const u = smooth(1 - p)
+    const lift = p > 0 ? Math.sin(Math.PI * u) : 0
+    const bank = p > 0 ? Math.sin(turn * u) * Math.sin(Math.PI * p) : 0
+    plane.position.y = 0.78 + 0.034 * Math.sin(t * 2.2) + 0.22 * lift
+    plane.position.x = 0.05 + 0.045 * Math.sin(t * 1.1) + 0.06 * lift
+    plane.rotation.z = 0.24 + 0.04 * Math.sin(t * 1.9) + 0.18 * lift
+    plane.rotation.x = 0.09 * Math.sin(t * 1.5 + 0.6) + 0.34 * bank
+    plane.rotation.y = -0.14 + 0.08 * Math.sin(t * 0.9)
+    puffs.forEach((puff, i) => {
+      const f = (t * 0.55 + i / puffs.length) % 1
+      const pos = contrailCurve.getPointAt(1 - f)
+      puff.position.copy(pos)
+      puff.scale.setScalar((0.022 + 0.034 * f) * (0.55 + 0.45 * Math.sin(Math.PI * f)))
+    })
+    sparkles.forEach((star, i) => {
+      const flare = p > 0 ? Math.sin(Math.PI * p) : 0
+      const idle = 0.02 + 0.016 * Math.max(0, Math.sin(t * 2.6 + i * 2.4)) ** 3
+      star.scale.setScalar(idle + flare * (0.062 + i * 0.012))
+      star.rotation.z = t * 1.4 + i + turn * u
+    })
+  }
+}
+
+function openArtFork(m: Models, root: Group) {
+  // Branching stepping-stone side path leading obliquely backward-left toward the fence gap.
+  const stones: readonly [number, number, number, string, number][] = [
+    [0.14, 0.015, 0.28, '#e6d8be', 0.12],
+    [0.03, 0.014, 0.05, '#ddd0b6', 0.11],
+    [-0.10, 0.013, -0.18, '#d6c8ad', 0.105],
+    [-0.24, 0.012, -0.40, '#e2d4b9', 0.098],
+  ]
+  for (const [x, y, z, color, r] of stones)
+    m.ball(root, color, [x, y, z], [r * 1.18, 0.026, r * 0.9], true)
+  // Two tiny mossy/stone verge accents anchoring the fork.
+  m.ball(root, '#82b65a', [-0.21, 0.022, 0.14], [0.062, 0.034, 0.054], true)
+  m.ball(root, '#c8c0b2', [0.16, 0.018, -0.14], [0.055, 0.024, 0.048], true)
+
+  // Low angled mini wooden fork post with plain directional arrow (zero text).
+  m.beam(root, '#8b5636', [0, 0.01, 0], [-0.035, 0.44, -0.02], 0.033)
+  m.ball(root, '#f5c15d', [-0.035, 0.455, -0.02], [0.042, 0.034, 0.042])
+  const arrow = group(root, -0.024, 0.32, 0.01)
+  arrow.rotation.set(0, -0.55, -0.18)
+  m.mesh(
+    arrow,
+    panel([[-0.19, 0], [-0.08, 0.074], [-0.08, 0.046], [0.16, 0.046], [0.16, -0.046], [-0.08, -0.046], [-0.08, -0.074]], 0.032),
+    '#c48554',
+    [0, 0, -0.016],
+  )
+  m.ball(arrow, '#f5c15d', [0.02, 0, 0.02], [0.018, 0.018, 0.01])
+  m.batch(arrow)
+
+  // Silent 3D OpenArt ▷∞ ribbon emblem kept unbatched for day/night brand tone shift.
+  const emblem = group(root, -0.02, 0.72, 0.02)
+  const dayColor = new Color('#222630')
+  const nightColor = new Color('#f2f5fa')
+  const dayEmissive = new Color('#141720')
+  const nightEmissive = new Color('#c4d3eb')
+  const ribbonMat = new MeshStandardMaterial({
+    color: dayColor.clone(),
+    emissive: dayEmissive.clone(),
+    emissiveIntensity: 0.14,
+    roughness: 0.34,
+    metalness: 0.12,
+  })
+  const tubeRadius = 0.021
+  const mainPts: [number, number, number][] = [
+    [-0.188, 0.095, 0],
+    [-0.205, 0.072, 0],
+    [-0.205, -0.072, 0],
+    [-0.188, -0.096, 0],
+    [-0.158, -0.098, 0.004],
+    [-0.088, -0.044, 0.014],
+    [-0.02, 0.014, 0.016],
+    [0.052, 0.078, 0.008],
+    [0.118, 0.116, 0],
+    [0.194, 0.086, 0],
+    [0.226, 0, 0],
+    [0.194, -0.086, 0],
+    [0.118, -0.116, 0],
+    [0.048, -0.082, -0.008],
+    [0.012, -0.05, -0.013],
+  ]
+  const upperLegPts: [number, number, number][] = [
+    [-0.188, 0.095, 0],
+    [-0.158, 0.098, -0.003],
+    [-0.122, 0.07, -0.008],
+    [-0.088, 0.042, -0.013],
+  ]
+  const mainCurve = new CatmullRomCurve3(mainPts.map(pt => new Vector3(...pt)), false, 'centripetal')
+  const legCurve = new CatmullRomCurve3(upperLegPts.map(pt => new Vector3(...pt)), false, 'centripetal')
+  m.mesh(emblem, new TubeGeometry(mainCurve, 48, tubeRadius, 12, false), ribbonMat, [0, 0, 0])
+  m.mesh(emblem, new TubeGeometry(legCurve, 16, tubeRadius, 12, false), ribbonMat, [0, 0, 0])
+  const capGeo = new SphereGeometry(tubeRadius, 10, 8)
+  for (const pt of [mainPts[0], mainPts[mainPts.length - 1], upperLegPts[upperLegPts.length - 1]])
+    m.mesh(emblem, capGeo, ribbonMat, pt)
+  trim(emblem, true)
+
+  return (_p: number, t: number, game: Journey) => {
+    emblem.position.y = 0.72 + 0.026 * Math.sin(t * 2.1 + 0.8)
+    emblem.rotation.y = -0.18 + 0.12 * Math.sin(t * 1.15)
+    const night = game.nightMode ? 1 : 0
+    ribbonMat.color.copy(dayColor).lerp(nightColor, night)
+    ribbonMat.emissive.copy(dayEmissive).lerp(nightEmissive, night)
+    ribbonMat.emissiveIntensity = 0.14 + 0.32 * night
+  }
+}
+
+type AiLogoKind = 'codex' | 'claude' | 'gemini'
+
+function buildGrassNest(m: Models, parent: Group, radius: number) {
+  const nest = group(parent)
+  const shades = ['#5ca646', '#79c452', '#92d864']
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * turn + (i % 2 ? 0.14 : -0.1)
+    const dist = radius * (0.72 + (i % 2) * 0.22)
+    const h = 0.14 + (i % 3) * 0.045
+    const blade = m.mesh(
+      nest,
+      panel([[-0.032, 0], [0, h], [0.032, 0]], 0.014),
+      shades[i % shades.length],
+      [Math.cos(a) * dist, 0.01, Math.sin(a) * dist * 0.65],
+    )
+    blade.rotation.set(Math.sin(a) > 0 ? 0.28 : -0.2, -a + Math.PI / 2, (i % 2 ? 1 : -1) * 0.24)
+  }
+  m.ball(nest, '#d9d3c5', [-radius * 0.58, 0.02, radius * 0.42], [0.048, 0.022, 0.04], true)
+  // Tiny cream wildflower beside the blades.
+  m.beam(nest, '#5ca646', [radius * 0.62, 0, radius * 0.34], [radius * 0.68, 0.11, radius * 0.34], 0.008)
+  m.ball(nest, '#fffdf4', [radius * 0.68, 0.115, radius * 0.34], [0.026, 0.018, 0.022], true)
+  m.ball(nest, '#ffd85e', [radius * 0.68, 0.128, radius * 0.35], [0.011, 0.009, 0.01], true)
+  m.batch(nest)
+}
+
+function colorGeometryGradient(geo: ExtrudeGeometry, colorAt: (x: number, y: number, out: Color) => void) {
+  const pos = geo.attributes.position
+  const colors = new Float32Array(pos.count * 3)
+  const tmp = new Color()
+  for (let i = 0; i < pos.count; i++) {
+    colorAt(pos.getX(i), pos.getY(i), tmp)
+    tmp.toArray(colors, i * 3)
+  }
+  geo.setAttribute('color', new Float32BufferAttribute(colors, 3))
+}
+
+function buildCodexEmblem(m: Models, parent: Group) {
+  const mark = group(parent)
+  // 6-lobed scalloped rosette matching assets/codex.svg vertical lavender -> indigo -> sky gradient.
+  const shape = new Shape()
+  const samples = 72
+  const baseR = 0.165
+  const lobeAmp = 0.042
+  for (let i = 0; i <= samples; i++) {
+    const a = (i / samples) * turn
+    const r = baseR + lobeAmp * Math.abs(Math.sin(3 * a))
+    const x = Math.cos(a) * r
+    const y = Math.sin(a) * r
+    if (i === 0)
+      shape.moveTo(x, y)
+    else
+      shape.lineTo(x, y)
+  }
+  shape.closePath()
+  const geo = new ExtrudeGeometry(shape, { depth: 0.056, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.01, bevelSegments: 2 })
+  geo.translate(0, 0, -0.028)
+  const top = new Color('#c4b5fd')
+  const mid = new Color('#818cf8')
+  const bot = new Color('#38bdf8')
+  colorGeometryGradient(geo, (_x, y, out) => {
+    const t = Math.max(0, Math.min(1, (y + 0.21) / 0.42))
+    if (t > 0.5)
+      out.copy(mid).lerp(top, (t - 0.5) * 2)
+    else
+      out.copy(bot).lerp(mid, t * 2)
+  })
+  const shellMat = new MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.34,
+    metalness: 0.08,
+    emissive: '#2e3660',
+    emissiveIntensity: 0.16,
+  })
+  m.mesh(mark, geo, shellMat, [0, 0, 0])
+
+  // Dark navy circular inset center.
+  m.mesh(mark, new CylinderGeometry(0.118, 0.118, 0.018, 24), '#242938', [0, 0, 0.036]).rotation.x = Math.PI / 2
+
+  // Glowing `>_` terminal prompt on the front face.
+  const promptMat = new MeshBasicMaterial({ color: '#e8f5ff' })
+  m.beam(mark, promptMat, [-0.068, 0.046, 0.05], [-0.016, 0.004, 0.05], 0.011)
+  m.beam(mark, promptMat, [-0.068, -0.038, 0.05], [-0.016, 0.004, 0.05], 0.011)
+  m.box(mark, promptMat, [0.038, -0.038, 0.05], [0.072, 0.02, 0.01], 0.004)
+  trim(mark, true)
+  return {
+    node: mark,
+    updateGlow: (boost: number) => {
+      shellMat.emissiveIntensity = 0.16 + 0.28 * boost
+    },
+  }
+}
+
+function buildClaudeEmblem(m: Models, parent: Group) {
+  const mark = group(parent)
+  // Terracotta starburst matching Claude's official #D97757 mark.
+  const burstMat = new MeshStandardMaterial({
+    color: '#d97757',
+    emissive: '#6e2e1a',
+    emissiveIntensity: 0.15,
+    roughness: 0.38,
+    metalness: 0.06,
+  })
+  m.mesh(mark, new CylinderGeometry(0.068, 0.068, 0.052, 20), burstMat, [0, 0, 0]).rotation.x = Math.PI / 2
+  m.ball(mark, '#f0a384', [0, 0, 0.024], [0.036, 0.036, 0.016])
+  const rayOffsets = [0.02, -0.05, 0.06, -0.03, 0.04, -0.06, 0.01, -0.04, 0.05, -0.02, 0.04, -0.05]
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * turn + rayOffsets[i]
+    const len = i % 2 === 0 ? 0.195 : 0.145
+    const w = i % 2 === 0 ? 0.032 : 0.026
+    const ray = m.mesh(
+      mark,
+      panel([[0, -w * 0.55], [len, -w * 0.32], [len + 0.016, 0], [len, w * 0.32], [0, w * 0.55]], 0.044),
+      burstMat,
+      [0, 0, -0.022],
+    )
+    ray.rotation.z = a
+  }
+  trim(mark, true)
+  return {
+    node: mark,
+    updateGlow: (boost: number) => {
+      burstMat.emissiveIntensity = 0.15 + 0.32 * boost
+    },
+  }
+}
+
+function buildGeminiEmblem(m: Models, parent: Group) {
+  const mark = group(parent)
+  // 2025-2026 Google 4-color concave-waist sparkle.
+  const shape = new Shape()
+  const outer = 0.23
+  const waist = 0.042
+  shape.moveTo(0, outer)
+  shape.quadraticCurveTo(waist, waist, outer, 0)
+  shape.quadraticCurveTo(waist, -waist, 0, -outer)
+  shape.quadraticCurveTo(-waist, -waist, -outer, 0)
+  shape.quadraticCurveTo(-waist, waist, 0, outer)
+  shape.closePath()
+  const geo = new ExtrudeGeometry(shape, { depth: 0.052, curveSegments: 14, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.012, bevelSegments: 2 })
+  geo.translate(0, 0, -0.026)
+  const red = new Color('#ea4335')
+  const yellow = new Color('#fbbc05')
+  const green = new Color('#34a853')
+  const blue = new Color('#4285f4')
+  colorGeometryGradient(geo, (x, y, out) => {
+    const nx = Math.max(-1, Math.min(1, x / outer))
+    const ny = Math.max(-1, Math.min(1, y / outer))
+    const rightWeight = Math.max(0, Math.min(1, (nx + 0.15) * 1.15))
+    const leftBlend = ny >= 0
+      ? new Color().copy(yellow).lerp(red, Math.min(1, ny * 1.35 + 0.15))
+      : new Color().copy(yellow).lerp(green, Math.min(1, -ny * 1.35 + 0.15))
+    out.copy(leftBlend).lerp(blue, rightWeight)
+  })
+  const starMat = new MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.25,
+    metalness: 0.08,
+    emissive: '#1e3a6e',
+    emissiveIntensity: 0.16,
+  })
+  m.mesh(mark, geo, starMat, [0, 0, 0])
+
+  // Tiny companion pale-blue mini sparkle orbiting gently.
+  const miniGeo = new ExtrudeGeometry(shape, { depth: 0.02, curveSegments: 8, bevelEnabled: false })
+  miniGeo.translate(0, 0, -0.01)
+  const miniMat = new MeshBasicMaterial({ color: '#7cc2ff' })
+  const mini = m.mesh(mark, miniGeo, miniMat, [0.18, 0.16, 0.02], [0.24, 0.24, 0.45])
+  trim(mark, true)
+  return {
+    node: mark,
+    mini,
+    updateGlow: (boost: number, t: number) => {
+      starMat.emissiveIntensity = 0.16 + 0.34 * boost
+      const a = t * 1.35 + 0.7
+      mini.position.set(Math.cos(a) * 0.22, Math.sin(a) * 0.2 + 0.06, 0.03)
+      mini.rotation.z = t * 1.2
+    },
+  }
+}
+
+export function buildAiGrassCharm(m: Models, parent: Group, kind: AiLogoKind, scale = 1): (p: number, t: number, game: Journey) => void {
+  const holder = group(parent)
+  holder.scale.setScalar(scale)
+  buildGrassNest(m, holder, 0.22)
+  const badge = group(holder, 0, 0.32, 0.02)
+  const built = kind === 'codex'
+    ? buildCodexEmblem(m, badge)
+    : kind === 'claude'
+      ? buildClaudeEmblem(m, badge)
+      : buildGeminiEmblem(m, badge)
+  const phase = kind === 'codex' ? 0 : kind === 'claude' ? 2.1 : 4.2
+  return (p: number, t: number, game: Journey) => {
+    const hop = p > 0 ? Math.sin(Math.PI * p) : 0
+    badge.position.y = 0.32 + 0.028 * Math.sin(t * 2.1 + phase) + 0.12 * hop
+    badge.rotation.y = 0.18 * Math.sin(t * 1.15 + phase) + (p > 0 ? turn * smooth(1 - p) : 0)
+    if (kind === 'claude')
+      badge.rotation.z = t * 0.28 + 0.16 * hop
+    else
+      badge.rotation.z = 0.05 * Math.sin(t * 1.6 + phase)
+    const boost = Math.min(1, p * 0.9 + (game.nightMode ? 0.55 : 0))
+    built.updateGlow(boost, t)
+  }
+}
+
+function aiCodexClaude(m: Models, root: Group) {
+  const nest = group(root)
+  // Lush double grass bed holding Codex (left) and Claude (right).
+  buildGrassNest(m, nest, 0.38)
+  const codexRoot = group(root, -0.22, 0.02, 0.02)
+  const claudeRoot = group(root, 0.22, 0.04, -0.02)
+  const updateCodex = buildAiGrassCharm(m, codexRoot, 'codex', 0.92)
+  const updateClaude = buildAiGrassCharm(m, claudeRoot, 'claude', 0.92)
+
+  // Three tiny cyan/gold sparkle motes rising when poked.
+  const motes = group(root)
+  const moteGeo = starGeometry(4)
+  const sparkles = ['#7ce8ff', '#ffd966', '#c4b5fd'].map((color, i) =>
+    m.mesh(motes, moteGeo, new MeshBasicMaterial({ color }), [(i - 1) * 0.22, 0.58, 0.08]),
+  )
+  trim(motes, true)
+  return (p: number, t: number, game: Journey) => {
+    updateCodex(p, t, game)
+    updateClaude(p, t + 0.4, game)
+    sparkles.forEach((star, i) => {
+      const burst = p > 0 ? Math.sin(Math.PI * smooth((1 - p - i * 0.08) / 0.72)) : 0
+      star.visible = burst > 0.02
+      star.position.y = 0.52 + burst * (0.28 + i * 0.06)
+      star.scale.setScalar(burst * 0.056)
+      star.rotation.z = t * 2 + i
+    })
+  }
+}
+
+function aiGemini(m: Models, root: Group) {
+  buildGrassNest(m, root, 0.3)
+  const starRoot = group(root, 0, 0.04, 0)
+  const updateGemini = buildAiGrassCharm(m, starRoot, 'gemini', 1.05)
+
+  const motes = group(root)
+  const moteGeo = starGeometry(4)
+  const sparkles = ['#ea4335', '#fbbc05', '#4285f4'].map((color, i) =>
+    m.mesh(motes, moteGeo, new MeshBasicMaterial({ color }), [(i - 1) * 0.2, 0.6, 0.08]),
+  )
+  trim(motes, true)
+  return (p: number, t: number, game: Journey) => {
+    updateGemini(p, t, game)
+    sparkles.forEach((star, i) => {
+      const burst = p > 0 ? Math.sin(Math.PI * smooth((1 - p - i * 0.08) / 0.72)) : 0
+      star.visible = burst > 0.02
+      star.position.y = 0.56 + burst * (0.28 + i * 0.05)
+      star.scale.setScalar(burst * 0.058)
+      star.rotation.z = t * 2.2 + i
+    })
+  }
+}
+
 export function makeWorkEggs(m: Models, scene: Group, art?: Art): (game: Journey, t: number) => void {
   const props = [
     ['csPc', -0.74, csPc],
@@ -1613,10 +2310,13 @@ export function makeWorkEggs(m: Models, scene: Group, art?: Art): (game: Journey
     ['nnrm', -0.74, nnrm],
     ['webResume', -0.72, webResume],
     ['newspaper', -0.66, newspaper],
+    ['diyPc', -0.72, diyPc],
     ['pixi', -0.6, pixi],
     ['spine', -0.76, spine],
+    ['firstFlight', -0.76, firstFlight],
     ['galacean', -0.76, galacean],
     ['saier', -0.66, saier],
+    ['openArtFork', -0.84, openArtFork],
     ['wechatLogo', -0.72, wechat],
     ['wxCheckout', -0.76, checkout],
     ['wxAward1', -0.68, emeraldTrophy(0.32)],
@@ -1624,6 +2324,8 @@ export function makeWorkEggs(m: Models, scene: Group, art?: Art): (game: Journey
     ['wxIcons', -0.74, icons],
     ['wxMockery', -0.76, mockery],
     ['wxXiaowei', -0.76, kiosk],
+    ['aiCodexClaude', -0.72, aiCodexClaude],
+    ['aiGemini', -0.72, aiGemini],
     ['yunTodo', -0.60, yunTodo],
     ['yunPad', -0.64, buildYunPadDiorama],
     ['bbq', -0.66, bbq],
@@ -1640,7 +2342,7 @@ export function makeWorkEggs(m: Models, scene: Group, art?: Art): (game: Journey
       root.visible = visible
       if (!visible && game.time > 0)
         return
-      const p = key === 'wxAward1' || key === 'wxAward2' || key === 'wxAward3'
+      const p = key === 'wxAward1' || key === 'wxAward2' || key === 'wxAward3' || key === 'openArtFork'
         ? 0
         : game.pulse(key === 'wechatLogo' ? 'mailbox' : key, key === 'erhu' ? erhuDuration : 1)
       const bounce = p * Math.sin((1 - p) * turn * 2)
@@ -1650,8 +2352,33 @@ export function makeWorkEggs(m: Models, scene: Group, art?: Art): (game: Journey
       animate(p, t, game)
     }
   })
+  // Silent AI logo charms nestled along the front grass verge (late 2025 -> 2026.12).
+  const scattered = (
+    [
+      [31.22, 0.84, 'codex', 0.56, 0.2],
+      [32.58, 0.86, 'claude', 0.56, -0.22],
+      [36.45, 0.84, 'codex', 0.50, 0.16],
+      [36.82, 0.88, 'claude', 0.50, -0.18],
+      [39.62, 0.85, 'gemini', 0.58, -0.15],
+      [44.18, 0.82, 'codex', 0.46, 0.22],
+      [44.44, 0.86, 'claude', 0.46, -0.1],
+      [44.70, 0.82, 'gemini', 0.48, -0.2],
+    ] as const
+  ).map(([x, z, kind, scale, yaw]) => {
+    const holder = group(scene, x, floorAt(x, 1), z)
+    holder.rotation.y = yaw
+    const animate = buildAiGrassCharm(m, holder, kind, scale)
+    return { x, holder, animate }
+  })
   return (game, t) => {
     for (const update of updates)
       update(game, t)
+    for (const charm of scattered) {
+      const visible = inTrailRange(game.x, charm.x)
+      charm.holder.visible = visible
+      if (!visible && game.time > 0)
+        continue
+      charm.animate(0, t, game)
+    }
   }
 }

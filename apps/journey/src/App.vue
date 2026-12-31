@@ -29,7 +29,7 @@ import { choices } from './game/hairpins'
 import { useInput } from './game/input'
 import { computeFoldProgress, computeRevealDelayMs, introLeaveDurationMs, resolveIntroMode } from './game/intro'
 import { Journey } from './game/journey'
-import { cities, cityIndexAt, essay, fieldStart, gradHollow, homeVideoUrl, landmarks, memories, narrativeCopy, propsX, resolveMemory, stars, stations, storyStops, vitalDuration, worldlineCopy } from './game/level'
+import { cities, cityIndexAt, essay, fieldStart, gradHollow, ground, homeInteractSpots, homeVideoUrl, landmarks, memories, narrativeCopy, propsX, resolveMemory, stars, stations, storyStops, vitalDuration, worldlineCopy } from './game/level'
 import { Sounds } from './game/sound'
 import { loadArt } from './world/textures'
 
@@ -37,6 +37,9 @@ const sounds = new Sounds()
 const game = new Journey(event => sounds.play(event))
 const query = new URLSearchParams(window.location.search)
 const preview = query.get('preview')
+const cleanParam = query.get('clean')
+const cleanCapture = cleanParam === '1' || cleanParam === 'bare'
+const bareCapture = cleanParam === 'bare'
 let playTurn = preview === 'turn'
 const previewStops = new Map([
   ['doraemon', propsX.doraemon + 0.65],
@@ -68,19 +71,24 @@ const previewStops = new Map([
   ['hangzhou', stations.manor - 0.45],
   ['manor', stations.kitchen - 0.98],
   ['xiaoyun', stations.yun + 1],
+  ['diypc', propsX.diyPc],
   ['littlecloud', propsX.littleCloud - 0.3],
   ['pixi', propsX.pixi],
   ['antprops', propsX.spine - 0.2],
+  ['firstflight', propsX.firstFlight],
   ['saier', propsX.saier],
   ['asianar', stations.torch + 1.1],
   ['couplets', storyStops.couplets],
+  ['openart', propsX.openArtFork],
   ['wechatprops', propsX.wxIcons],
   ['eva', stations.maintain + 1.1],
   ['valley', propsX.hospital - 0.8],
   ['hospital', storyStops.hospital],
   ['scooter', storyStops.scooter],
   ['ride', storyStops.scooter],
+  ['aicodex', propsX.aiCodexClaude],
   ['puppy', propsX.puppy - 0.5],
+  ['aigemini', propsX.aiGemini],
   ['yunpad', propsX.yunPad],
   ['bbq', propsX.bbq],
   ['year', stations.yearbook + 0.47],
@@ -91,9 +99,36 @@ const previewX = previewStops.get(preview ?? '')
 if (preview === 'meadow') {
   game.toMeadow(true)
 }
+else if (preview === 'peach') {
+  game.toMeadow(true)
+  const peach = landmarks.find(landmark => landmark.id === 'peach')
+  if (peach) {
+    game.x = peach.x - 1.8
+    game.z = peach.z + 2.2
+    game.y = ground(game.x, game.z)
+    game.yaw = 0.25
+    game.pitch = 0.16
+    game.facing = game.yaw
+    game.orbited = true
+    game.meadowTime = 10
+    game.found.add('peach')
+  }
+}
 else if (preview === 'inside') {
   game.toMeadow(false)
   game.enterHome(true)
+}
+else if (preview === 'signature') {
+  game.toMeadow(false)
+  game.enterHome(true)
+  const artSpot = homeInteractSpots[2]
+  game.x = artSpot.x
+  game.z = -2.05
+  game.y = 0
+  game.yaw = 0
+  game.pitch = 0.34
+  game.facing = Math.PI
+  game.orbited = true
 }
 else if (previewX !== undefined) {
   game.visit(previewX)
@@ -511,6 +546,7 @@ function onReady() {
     return
   worldReady.value = true
   introPhase.value = 'ready'
+  sounds.preloadTurnAudio()
   void inviteYun(preview === 'xiaoyun')
   const delay = computeRevealDelayMs(performance.now() - introStartAt, introMode)
   if (delay <= 0)
@@ -1103,10 +1139,10 @@ onUnmounted(() => {
 
     <template v-if="worldReady && !failed">
       <div class="landscape" @pointerdown="down($event, 'look')" />
-      <div v-if="inHome" class="home-pill" role="status">
+      <div v-if="inHome && !cleanCapture" class="home-pill" role="status">
         05 · 广州 · 自己的小家
       </div>
-      <header v-else class="narrative" :class="{ ending: meadow, hidden: turning || (meadow && !showTitle) }">
+      <header v-else-if="!inHome && !bareCapture" class="narrative" :class="{ ending: meadow, hidden: turning || (meadow && !showTitle) }">
         <h1>
           <template v-if="meadow">
             <img :src="lettering" :alt="essay">
@@ -1164,16 +1200,16 @@ onUnmounted(() => {
           </div>
         </div>
       </header>
-      <div v-if="cityBanner && !turning" :key="cityBanner.name" class="city-banner" role="status">
+      <div v-if="cityBanner && !turning && !bareCapture" :key="cityBanner.name" class="city-banner" role="status">
         <strong>{{ cityBanner.name }}</strong>
         <span>{{ cityBanner.years }}</span>
       </div>
       <VitalsToast
-        v-if="activeVital && !turning && !bagOpen"
+        v-if="activeVital && !turning && !bagOpen && !bareCapture"
         :moment="activeVital" :elapsed="activeVitalTimer" :reduced="reduced" :meadow="meadow"
       />
       <PrizePop
-        v-if="prizeTimer > 0 && !turning && !openWorld"
+        v-if="prizeTimer > 0 && !turning && !openWorld && !bareCapture"
         :key="prizeSeq"
         :seq="prizeSeq"
         :amount="prizeAmount"
@@ -1182,7 +1218,7 @@ onUnmounted(() => {
         :reduced="reduced"
       />
 
-      <nav class="tools" aria-label="游戏选项">
+      <nav v-if="!cleanCapture" class="tools" aria-label="游戏选项">
         <div v-if="!meadow && !turning" class="score" :aria-label="`已收集 ${count} 枚 GitHub 成就，共 ${stars.length} 枚`">
           <span class="score-badges" aria-hidden="true">
             <img
@@ -1259,7 +1295,7 @@ onUnmounted(() => {
         </div>
       </nav>
 
-      <div v-if="location || recovering || fanHint" class="postcard" role="status">
+      <div v-if="(location || recovering || fanHint) && !bareCapture" class="postcard" role="status">
         <template v-if="location">
           <h2>{{ location.title }}</h2>
           <p>{{ location.text }}</p>
@@ -1277,10 +1313,10 @@ onUnmounted(() => {
           {{ narrativeCopy.recovering }}
         </p>
       </div>
-      <div v-if="fanAhVisible && !turning && !meadow" class="fan-ah-bubble" role="status">
+      <div v-if="fanAhVisible && !turning && !meadow && !bareCapture" class="fan-ah-bubble" role="status">
         啊—啊—啊—啊——
       </div>
-      <footer v-if="!turning && !theatreOpen" class="controls">
+      <footer v-if="!turning && !theatreOpen && !cleanCapture" class="controls">
         <div v-if="showBottomDock" class="bottom-dock" :class="{ 'with-action': Boolean(action) }">
           <div
             v-if="egg"

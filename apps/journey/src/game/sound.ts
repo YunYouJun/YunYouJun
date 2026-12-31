@@ -1,5 +1,5 @@
 import type { Effect, Journey } from './journey'
-import { turnClimaxConfig } from './audioConfig'
+import { resolveTurnClimaxStart, resolveTurnClimaxUrl, turnClimaxConfig } from './audioConfig'
 import { stations } from './level'
 import { Music } from './music'
 
@@ -106,6 +106,7 @@ export class Sounds {
   private playing = new Set<AudioScheduledSourceNode>()
   private erhuStop?: () => void
   private climaxStop?: () => void
+  private turnRawPromise?: Promise<ArrayBuffer | undefined>
   private turnBufferPromise?: Promise<AudioBuffer | undefined>
   private turnTag?: 'forward' | 'back'
   private lastStrideStep = -1
@@ -178,6 +179,8 @@ export class Sounds {
     }
     if (context.state === 'suspended')
       void context.resume().catch(e => this.report(context, e))
+    if (resolveTurnClimaxUrl())
+      void this.loadTurnBuffer(context)
   }
 
   sync(game: Journey) {
@@ -737,13 +740,24 @@ export class Sounds {
     saw.onended = cleanup
   }
 
+  preloadTurnAudio(): Promise<ArrayBuffer | undefined> {
+    const url = resolveTurnClimaxUrl()
+    if (!url || typeof fetch !== 'function')
+      return Promise.resolve(undefined)
+    if (!this.turnRawPromise) {
+      this.turnRawPromise = fetch(url, { mode: 'cors' })
+        .then(r => r.ok ? r.arrayBuffer() : undefined)
+        .catch(() => undefined)
+    }
+    return this.turnRawPromise
+  }
+
   private async loadTurnBuffer(ctx: AudioContext): Promise<AudioBuffer | undefined> {
-    if (!turnClimaxConfig.url)
+    if (!resolveTurnClimaxUrl())
       return undefined
     if (!this.turnBufferPromise) {
-      this.turnBufferPromise = fetch(turnClimaxConfig.url)
-        .then(r => r.ok ? r.arrayBuffer() : undefined)
-        .then(buf => buf ? ctx.decodeAudioData(buf) : undefined)
+      this.turnBufferPromise = this.preloadTurnAudio()
+        .then(buf => buf ? ctx.decodeAudioData(buf.slice(0)) : undefined)
         .catch(() => undefined)
     }
     return this.turnBufferPromise
@@ -751,7 +765,7 @@ export class Sounds {
 
   private playTurnClimax(ctx: AudioContext, progress = 0) {
     this.climaxStop?.()
-    if (turnClimaxConfig.url) {
+    if (resolveTurnClimaxUrl()) {
       let cancelled = false
       let stopSource: (() => void) | undefined
       const cancel = () => {
@@ -768,10 +782,7 @@ export class Sounds {
           this.playTurnSynthSwell(ctx, progress)
           return
         }
-        const queryStart = typeof window !== 'undefined'
-          ? Number(new URLSearchParams(window.location.search).get('climaxStart'))
-          : Number.NaN
-        const desiredStart = Number.isFinite(queryStart) && queryStart >= 0 ? queryStart : turnClimaxConfig.startSec
+        const desiredStart = resolveTurnClimaxStart()
         const offset = Math.min(desiredStart, Math.max(0, buffer.duration - 6))
         const dur = Math.min(turnClimaxConfig.durationSec, Math.max(4, buffer.duration - offset))
         const now = ctx.currentTime

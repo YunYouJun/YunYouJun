@@ -750,7 +750,9 @@ export class Journey {
       this.showEgg(item.id, 5.0)
     this.pokes.set(item.id, this.time)
     this.colorPulse = Math.max(this.colorPulse, 0.95)
-    if (item.id !== 'hamster')
+    if (item.id === 'firstFlight')
+      this.effect('wind')
+    else if (item.id !== 'hamster')
       this.effect('poke')
     return item.id
   }

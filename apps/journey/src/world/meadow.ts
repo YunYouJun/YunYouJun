@@ -9,7 +9,7 @@ import { makeDivergenceMeter } from './divergenceMeter'
 import { group, randomSource } from './models'
 import { acBody, coupletSet, windowFrame } from './parts'
 import { fence } from './trail'
-import { buildYunPadDiorama } from './workEggs'
+import { buildAiGrassCharm, buildYunPadDiorama } from './workEggs'
 import { makeWorldlines } from './worldlines'
 
 const amber = '#925437'
@@ -231,6 +231,17 @@ export function makeMeadow(m: Models, root: Group, art: Art) {
   padRoot.rotation.y = cottageBounds.yaw
   padRoot.scale.setScalar(1.12)
   const animateYardPad = buildYunPadDiorama(m, padRoot)
+  const yardAiCharms = (
+    [
+      ['codex', 66.5, 7.7, 0.25],
+      ['claude', 67.3, 6.8, -0.18],
+      ['gemini', 69.5, 7.3, -0.28],
+    ] as const
+  ).map(([kind, x, z, yaw]) => {
+    const holder = group(root, x, ground(x, z), z)
+    holder.rotation.y = yaw
+    return buildAiGrassCharm(m, holder, kind, 0.68)
+  })
   const tower = group(root, mill.x, ground(mill.x, mill.z), mill.z)
   tower.scale.setScalar(0.74)
   const sails = windmill(m, tower)
@@ -294,6 +305,8 @@ export function makeMeadow(m: Models, root: Group, art: Art) {
   const updateDivergenceMeter = makeDivergenceMeter(m, root)
   return (t: number, game: Journey, eye: Vector3, reveal = smooth(game.turn / 0.69), reduced = false) => {
     animateYardPad(0, t, game)
+    for (const animateCharm of yardAiCharms)
+      animateCharm(0, t, game)
     showHome(game, eye)
     showMill(game, eye)
     breeze(t)
