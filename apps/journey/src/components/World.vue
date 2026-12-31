@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { Material, Object3D } from 'three'
 import type { Journey } from '../game/journey'
 import type { QualityProfile } from '../world/quality'
 import type { Art } from '../world/textures'
@@ -20,12 +21,14 @@ import {
   PointLight,
   Raycaster,
   Scene,
+  Texture,
   Vector3,
   WebGLRenderer,
 } from 'three'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { backdrop, disposeWorld } from '../world/art'
 import { FollowCamera } from '../world/camera'
+import { clearCloudModelCache, whenCloudModelLoaded } from '../world/cloudModel'
 import { setTrailCullMargin, TRAIL_CULL_MARGIN } from '../world/cull'
 import { cloudUrl, makeFlight } from '../world/flight'
 import { makeHomeInterior } from '../world/homeInterior'
@@ -33,6 +36,7 @@ import { makeMeadow } from '../world/meadow'
 import { group, Models } from '../world/models'
 import { makePalette } from '../world/palette'
 import { makePlayer } from '../world/player'
+import { IdlePreloader } from '../world/preloader'
 import { makePuppy } from '../world/puppy'
 import { AdaptivePixelRatio } from '../world/quality'
 import { makeStreetlights } from '../world/streetlights'
@@ -43,6 +47,7 @@ const props = defineProps<{
   xiaoyun?: Xiaoyun
   art: Art
   quality: QualityProfile
+  entered: boolean
   paused: boolean
   bagOpen: boolean
   colorReveal: boolean
@@ -61,6 +66,7 @@ const rig = new FollowCamera()
 const models = new Models(quality)
 const trail = group(root)
 const meadow = group(root)
+const puppyGroup = group(root)
 const homeInterior = group(root)
 homeInterior.visible = false
 const { walk, hero, passengerMount } = makePlayer(models, root, art.soft, cloudUrl)
@@ -148,9 +154,171 @@ root.add(shade)
 const palette = makePalette(root, trail, meadow)
 const sky = backdrop(root, art, palette.uniforms, quality)
 
+let resizeObserver: ResizeObserver | undefined
+let raf = 0
+let last = 0
+let aspect = 1
+let ready = false
+let opening = false
+let contextLost = false
+let initializedTextures = new WeakSet<Texture>()
+let compiledSubtrees = new WeakMap<Object3D, Promise<void>>()
+let unmounted = false
+let textureBatchHandle = 0
+let textureBatchIsIdle = false
+let textureBatchStep: (() => void) | undefined
+let textureBatchResume: (() => void) | undefined
+let textureBatchAbort: (() => void) | undefined
+let pendingCloudWarmup = false
+const textureMapKeys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap'] as const
+
+function clearTextureBatchTimer() {
+  if (!textureBatchHandle)
+    return
+  if (textureBatchIsIdle && typeof cancelIdleCallback === 'function')
+    cancelIdleCallback(textureBatchHandle)
+  else
+    clearTimeout(textureBatchHandle)
+  textureBatchHandle = 0
+}
+
+function pauseTextureBatch() {
+  clearTextureBatchTimer()
+  if (textureBatchStep)
+    textureBatchResume = textureBatchStep
+}
+
+function resumeTextureBatch() {
+  if (unmounted || !renderer || contextLost || props.paused || textureBatchHandle || !textureBatchResume)
+    return
+  const resume = textureBatchResume
+  textureBatchResume = undefined
+  resume()
+}
+
+function abortTextureBatch() {
+  clearTextureBatchTimer()
+  textureBatchStep = undefined
+  textureBatchResume = undefined
+  const abort = textureBatchAbort
+  textureBatchAbort = undefined
+  abort?.()
+}
+
+function initTextureOnce(tex: Texture | null | undefined) {
+  if (!renderer || contextLost || !tex || initializedTextures.has(tex))
+    return
+  initializedTextures.add(tex)
+  renderer.initTexture(tex)
+}
+
+function initSubtreeTextures(target: Object3D) {
+  target.traverse((obj) => {
+    if (!(obj instanceof Mesh))
+      return
+    const materials: Material[] = Array.isArray(obj.material) ? obj.material : [obj.material]
+    for (const mat of materials) {
+      const record = mat as unknown as Record<string, unknown>
+      for (const key of textureMapKeys) {
+        const tex = record[key]
+        if (tex instanceof Texture)
+          initTextureOnce(tex)
+      }
+    }
+  })
+}
+
+function precompileSubtree(target: Object3D): Promise<void> {
+  if (!renderer || contextLost || unmounted)
+    return Promise.resolve()
+  const existing = compiledSubtrees.get(target)
+  if (existing)
+    return existing
+  initSubtreeTextures(target)
+  const pending = renderer.compileAsync(target, cam, scene).then(() => undefined, () => undefined)
+  compiledSubtrees.set(target, pending)
+  return pending
+}
+
+function flushCloudWarmup() {
+  if (!pendingCloudWarmup || unmounted || !renderer || contextLost || props.paused)
+    return
+  pendingCloudWarmup = false
+  void precompileSubtree(flightGroup)
+  if (hero.parent)
+    void precompileSubtree(hero.parent)
+}
+
+function warmArtTextures(): Promise<void> {
+  const textures = Object.values(art)
+  let index = 0
+  return new Promise<void>((resolve) => {
+    let settled = false
+    const settle = () => {
+      if (settled)
+        return
+      settled = true
+      textureBatchStep = undefined
+      textureBatchResume = undefined
+      textureBatchAbort = undefined
+      resolve()
+    }
+    textureBatchAbort = () => {
+      clearTextureBatchTimer()
+      settle()
+    }
+    const finish = () => {
+      settle()
+      if (unmounted || !renderer || contextLost)
+        return
+      const cloudPending = whenCloudModelLoaded(cloudUrl)
+      if (!cloudPending)
+        return
+      void cloudPending
+        .then(loaded => loaded ? Promise.resolve().then(() => true) : false)
+        .then((loaded) => {
+          if (!loaded || unmounted || !renderer || contextLost)
+            return
+          pendingCloudWarmup = true
+          flushCloudWarmup()
+        })
+    }
+    const stepBatch = () => {
+      textureBatchHandle = 0
+      if (unmounted || !renderer || contextLost) {
+        settle()
+        return
+      }
+      if (props.paused) {
+        textureBatchResume = stepBatch
+        return
+      }
+      const end = Math.min(textures.length, index + 4)
+      for (; index < end; index++)
+        initTextureOnce(textures[index])
+      if (index >= textures.length) {
+        finish()
+        return
+      }
+      if (typeof requestIdleCallback === 'function') {
+        textureBatchIsIdle = true
+        textureBatchHandle = requestIdleCallback(stepBatch, { timeout: 500 })
+      }
+      else {
+        textureBatchIsIdle = false
+        textureBatchHandle = window.setTimeout(stepBatch, 16)
+      }
+    }
+    textureBatchStep = stepBatch
+    stepBatch()
+  })
+}
+
 function ensurePuppy() {
-  if (!updatePuppy)
-    updatePuppy = makePuppy(models, root, art.soft, passengerMount).update
+  if (!updatePuppy) {
+    updatePuppy = makePuppy(models, puppyGroup, art.soft, passengerMount).update
+    void precompileSubtree(puppyGroup)
+  }
 }
 
 function ensureMeadow() {
@@ -158,12 +326,15 @@ function ensureMeadow() {
     explore = makeMeadow(models, meadow, art, quality)
     mountMeadowLamps(meadow)
     palette.patch(meadow)
+    void precompileSubtree(meadow)
   }
 }
 
 function ensureHomeInterior() {
-  if (!exploreHome)
+  if (!exploreHome) {
     exploreHome = makeHomeInterior(models, homeInterior)
+    void precompileSubtree(homeInterior)
+  }
 }
 
 if (game.phase !== 'trail' || game.x > 16 || game.puppyAdopted)
@@ -173,64 +344,54 @@ if (game.phase === 'home')
 else if (game.phase !== 'trail' || game.x > 18)
   ensureMeadow()
 
-let resizeObserver: ResizeObserver | undefined
-let raf = 0
-let last = 0
-let aspect = 1
-let ready = false
-let opening = false
-let contextLost = false
-
-let warmId = 0
-let warmIsIdle = false
-function cancelWarmup() {
-  if (!warmId)
-    return
-  if (warmIsIdle && typeof cancelIdleCallback === 'function')
-    cancelIdleCallback(warmId)
-  else
-    clearTimeout(warmId)
-  warmId = 0
-}
-function scheduleWarmup() {
-  if (contextLost || !renderer || !quality.eagerWarmup)
-    return
-  const runNext = (fn: () => void, idleTimeout: number, fallbackMs: number) => {
-    if (typeof requestIdleCallback === 'function') {
-      warmIsIdle = true
-      warmId = requestIdleCallback(() => {
-        warmId = 0
-        fn()
-      }, { timeout: idleTimeout })
-    }
-    else {
-      warmIsIdle = false
-      warmId = window.setTimeout(() => {
-        warmId = 0
-        fn()
-      }, fallbackMs)
-    }
-  }
-  if (!updatePuppy) {
-    runNext(() => {
-      if (contextLost || !renderer)
-        return
+const worldPreloader = new IdlePreloader([
+  {
+    id: 'gpu-textures',
+    eager: true,
+    delayMs: quality.mobile ? 700 : 450,
+    run: () => warmArtTextures(),
+  },
+  {
+    id: 'puppy',
+    eager: quality.eagerWarmup,
+    delayMs: 1400,
+    run: () => {
       ensurePuppy()
-      if (!explore) {
-        runNext(() => {
-          if (contextLost || !renderer)
-            return
-          ensureMeadow()
-        }, 3600, 800)
-      }
-    }, 2200, 350)
-  }
-  else if (!explore) {
-    runNext(() => {
-      if (contextLost || !renderer)
-        return
+      return precompileSubtree(puppyGroup)
+    },
+  },
+  {
+    id: 'meadow',
+    eager: quality.eagerWarmup,
+    delayMs: 1600,
+    run: () => {
       ensureMeadow()
-    }, 3600, 800)
+      return precompileSubtree(meadow)
+    },
+  },
+  {
+    id: 'home',
+    eager: quality.eagerWarmup,
+    delayMs: 1800,
+    run: () => {
+      ensureHomeInterior()
+      return precompileSubtree(homeInterior)
+    },
+  },
+], {
+  isBusy: () => props.paused || contextLost || game.phase === 'turn',
+})
+
+function syncPreloader() {
+  if (contextLost || props.paused || !ready || !props.entered) {
+    worldPreloader.pause()
+    pauseTextureBatch()
+  }
+  else {
+    worldPreloader.start()
+    worldPreloader.resume()
+    resumeTextureBatch()
+    flushCloudWarmup()
   }
 }
 
@@ -302,6 +463,14 @@ function render(now: number) {
     lampLightA.position.set(lampPosA.x, lampPosA.y - 0.15, lampPosA.z + 0.85)
     lampLightB.position.set(lampPosB.x, lampPosB.y - 0.15, lampPosB.z + 0.85)
   }
+  if (ready && props.entered && !props.paused && game.phase !== 'turn') {
+    if (!updatePuppy && game.x > -20)
+      worldPreloader.triggerIdle('puppy')
+    if (!explore && game.x > 0)
+      worldPreloader.triggerIdle('meadow')
+    if (!exploreHome && (game.phase === 'meadow' || (quality.eagerWarmup && game.x > 30)))
+      worldPreloader.triggerIdle('home')
+  }
   if (!updatePuppy && (game.x > 10 || game.puppyAdopted || game.phase !== 'trail'))
     ensurePuppy()
   if (inHome)
@@ -363,7 +532,9 @@ function render(now: number) {
   renderer.render(scene, cam)
   if (!ready) {
     ready = true
-    scheduleWarmup()
+    if (props.xiaoyun)
+      void precompileSubtree(props.xiaoyun.root)
+    syncPreloader()
     emit('ready')
   }
   const animating = game.form === 'traveller' && progress !== Number(props.bagOpen)
@@ -380,6 +551,9 @@ function render(now: number) {
 function onContextLost(event: Event) {
   event.preventDefault()
   contextLost = true
+  pendingCloudWarmup = false
+  abortTextureBatch()
+  syncPreloader()
   if (raf) {
     cancelAnimationFrame(raf)
     raf = 0
@@ -389,13 +563,31 @@ function onContextLost(event: Event) {
 
 function onContextRestored() {
   contextLost = false
+  initializedTextures = new WeakSet<Texture>()
+  compiledSubtrees = new WeakMap<Object3D, Promise<void>>()
+  worldPreloader.reset()
   lastNightBlend = -1
   lastInHome = undefined
   last = 0
+  if (props.xiaoyun)
+    void precompileSubtree(props.xiaoyun.root)
+  if (updatePuppy)
+    void precompileSubtree(puppyGroup)
+  if (explore)
+    void precompileSubtree(meadow)
+  if (exploreHome)
+    void precompileSubtree(homeInterior)
+  syncPreloader()
   invalidate()
 }
 
+watch(() => props.entered, syncPreloader)
+watch(() => props.xiaoyun, (yun) => {
+  if (yun)
+    void precompileSubtree(yun.root)
+}, { immediate: true })
 watch(() => props.paused, (value) => {
+  syncPreloader()
   if (!value)
     last = 0
   invalidate()
@@ -432,7 +624,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  cancelWarmup()
+  unmounted = true
+  pendingCloudWarmup = false
+  abortTextureBatch()
+  worldPreloader.dispose()
   if (raf) {
     cancelAnimationFrame(raf)
     raf = 0
@@ -445,6 +640,7 @@ onBeforeUnmount(() => {
   palette.dispose()
   sun.shadow.dispose()
   disposeWorld(root, art)
+  clearCloudModelCache()
   setTrailCullMargin(TRAIL_CULL_MARGIN)
   renderer?.dispose()
   renderer = undefined

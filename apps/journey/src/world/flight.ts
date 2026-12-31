@@ -4,9 +4,9 @@ import type { FollowCamera } from './camera'
 import type { Models } from './models'
 import type { QualityProfile } from './quality'
 import { BufferGeometry, Color, DodecahedronGeometry, DoubleSide, Float32BufferAttribute, InstancedMesh, MathUtils, MeshBasicMaterial, Object3D, Vector3 } from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import cloudUrl from '../art/models/cloud.glb?url'
 import { fieldStart, propsX, smooth, start, stations } from '../game/level'
+import { loadCloudScene } from './cloudModel'
 import { group, randomSource } from './models'
 import { halo } from './parts'
 import { desktopQuality } from './quality'
@@ -190,7 +190,7 @@ function littleCloud(m: Models, root: Group) {
   // The GLB's eye vertices are in shell coordinates. Blink & emote around their centre.
   const eyes = group(cloud, 0, -0.26, 0)
   const blushes: Object3D[] = []
-  new GLTFLoader().load(cloudUrl, ({ scene }) => {
+  void loadCloudScene(cloudUrl).then((scene) => {
     scene.traverse((part) => {
       if (part.name.startsWith('Blush_')) {
         part.visible = false
@@ -199,12 +199,14 @@ function littleCloud(m: Models, root: Group) {
       part.castShadow = part.name === 'Cloud'
     })
     for (const name of ['Eye_left', 'Eye_right']) {
-      const eye = scene.getObjectByName(name)!
-      eye.position.y = -eyes.position.y
-      eyes.add(eye)
+      const eye = scene.getObjectByName(name)
+      if (eye) {
+        eye.position.y = -eyes.position.y
+        eyes.add(eye)
+      }
     }
     cloud.add(scene)
-  })
+  }).catch(() => {})
   let followX = propsX.littleCloud
   let followY = 1.56
   let followZ = -0.58

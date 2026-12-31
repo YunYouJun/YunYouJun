@@ -108,6 +108,9 @@ export class Sounds {
   private climaxStop?: () => void
   private turnRawPromise?: Promise<ArrayBuffer | undefined>
   private turnBufferPromise?: Promise<AudioBuffer | undefined>
+  private turnFetchAttempts = 0
+  private turnDecodeFailed = false
+  private readonly maxTurnFetchAttempts = 2
   private turnTag?: 'forward' | 'back'
   private lastStrideStep = -1
   private lastFootstepTime = -1
@@ -179,7 +182,7 @@ export class Sounds {
     }
     if (context.state === 'suspended')
       void context.resume().catch(e => this.report(context, e))
-    if (resolveTurnClimaxUrl())
+    if (this.turnRawPromise && !this.turnBufferPromise && !this.turnDecodeFailed)
       void this.loadTurnBuffer(context)
   }
 
@@ -745,22 +748,54 @@ export class Sounds {
     if (!url || typeof fetch !== 'function')
       return Promise.resolve(undefined)
     if (!this.turnRawPromise) {
-      this.turnRawPromise = fetch(url, { mode: 'cors' })
+      if (this.turnFetchAttempts >= this.maxTurnFetchAttempts)
+        return Promise.resolve(undefined)
+      this.turnFetchAttempts++
+      const pending = fetch(url, { mode: 'cors' })
         .then(r => r.ok ? r.arrayBuffer() : undefined)
         .catch(() => undefined)
+        .then((buf) => {
+          if (!buf && this.turnRawPromise === pending && this.turnFetchAttempts < this.maxTurnFetchAttempts)
+            this.turnRawPromise = undefined
+          return buf
+        })
+      this.turnRawPromise = pending
     }
     return this.turnRawPromise
   }
 
   private async loadTurnBuffer(ctx: AudioContext): Promise<AudioBuffer | undefined> {
-    if (!resolveTurnClimaxUrl())
+    if (!resolveTurnClimaxUrl() || this.turnDecodeFailed)
       return undefined
     if (!this.turnBufferPromise) {
-      this.turnBufferPromise = this.preloadTurnAudio()
-        .then(buf => buf ? ctx.decodeAudioData(buf.slice(0)) : undefined)
-        .catch(() => undefined)
+      const pending = this.preloadTurnAudio()
+        .then(async (buf) => {
+          if (!buf)
+            return undefined
+          try {
+            return await ctx.decodeAudioData(buf.slice(0))
+          }
+          catch {
+            this.turnDecodeFailed = true
+            return undefined
+          }
+        })
+        .then((decoded) => {
+          if (!decoded && !this.turnDecodeFailed && this.turnBufferPromise === pending && this.turnFetchAttempts < this.maxTurnFetchAttempts)
+            this.turnBufferPromise = undefined
+          return decoded
+        })
+      this.turnBufferPromise = pending
     }
     return this.turnBufferPromise
+  }
+
+  warmTurnAudio(): Promise<void> {
+    if (this.muted || !resolveTurnClimaxUrl())
+      return Promise.resolve()
+    if (this.context)
+      return this.loadTurnBuffer(this.context).then(() => undefined)
+    return this.preloadTurnAudio().then(() => undefined)
   }
 
   private playTurnClimax(ctx: AudioContext, progress = 0) {
@@ -1107,5 +1142,9 @@ export class Sounds {
     void this.context?.close()
     this.context = undefined
     this.noise = undefined
+    this.turnRawPromise = undefined
+    this.turnBufferPromise = undefined
+    this.turnFetchAttempts = 0
+    this.turnDecodeFailed = false
   }
 }

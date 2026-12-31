@@ -131,3 +131,34 @@ test('responsive cascade order keeps banner, home-pill, and short-landscape rule
     assert.ok(lastBase < firstPortrait, `base rule for ${selector} must precede portrait media query`)
   }
 })
+
+async function listVueFiles(dir: URL, prefix = ''): Promise<{ name: string, content: string }[]> {
+  const out: { name: string, content: string }[] = []
+  const entries = (await readdir(dir, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))
+  for (const entry of entries) {
+    const childUrl = new URL(entry.isDirectory() ? `${entry.name}/` : entry.name, dir)
+    const rel = `${prefix}${entry.name}`
+    if (entry.isDirectory())
+      out.push(...await listVueFiles(childUrl, `${rel}/`))
+    else if (entry.name.endsWith('.vue'))
+      out.push({ name: `src/${rel}`, content: await readFile(childUrl, 'utf8') })
+  }
+  return out
+}
+
+test('scoped Vue styles never follow :global(...) with another selector that Vue strips', async () => {
+  const vueFiles = await listVueFiles(new URL('../src/', import.meta.url))
+  assert.ok(vueFiles.length > 0)
+  for (const { name, content } of vueFiles) {
+    for (const match of content.matchAll(/<style\b[^>]+\bscoped\b[^>]*>([\s\S]*?)<\/style>/g)) {
+      const { rules } = parseCss(match[1])
+      for (const rule of rules) {
+        assert.equal(
+          /:global\([^)]+\)\s*\S/.test(rule.selector),
+          false,
+          `${name}: scoped selector "${rule.selector}" has tokens after :global(...) which Vue compiles to a bare global selector`,
+        )
+      }
+    }
+  }
+})

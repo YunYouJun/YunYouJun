@@ -31,6 +31,7 @@ import { computeFoldProgress, computeRevealDelayMs, introLeaveDurationMs, resolv
 import { Journey } from './game/journey'
 import { cities, cityIndexAt, essay, fieldStart, gradHollow, ground, homeInteractSpots, homeVideoUrl, landmarks, meadowTodoSpot, memories, narrativeCopy, propsX, resolveMemory, stars, start, stations, storyStops, vitalDuration, worldlineCopy } from './game/level'
 import { Sounds } from './game/sound'
+import { IdlePreloader, shouldDeferHeavyPrefetch } from './world/preloader'
 import { detectQuality } from './world/quality'
 import { loadArt } from './world/textures'
 
@@ -277,6 +278,10 @@ const prizeActive = ref(game.prizeTimer > 0)
 const prizeSeq = ref(game.prizeSeq)
 let lastFanVoiceRatio = -1
 let yunInvited = false
+let turnAudioProximityWarmed = false
+let theatrePromise: Promise<Component> | undefined
+let todoPromise: Promise<Component> | undefined
+const deferHeavy = shouldDeferHeavyPrefetch()
 const fanActive = ref(game.fanActive)
 const fanHint = ref(game.fanHint > 0)
 const fanTalking = ref(false)
@@ -526,6 +531,93 @@ function setThemeColor(color: string) {
     meta.setAttribute('content', color)
 }
 
+async function inviteYun(transformOnLoad = false) {
+  if (yunInvited && !unavailable.value)
+    return
+  yunInvited = true
+  unavailable.value = false
+  try {
+    const { loadXiaoyun } = await import('./world/xiaoyun')
+    xiaoyun.value = await loadXiaoyun()
+    if (transformOnLoad && game.unlocked && !isYun.value) {
+      game.transform()
+      form.value = game.form
+    }
+  }
+  catch {
+    // Keep the trail playable even if the optional model failed to arrive.
+    yunInvited = false
+    unavailable.value = true
+  }
+}
+
+function preloadTheatre(): Promise<Component> {
+  if (theatreComponent.value)
+    return Promise.resolve(theatreComponent.value)
+  if (!theatrePromise) {
+    theatrePromise = import('./components/AdvTheatre.vue')
+      .then((mod) => {
+        theatreComponent.value = mod.default
+        return mod.default
+      })
+      .catch((err) => {
+        theatrePromise = undefined
+        throw err
+      })
+  }
+  return theatrePromise
+}
+
+function preloadTodo(): Promise<Component> {
+  if (todoComponent.value)
+    return Promise.resolve(todoComponent.value)
+  if (!todoPromise) {
+    todoPromise = import('./components/yuntodo/YunTodoBoard.vue')
+      .then((mod) => {
+        todoComponent.value = mod.default
+        return mod.default
+      })
+      .catch((err) => {
+        todoPromise = undefined
+        throw err
+      })
+  }
+  return todoPromise
+}
+
+const appPreloader = new IdlePreloader([
+  {
+    id: 'theatre-chunk',
+    delayMs: quality.mobile ? 1200 : 800,
+    run: () => preloadTheatre().then(() => undefined),
+  },
+  {
+    id: 'todo-chunk',
+    delayMs: quality.mobile ? 1200 : 800,
+    run: () => preloadTodo().then(() => undefined),
+  },
+  {
+    id: 'xiaoyun-glb',
+    eager: !deferHeavy,
+    delayMs: quality.mobile ? 1400 : 900,
+    run: () => inviteYun(),
+  },
+  {
+    id: 'turn-audio',
+    eager: !deferHeavy,
+    delayMs: quality.mobile ? 2200 : 1200,
+    run: () => sounds.warmTurnAudio(),
+  },
+], {
+  isBusy: () => paused.value || hidden.value || game.phase === 'turn',
+})
+watchEffect(() => {
+  if (paused.value || hidden.value)
+    appPreloader.pause()
+  else
+    appPreloader.resume()
+})
+
 function finishEnter() {
   if (unmounted || failed.value || entered.value)
     return
@@ -534,8 +626,9 @@ function finishEnter() {
   setThemeColor(nightMode.value ? '#07122c' : '#3688df')
   if (preview === 'year')
     openBook()
-  if (!quality.mobile || game.x > stations.yun - 35 || game.unlocked || game.phase !== 'trail')
+  if (game.x > stations.yun - 45 || game.unlocked || game.phase !== 'trail')
     void inviteYun()
+  appPreloader.start()
 }
 
 async function beginLeave() {
@@ -579,32 +672,15 @@ loadArt((loaded, total) => {
   art.value = value
 }).catch(error)
 
-async function inviteYun(transformOnLoad = false) {
-  if (yunInvited && !unavailable.value)
-    return
-  yunInvited = true
-  unavailable.value = false
-  try {
-    const { loadXiaoyun } = await import('./world/xiaoyun')
-    xiaoyun.value = await loadXiaoyun()
-    if (transformOnLoad && game.unlocked && !isYun.value) {
-      game.transform()
-      form.value = game.form
-    }
-  }
-  catch {
-    // Keep the trail playable even if the optional model failed to arrive.
-    yunInvited = false
-    unavailable.value = true
-  }
-}
-
 function onReady() {
   if (worldReady.value || failed.value)
     return
   worldReady.value = true
   introPhase.value = 'ready'
-  sounds.preloadTurnAudio()
+  if (preview === 'turn') {
+    turnAudioProximityWarmed = true
+    void sounds.preloadTurnAudio()
+  }
   if (preview === 'xiaoyun')
     void inviteYun(true)
   const delay = computeRevealDelayMs(performance.now() - introStartAt, introMode)
@@ -680,8 +756,7 @@ async function openTheatreOverlay() {
   }
   theatreStatus.value = 'loading'
   try {
-    const mod = await import('./components/AdvTheatre.vue')
-    theatreComponent.value = mod.default
+    await preloadTheatre()
     if (theatreOpen.value)
       theatreStatus.value = 'ready'
   }
@@ -717,8 +792,7 @@ async function openTodoOverlay(source: 'yunTodo' | 'meadowTodo' = todoSource.val
   }
   todoStatus.value = 'loading'
   try {
-    const mod = await import('./components/yuntodo/YunTodoBoard.vue')
-    todoComponent.value = mod.default
+    await preloadTodo()
     if (todoOpen.value)
       todoStatus.value = 'ready'
   }
@@ -864,6 +938,11 @@ function transformWhileWalking(event: PointerEvent) {
   }
 }
 
+function needsForwardTurnAudio() {
+  return (game.phase === 'trail' && game.x > stations.threshold - 35)
+    || (game.phase === 'turn' && !game.returning)
+}
+
 function step(dt: number) {
   if (playTurn && game.time > 1.2) {
     playTurn = false
@@ -909,8 +988,18 @@ function step(dt: number) {
   const nextTitleVis = titleVisibilityAt(game.x, game.phase)
   if (Math.abs(nextTitleVis - titleVisibility.value) >= 0.005 || nextTitleVis === 0 || nextTitleVis === 1)
     titleVisibility.value = nextTitleVis
-  if (!yunInvited && entered.value && (game.x > stations.yun - 35 || game.unlocked || game.phase !== 'trail'))
-    void inviteYun()
+  if (entered.value) {
+    if (!theatreComponent.value && game.x > stations.adv - 25)
+      void appPreloader.triggerNow('theatre-chunk')
+    if (!todoComponent.value && (game.x > propsX.yunTodo - 25 || game.phase === 'meadow'))
+      void appPreloader.triggerNow('todo-chunk')
+    if (!yunInvited && (game.x > stations.yun - 45 || game.unlocked || game.phase !== 'trail'))
+      void inviteYun()
+    if (!turnAudioProximityWarmed && !sounds.muted && needsForwardTurnAudio()) {
+      turnAudioProximityWarmed = true
+      void sounds.warmTurnAudio()
+    }
+  }
   const nextCity = activeCity.value
   if (cityBannerTimer > 0) {
     cityBannerTimer = Math.max(0, cityBannerTimer - dt)
@@ -1040,6 +1129,13 @@ function toggleSound() {
   sounds.muted = muted.value = !muted.value
   if (!muted.value) {
     unlock()
+    if (entered.value && !turnAudioProximityWarmed && needsForwardTurnAudio()) {
+      turnAudioProximityWarmed = true
+      void sounds.warmTurnAudio()
+    }
+    else if (entered.value && !deferHeavy && appPreloader.isDone('turn-audio')) {
+      void sounds.warmTurnAudio()
+    }
     if (!paused.value && !hidden.value)
       sounds.play('pin')
   }
@@ -1252,6 +1348,7 @@ onMounted(() => document.addEventListener('visibilitychange', visibility))
 onUnmounted(() => {
   unmounted = true
   stopIntroTimers()
+  appPreloader.dispose()
   document.removeEventListener('visibilitychange', visibility)
   disposeFanVoice()
   sounds.dispose()
@@ -1267,7 +1364,7 @@ onUnmounted(() => {
   >
     <div v-if="art && !failed" class="scene">
       <World
-        ref="world" :art="art" :game="game" :quality="quality" :xiaoyun="xiaoyun" :paused="paused || hidden || !entered" :bag-open="bagOpen"
+        ref="world" :art="art" :game="game" :quality="quality" :xiaoyun="xiaoyun" :entered="entered" :paused="paused || hidden || !entered" :bag-open="bagOpen"
         :color-reveal="colorReveal" :watching="!!playback" :reduced="reduced" @step="step" @ready="onReady"
         @open-bag="toggleBag" @bag-ready="bagReady = true" @error="error"
       />

@@ -340,51 +340,51 @@ function clearSearch() {
   cursor: not-allowed;
 }
 
-:global([data-night='1']) .todo-tabs {
+[data-night='1'] .todo-tabs {
   background: #ffffff12;
 }
 
-:global([data-night='1']) .todo-tab {
+[data-night='1'] .todo-tab {
   color: #a9c4dc;
 }
 
-:global([data-night='1']) .todo-tab.is-active {
+[data-night='1'] .todo-tab.is-active {
   color: #fff;
   background: #1c84ff42;
   box-shadow: 0 2px 10px #06142840;
 }
 
-:global([data-night='1']) .todo-tab-count {
+[data-night='1'] .todo-tab-count {
   color: #c2dcf2;
   background: #ffffff17;
 }
 
-:global([data-night='1']) .todo-filters {
+[data-night='1'] .todo-filters {
   background: #ffffff10;
 }
 
-:global([data-night='1']) .todo-filter-btn {
+[data-night='1'] .todo-filter-btn {
   color: #a8c2da;
 }
 
-:global([data-night='1']) .todo-filter-btn.is-active {
+[data-night='1'] .todo-filter-btn.is-active {
   color: #fff;
   background: #284b70;
 }
 
-:global([data-night='1']) .todo-search-input {
+[data-night='1'] .todo-search-input {
   background: #0f1f33;
   border-color: #7ab8f538;
   color: #eef6ff;
 }
 
-:global([data-night='1']) .todo-action-btn {
+[data-night='1'] .todo-action-btn {
   background: #142a44;
   border-color: #5cb3ff4d;
   color: #96d1ff;
 }
 
-:global([data-night='1']) .todo-action-btn.is-running {
+[data-night='1'] .todo-action-btn.is-running {
   background: #ff9f0a2b;
   border-color: #ffb84d80;
   color: #ffd38c;

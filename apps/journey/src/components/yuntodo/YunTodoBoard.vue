@@ -516,11 +516,11 @@ onUnmounted(() => {
   background: #1c84ff29;
 }
 
-:global([data-night='1']) .yuntodo-backdrop {
+[data-night='1'] .yuntodo-backdrop {
   background: #040d1a99;
 }
 
-:global([data-night='1']) .yuntodo-board {
+[data-night='1'] .yuntodo-board {
   background: linear-gradient(180deg, #13253bf5 0%, #0d1c2efa 100%);
   border-color: #7ab8f538;
   box-shadow:
@@ -529,46 +529,46 @@ onUnmounted(() => {
   color: #e9f3ff;
 }
 
-:global([data-night='1']) .yuntodo-title {
+[data-night='1'] .yuntodo-title {
   color: #f4f9ff;
 }
 
-:global([data-night='1']) .yuntodo-subtitle,
-:global([data-night='1']) .yuntodo-progress-label,
-:global([data-night='1']) .yuntodo-note {
+[data-night='1'] .yuntodo-subtitle,
+[data-night='1'] .yuntodo-progress-label,
+[data-night='1'] .yuntodo-note {
   color: #9bb8d4;
 }
 
-:global([data-night='1']) .yuntodo-progress-count {
+[data-night='1'] .yuntodo-progress-count {
   color: #6bc6ff;
 }
 
-:global([data-night='1']) .yuntodo-close {
+[data-night='1'] .yuntodo-close {
   background: #ffffff14;
   color: #d0e5fa;
 }
 
-:global([data-night='1']) .yuntodo-close:hover {
+[data-night='1'] .yuntodo-close:hover {
   background: #ffffff26;
   color: #fff;
 }
 
-:global([data-night='1']) .yuntodo-list {
+[data-night='1'] .yuntodo-list {
   border-color: #7ab8f52e;
 }
 
-:global([data-night='1']) .yuntodo-gap-card {
+[data-night='1'] .yuntodo-gap-card {
   border-color: #5cb3ff52;
   background: #1c84ff14;
   color: #9fd0ff;
 }
 
-:global([data-night='1']) .yuntodo-reset-btn {
+[data-night='1'] .yuntodo-reset-btn {
   border-color: #7ab8f538;
   color: #b5d1eb;
 }
 
-:global([data-night='1']) .yuntodo-open-link {
+[data-night='1'] .yuntodo-open-link {
   background: #1c84ff33;
   color: #8ad0ff;
 }

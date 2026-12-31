@@ -2,7 +2,7 @@ import type { Group, Object3D } from 'three'
 import type { Models } from './models'
 import type { Pose } from './traveller'
 import { MathUtils } from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { loadCloudScene } from './cloudModel'
 import { buildGradCap } from './hero/portrait'
 import { group } from './models'
 
@@ -33,7 +33,7 @@ export function buildCloudAvatar(m: Models, parent: Group, cloudUrl?: string) {
   const eyes = group(mascot, 0, -0.26, 0)
   const blushes: Object3D[] = []
   if (cloudUrl) {
-    new GLTFLoader().load(cloudUrl, ({ scene }) => {
+    void loadCloudScene(cloudUrl).then((scene) => {
       scene.traverse((part) => {
         if (part.name.startsWith('Blush_')) {
           part.visible = false
@@ -52,7 +52,7 @@ export function buildCloudAvatar(m: Models, parent: Group, cloudUrl?: string) {
       mascot.scale.setScalar(0.34)
       mascot.visible = true
       placeholder.visible = false
-    })
+    }).catch(() => {})
   }
 
   const gradCap = buildGradCap(m, 0.62)

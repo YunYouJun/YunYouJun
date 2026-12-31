@@ -347,47 +347,47 @@ function onToggle() {
   transition-duration: 0.01ms;
 }
 
-:global([data-night='1']) .todo-item:hover {
+[data-night='1'] .todo-item:hover {
   background: #409cff1c;
 }
 
-:global([data-night='1']) .todo-item.is-highlighted {
+[data-night='1'] .todo-item.is-highlighted {
   background: #33c9ff24;
   box-shadow: inset 0 0 0 1.5px #57b5ff73;
 }
 
-:global([data-night='1']) .todo-check-circle {
+[data-night='1'] .todo-check-circle {
   background: #152538;
   border-color: #6b8eb0;
 }
 
-:global([data-night='1']) .todo-index {
+[data-night='1'] .todo-index {
   color: #88a7c4;
 }
 
-:global([data-night='1']) .todo-title {
+[data-night='1'] .todo-title {
   color: #e9f3ff;
 }
 
-:global([data-night='1']) .todo-title::after {
+[data-night='1'] .todo-title::after {
   background: #5ec5ffb3;
 }
 
-:global([data-night='1']) .todo-item.is-checked .todo-title {
+[data-night='1'] .todo-item.is-checked .todo-title {
   color: #8ca5bc;
 }
 
-:global([data-night='1']) .todo-badge.is-real {
+[data-night='1'] .todo-badge.is-real {
   color: #7ee89c;
   background: #30d1582b;
 }
 
-:global([data-night='1']) .todo-badge.is-trial {
+[data-night='1'] .todo-badge.is-trial {
   color: #7dc9ff;
   background: #0a84ff33;
 }
 
-:global([data-night='1']) .todo-ext-link {
+[data-night='1'] .todo-ext-link {
   color: #74c2ff;
 }
 
