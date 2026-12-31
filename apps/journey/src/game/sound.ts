@@ -1,5 +1,6 @@
 import type { Effect, Journey } from './journey'
 import { turnClimaxConfig } from './audioConfig'
+import { stations } from './level'
 import { Music } from './music'
 
 export interface ErhuNote {
@@ -114,6 +115,13 @@ export class Sounds {
   private scooterOsc?: OscillatorNode
   private scooterFilter?: BiquadFilterNode
   private scooterGain?: GainNode
+  private scooterLfo?: OscillatorNode
+  private scooterLfoGain?: GainNode
+  private scooterNoise?: AudioBufferSourceNode
+  private scooterNoiseFilter?: BiquadFilterNode
+  private scooterNoiseGain?: GainNode
+  private scooterWhine?: OscillatorNode
+  private scooterWhineGain?: GainNode
   private suspendTimer?: TimerHandle
   private paused = false
   private silent = false
@@ -204,7 +212,7 @@ export class Sounds {
     if (game.phase !== 'turn' && game.grounded && !game.riding && !game.inSea && !game.climbing && game.run > 0.25) {
       const stepIndex = Math.floor(game.stride / Math.PI)
       if (this.lastStrideStep >= 0 && stepIndex !== this.lastStrideStep && (this.lastFootstepTime < 0 || now - this.lastFootstepTime >= 0.2)) {
-        this.playFootstep(ctx, game.phase)
+        this.playFootstep(ctx, game, stepIndex)
         this.lastFootstepTime = now
       }
       this.lastStrideStep = stepIndex
@@ -395,50 +403,94 @@ export class Sounds {
       const osc = ctx.createOscillator()
       osc.type = 'triangle'
       osc.frequency.value = 115
+      const lfo = ctx.createOscillator()
+      lfo.type = 'sine'
+      lfo.frequency.value = 1.8
+      const lfoGain = ctx.createGain()
+      lfoGain.gain.value = 3
+      lfo.connect(lfoGain).connect(osc.detune)
       const filter = ctx.createBiquadFilter()
       filter.type = 'lowpass'
       filter.frequency.value = 320
       const gain = ctx.createGain()
       gain.gain.value = 0
       osc.connect(filter).connect(gain).connect(this.master)
+
+      const noise = ctx.createBufferSource()
+      noise.buffer = this.noiseBuffer(ctx)
+      noise.loop = true
+      const noiseFilter = ctx.createBiquadFilter()
+      noiseFilter.type = 'bandpass'
+      noiseFilter.frequency.value = 520
+      noiseFilter.Q.value = 1.1
+      const noiseGain = ctx.createGain()
+      noiseGain.gain.value = 0
+      noise.connect(noiseFilter).connect(noiseGain).connect(this.master)
+
+      const whine = ctx.createOscillator()
+      whine.type = 'sine'
+      whine.frequency.value = 900
+      const whineGain = ctx.createGain()
+      whineGain.gain.value = 0
+      whine.connect(whineGain).connect(this.master)
+
       osc.start()
+      lfo.start()
+      noise.start()
+      whine.start()
       this.scooterOsc = osc
       this.scooterFilter = filter
       this.scooterGain = gain
+      this.scooterLfo = lfo
+      this.scooterLfoGain = lfoGain
+      this.scooterNoise = noise
+      this.scooterNoiseFilter = noiseFilter
+      this.scooterNoiseGain = noiseGain
+      this.scooterWhine = whine
+      this.scooterWhineGain = whineGain
     }
-    if (!this.scooterOsc || !this.scooterGain)
+    if (!this.scooterOsc || !this.scooterGain || !this.scooterNoiseFilter || !this.scooterNoiseGain || !this.scooterWhine || !this.scooterWhineGain)
       return
-    if (active) {
-      const targetFreq = 115 + 75 * game.run
-      const targetGain = game.run > 0.06 ? 0.032 * game.run : 0
-      this.scooterOsc.frequency.setTargetAtTime(targetFreq, now, 0.06)
-      this.scooterGain.gain.setTargetAtTime(targetGain, now, 0.06)
-    }
-    else {
-      this.scooterGain.gain.setTargetAtTime(0, now, 0.05)
-    }
+    const moving = active && game.run > 0.06
+    this.scooterOsc.frequency.setTargetAtTime(115 + 75 * game.run, now, 0.06)
+    this.scooterGain.gain.setTargetAtTime(moving ? 0.015 * game.run : 0, now, active ? 0.06 : 0.05)
+    this.scooterNoiseFilter.frequency.setTargetAtTime(480 + 180 * game.run, now, 0.06)
+    this.scooterNoiseGain.gain.setTargetAtTime(moving ? 0.02 * game.run : 0, now, active ? 0.06 : 0.05)
+    this.scooterWhine.frequency.setTargetAtTime(900 + 700 * game.run, now, 0.06)
+    this.scooterWhineGain.gain.setTargetAtTime(moving ? 0.005 * game.run : 0, now, active ? 0.06 : 0.05)
   }
 
   private silenceScooter(now: number) {
-    if (!this.scooterGain)
-      return
-    this.scooterGain.gain.cancelScheduledValues(now)
-    this.scooterGain.gain.setTargetAtTime(0, now, 0.015)
+    for (const node of [this.scooterGain, this.scooterNoiseGain, this.scooterWhineGain]) {
+      if (!node)
+        continue
+      node.gain.cancelScheduledValues(now)
+      node.gain.setTargetAtTime(0, now, 0.015)
+    }
   }
 
   private disposeScooter() {
-    if (this.scooterOsc) {
+    for (const source of [this.scooterOsc, this.scooterLfo, this.scooterNoise, this.scooterWhine]) {
+      if (!source)
+        continue
       try {
-        this.scooterOsc.stop()
+        source.stop()
       }
       catch {}
-      this.scooterOsc.disconnect()
-      this.scooterOsc = undefined
+      source.disconnect()
     }
-    this.scooterFilter?.disconnect()
+    for (const node of [this.scooterFilter, this.scooterGain, this.scooterLfoGain, this.scooterNoiseFilter, this.scooterNoiseGain, this.scooterWhineGain])
+      node?.disconnect()
+    this.scooterOsc = undefined
     this.scooterFilter = undefined
-    this.scooterGain?.disconnect()
     this.scooterGain = undefined
+    this.scooterLfo = undefined
+    this.scooterLfoGain = undefined
+    this.scooterNoise = undefined
+    this.scooterNoiseFilter = undefined
+    this.scooterNoiseGain = undefined
+    this.scooterWhine = undefined
+    this.scooterWhineGain = undefined
   }
 
   stop() {
@@ -464,21 +516,33 @@ export class Sounds {
     this.playing.clear()
   }
 
-  private playFootstep(ctx: AudioContext, phase: Journey['phase']) {
+  private playFootstep(ctx: AudioContext, game: Journey, stepIndex: number) {
     if (!this.master)
       return
     const now = ctx.currentTime
-    const jitter = 0.94 + Math.random() * 0.12
-    if (phase === 'home') {
-      this.playTone(ctx, this.master, 'sine', 190 * jitter, 110 * jitter, now, 0.055, 0.06, 0.08)
+    const side = stepIndex % 2 === 0 ? 0.96 : 1.04
+    const p = side * (0.96 + Math.random() * 0.08)
+    const vol = 0.85 + Math.random() * 0.3
+    const onBridge = game.phase === 'trail' && game.bridge > 0.5 && game.x >= stations.bridgeStart && game.x <= stations.bridgeEnd
+    const onIce = game.phase === 'trail' && game.riverFrozen && game.x >= stations.fan && game.x <= stations.landing
+    if (onBridge) {
+      this.playTone(ctx, this.master, 'triangle', 225 * p, 125 * p, now, 0.06, 0.075 * vol, 0.08)
+      this.playTone(ctx, this.master, 'sine', 460 * p, 260 * p, now, 0.04, 0.028 * vol, 0.08)
     }
-    else if (phase === 'meadow') {
-      this.playTone(ctx, this.master, 'sine', 105 * jitter, 65 * jitter, now, 0.075, 0.04, 0.12)
-      this.playNoiseSweep(ctx, this.master, 650 * jitter, 520 * jitter, 320 * jitter, 0.7, now, 0.075, 0.055, 0.18)
+    else if (onIce) {
+      this.playTone(ctx, this.master, 'sine', 1450 * p, 920 * p, now, 0.045, 0.032 * vol, 0.08)
+      this.playNoiseSweep(ctx, this.master, 2600 * p, 1900 * p, 1400 * p, 1.1, now, 0.055, 0.065 * vol, 0.14)
+    }
+    else if (game.phase === 'home') {
+      this.playTone(ctx, this.master, 'sine', 190 * p, 110 * p, now, 0.055, 0.06 * vol, 0.08)
+    }
+    else if (game.phase === 'meadow') {
+      this.playTone(ctx, this.master, 'sine', 105 * p, 65 * p, now, 0.075, 0.04 * vol, 0.12)
+      this.playNoiseSweep(ctx, this.master, 650 * p, 520 * p, 320 * p, 0.7, now, 0.075, 0.055 * vol, 0.18)
     }
     else {
-      this.playTone(ctx, this.master, 'sine', 130 * jitter, 70 * jitter, now, 0.065, 0.065, 0.1)
-      this.playNoiseSweep(ctx, this.master, 520 * jitter, 420 * jitter, 240 * jitter, 0.7, now, 0.065, 0.045, 0.16)
+      this.playTone(ctx, this.master, 'sine', 130 * p, 70 * p, now, 0.065, 0.065 * vol, 0.1)
+      this.playNoiseSweep(ctx, this.master, 520 * p, 420 * p, 240 * p, 0.7, now, 0.065, 0.045 * vol, 0.16)
     }
   }
 

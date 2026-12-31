@@ -8,6 +8,8 @@ import {
   INTRO_MIN_HOLD_MS,
   introCaption,
   introLeaveDurationMs,
+  introSecretAt,
+  introSecrets,
   resolveIntroMode,
 } from '../src/game/intro'
 
@@ -68,4 +70,18 @@ test('introCaption covers normal, slow, online failure, and offline failure stat
   assert.equal(offlineFail.primary, '风好像还没来。')
   assert.match(offlineFail.secondary ?? '', /离线/)
   assert.equal(/网络/.test(offlineFail.secondary ?? ''), false)
+})
+
+test('introSecretAt returns undefined before tapping and cycles through whispers on repeated taps', () => {
+  assert.equal(introSecretAt(0), undefined)
+  assert.equal(introSecretAt(-1), undefined)
+  assert.equal(introSecretAt(Number.NaN), undefined)
+  const seen = new Set<string>()
+  for (let i = 1; i <= introSecrets.length; i++) {
+    const secret = introSecretAt(i)
+    assert.ok(secret && secret.length > 0)
+    seen.add(secret)
+  }
+  assert.equal(seen.size, introSecrets.length)
+  assert.equal(introSecretAt(introSecrets.length + 1), introSecrets[0])
 })

@@ -214,16 +214,21 @@ const showMpGhost = computed(() => !props.reduced && mpDropping.value && mpGhost
   white-space: nowrap;
 }
 
+@media (max-width: 720px), (pointer: coarse) {
+  .vitals-hud {
+    bottom: calc(max(5dvh, env(safe-area-inset-bottom)) + clamp(70px, 16vmin, 94px));
+  }
+}
+
 @media (max-width: 700px) and (orientation: portrait) {
   .vitals-hud {
-    bottom: calc(var(--bottom) + 64px);
     min-width: 186px;
     padding: 7px 10px 6px;
     border-radius: 12px;
   }
 
   .vitals-hud.meadow {
-    top: var(--top);
+    top: calc(var(--top) + 48px);
     bottom: auto;
   }
 
@@ -243,6 +248,14 @@ const showMpGhost = computed(() => !props.reduced && mpDropping.value && mpGhost
 
   .note {
     font-size: 11px;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .vitals-hud {
+    bottom: calc(max(5dvh, env(safe-area-inset-bottom)) + 66px);
+    min-width: 176px;
+    padding: 6px 9px;
   }
 }
 </style>

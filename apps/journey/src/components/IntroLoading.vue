@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { IntroMode, IntroPhase } from '../game/intro'
-import { computed, ref, watch } from 'vue'
-import { introCaption, introLeaveDurationMs } from '../game/intro'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { introCaption, introLeaveDurationMs, introSecretAt } from '../game/intro'
 
 const props = defineProps<{
   phase: IntroPhase
@@ -15,10 +15,32 @@ const props = defineProps<{
   targetRect: { left: number, top: number, width: number, height: number } | null
 }>()
 
-defineEmits<{ retry: [] }>()
+const emit = defineEmits<{ retry: [], boop: [] }>()
 
 const planeEl = ref<HTMLDivElement>()
 const flightStyle = ref<Record<string, string>>({})
+const planeTaps = ref(0)
+const boopTick = ref(0)
+const showEpigraphNote = ref(false)
+let boopTimer: number | undefined
+
+const activeSecret = computed(() => introSecretAt(planeTaps.value))
+
+function boopPlane() {
+  if (props.failed || props.phase === 'leaving')
+    return
+  planeTaps.value++
+  boopTick.value++
+  window.clearTimeout(boopTimer)
+  boopTimer = window.setTimeout(() => {
+    boopTimer = undefined
+  }, 520)
+  emit('boop')
+}
+
+onBeforeUnmount(() => {
+  window.clearTimeout(boopTimer)
+})
 
 type Pt = [number, number]
 type Poly = [Pt, Pt, Pt]
@@ -103,7 +125,10 @@ const ridgePts = computed(() => {
 })
 
 // State-transition path stroke progression driven monotonically by fold
-const mainPathDashOffset = computed(() => 1 - clamp01(safeFold.value * 1.15))
+const pathProgress = computed(() => clamp01(safeFold.value * 1.15))
+const mainPathDashOffset = computed(() => 1 - pathProgress.value)
+const progressDotX = computed(() => 86 + 458 * pathProgress.value)
+const creaseOpacity = computed(() => clamp01(1 - safeFold.value * 1.25) * 0.42)
 const branchOpacity = computed(() => clamp01((safeFold.value - 0.12) / 0.55))
 const stateLabelOpacity = computed(() => clamp01((safeFold.value - 0.3) / 0.5))
 const shadowScale = computed(() => lerp(0.1, 1, safeFold.value))
@@ -155,9 +180,19 @@ watch(() => props.phase, (next) => {
     <div class="curtain curtain-bottom" aria-hidden="true" />
 
     <div class="intro-content">
-      <p class="intro-epigraph" aria-hidden="true">
-        All at sea.
-      </p>
+      <div class="intro-epigraph-wrap">
+        <button
+          type="button"
+          class="intro-epigraph"
+          :aria-expanded="showEpigraphNote"
+          @click="showEpigraphNote = !showEpigraphNote"
+        >
+          All at sea.
+        </button>
+        <p v-if="showEpigraphNote" class="intro-epigraph-note">
+          「迷失在海上，也漂向远方。」
+        </p>
+      </div>
 
       <div class="intro-stage">
         <svg class="stage-svg" viewBox="0 0 640 280" fill="none" aria-hidden="true">
@@ -178,6 +213,22 @@ watch(() => props.phase, (next) => {
             <path d="M262 238 Q326 234 392 238" stroke-width="0.9" opacity="0.24" />
           </g>
 
+          <!-- Faint origami fold-crease guides fading out as the plane takes shape -->
+          <g
+            v-if="!failed"
+            class="fold-creases"
+            stroke="#6e97b8"
+            stroke-width="0.9"
+            stroke-dasharray="3 4"
+            stroke-linecap="round"
+            :style="{ opacity: creaseOpacity }"
+          >
+            <line x1="258" y1="156" x2="382" y2="156" />
+            <line x1="320" y1="112" x2="320" y2="188" />
+            <line x1="274" y1="126" x2="366" y2="182" />
+            <line x1="274" y1="182" x2="366" y2="126" />
+          </g>
+
           <!-- Plan C motif: restrained architectural state-transition diagram -->
           <g class="state-diagram">
             <!-- Unchosen dashed worldline branches -->
@@ -192,12 +243,15 @@ watch(() => props.phase, (next) => {
               <!-- 2014 pilot flight path -->
               <path d="M172 156 C192 118 214 90 252 74" />
               <circle cx="256" cy="72" r="4" fill="#faf9f5" stroke-dasharray="none" />
+              <text x="266" y="75" class="branch-note">2014 ✈</text>
               <!-- 2015 choice -->
               <path d="M238 156 C256 130 278 110 306 98" />
               <circle cx="310" cy="96" r="3.5" fill="#faf9f5" stroke-dasharray="none" />
+              <text x="320" y="99" class="branch-note">2015 ?</text>
               <!-- Other unrealized branches -->
               <path d="M430 156 C452 180 474 198 502 206" />
               <circle cx="506" cy="207" r="3.6" fill="#faf9f5" stroke-dasharray="none" />
+              <text x="515" y="210" class="branch-note">2023 ☁</text>
             </g>
 
             <!-- Walked main path along the horizon -->
@@ -209,6 +263,17 @@ watch(() => props.phase, (next) => {
               pathLength="1"
               stroke-dasharray="1"
               :stroke-dashoffset="mainPathDashOffset"
+            />
+
+            <!-- Traveling ink progress dot along the walked horizon -->
+            <circle
+              :cx="progressDotX"
+              cy="156"
+              r="2.8"
+              fill="#3686d3"
+              stroke="#faf9f5"
+              stroke-width="1"
+              :style="{ opacity: failed ? 0 : 0.92 }"
             />
 
             <!-- Origin node q₀ -->
@@ -227,7 +292,7 @@ watch(() => props.phase, (next) => {
             </g>
 
             <text
-              x="558"
+              x="546"
               y="228"
               text-anchor="end"
               class="state-text state-caption"
@@ -235,6 +300,16 @@ watch(() => props.phase, (next) => {
             >
               非确定无限状态机
             </text>
+
+            <!-- Discreet miniature vermilion 未完 seal -->
+            <g
+              transform="translate(552 214)"
+              :style="{ opacity: stateLabelOpacity * 0.72 }"
+            >
+              <rect x="0" y="0" width="18" height="18" rx="2.5" fill="none" stroke="#bc4035" stroke-width="1.2" />
+              <text x="9" y="8.4" text-anchor="middle" class="seal-glyph">未</text>
+              <text x="9" y="15.4" text-anchor="middle" class="seal-glyph">完</text>
+            </g>
           </g>
 
           <!-- Faint horizon shadow under the hovering plane -->
@@ -258,13 +333,22 @@ watch(() => props.phase, (next) => {
           v-if="!failed"
           ref="planeEl"
           class="intro-plane-wrap"
+          :class="{ 'is-interactive': !leaving }"
           :style="flightStyle"
-          aria-hidden="true"
+          role="button"
+          tabindex="0"
+          aria-label="轻点纸飞机查看小提示"
+          @click="boopPlane"
+          @keydown.enter.prevent="boopPlane"
+          @keydown.space.prevent="boopPlane"
         >
           <svg
+            :key="boopTick"
             class="plane-svg"
+            :class="{ 'plane-flutter': boopTick > 0 }"
             viewBox="-80 -50 160 100"
             :style="{ transform: `translateY(${planeHoverY.toFixed(1)}px) rotate(${planeTilt.toFixed(1)}deg)` }"
+            aria-hidden="true"
           >
             <polygon :points="leftWingPts" fill="#ffffff" stroke="#8aa0ae" stroke-width="1.05" stroke-linejoin="round" />
             <polygon :points="rightWingPts" fill="#eef4f8" stroke="#8aa0ae" stroke-width="1.05" stroke-linejoin="round" />
@@ -278,6 +362,11 @@ watch(() => props.phase, (next) => {
               :style="{ opacity: ridgeOpacity }"
             />
           </svg>
+          <span v-if="boopTick > 0" :key="`s-${boopTick}`" class="plane-sparkles" aria-hidden="true">
+            <i class="spark s1" />
+            <i class="spark s2" />
+            <i class="spark s3" />
+          </span>
         </div>
 
         <!-- Failed state: calm folded paper boat resting on the water ripples -->
@@ -307,6 +396,9 @@ watch(() => props.phase, (next) => {
         </p>
         <p v-if="!failed && caption.slowNote" class="intro-slow">
           {{ caption.slowNote }}
+        </p>
+        <p v-if="!failed && activeSecret" :key="planeTaps" class="intro-secret" role="status">
+          {{ activeSecret }}
         </p>
         <button v-if="failed" type="button" class="intro-retry" @click="$emit('retry')">
           再试一次
@@ -345,13 +437,17 @@ watch(() => props.phase, (next) => {
 .curtain-top {
   top: 0;
   height: 54.1%;
-  background: radial-gradient(ellipse 75% 80% at 50% 100%, #fdfdf9, #f7f6f2 72%, #f1efe7);
+  background:
+    radial-gradient(#7d8f9c18 0.75px, transparent 0.75px) 0 0 / 18px 18px,
+    radial-gradient(ellipse 75% 80% at 50% 100%, #fdfdf9, #f7f6f2 72%, #f1efe7);
 }
 
 .curtain-bottom {
   top: 54%;
   bottom: 0;
-  background: linear-gradient(to bottom, #f4f2eb, #eeece4 60%, #e9e6dc);
+  background:
+    radial-gradient(#7d8f9c14 0.75px, transparent 0.75px) 9px 9px / 18px 18px,
+    linear-gradient(to bottom, #f4f2eb, #eeece4 60%, #e9e6dc);
 }
 
 .intro-overlay.is-leaving .curtain-top {
@@ -372,8 +468,16 @@ watch(() => props.phase, (next) => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   gap: clamp(8px, 1.8vh, 18px);
+}
+
+.intro-epigraph-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
 }
 
 .intro-epigraph,
@@ -391,13 +495,13 @@ watch(() => props.phase, (next) => {
   transition: opacity calc(var(--intro-leave) * 0.52) ease;
 }
 
-.intro-overlay.is-leaving .intro-epigraph,
+.intro-overlay.is-leaving .intro-epigraph-wrap,
 .intro-overlay.is-leaving .stage-svg,
 .intro-overlay.is-leaving .intro-copy {
   opacity: 0;
 }
 
-.intro-overlay.is-leaving .intro-epigraph {
+.intro-overlay.is-leaving .intro-epigraph-wrap {
   transform: translateY(-10px);
 }
 
@@ -407,15 +511,39 @@ watch(() => props.phase, (next) => {
 
 .intro-epigraph {
   margin: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: transparent;
   font-family: Georgia, 'Songti SC', 'STSong', serif;
   font-size: clamp(13px, 1.4vw, 16px);
   letter-spacing: 0.16em;
   color: #5c6d78;
+  transition:
+    color 180ms ease,
+    opacity 180ms ease;
+}
+
+.intro-epigraph:hover {
+  color: #2d4455;
+}
+
+.intro-epigraph:focus-visible {
+  outline: 1.5px solid #3686d3;
+  outline-offset: 2px;
+}
+
+.intro-epigraph-note {
+  margin: 0;
+  font-family: 'Kaiti SC', 'STKaiti', 'KaiTi', 'Songti SC', serif;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: #7b8c98;
+  animation: secret-fade 0.28s ease-out both;
 }
 
 .intro-stage {
   position: relative;
-  width: min(92vw, 680px);
+  width: min(92vw, 680px, calc(46dvh * 640 / 280));
   aspect-ratio: 640 / 280;
 }
 
@@ -423,11 +551,35 @@ watch(() => props.phase, (next) => {
   animation: cloud-drift 11s ease-in-out infinite alternate;
 }
 
+.water-ripples path {
+  animation: water-shimmer 4.8s ease-in-out infinite alternate;
+}
+
+.water-ripples path:nth-child(2n) {
+  animation-delay: -2.1s;
+}
+
 .state-text {
   font-family: ui-monospace, SFMono-Regular, Menlo, 'PingFang SC', 'Hiragino Sans GB', sans-serif;
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.06em;
   fill: #6c7f8c;
+  stroke: none;
+}
+
+.branch-note {
+  font-family: ui-monospace, SFMono-Regular, Menlo, 'PingFang SC', sans-serif;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  fill: #7f94a3;
+  stroke: none;
+}
+
+.seal-glyph {
+  font-family: 'Kaiti SC', 'STKaiti', 'KaiTi', serif;
+  font-size: 7.4px;
+  font-weight: 700;
+  fill: #bc4035;
   stroke: none;
 }
 
@@ -453,12 +605,63 @@ watch(() => props.phase, (next) => {
   will-change: transform, opacity;
 }
 
+.intro-plane-wrap.is-interactive {
+  pointer-events: auto;
+  cursor: pointer;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.intro-plane-wrap.is-interactive:focus-visible {
+  filter: drop-shadow(0 0 6px #3686d377);
+}
+
 .plane-svg,
 .boat-svg {
   width: 100%;
   height: 100%;
   display: block;
   overflow: visible;
+}
+
+.plane-flutter {
+  animation: plane-flutter 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.plane-sparkles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.spark {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #3686d3;
+  opacity: 0;
+}
+
+.spark.s1 {
+  top: 22%;
+  left: 28%;
+  animation: spark-pop-a 0.52s ease-out both;
+}
+
+.spark.s2 {
+  top: 14%;
+  right: 22%;
+  background: #f2be54;
+  animation: spark-pop-b 0.52s ease-out 0.04s both;
+}
+
+.spark.s3 {
+  bottom: 24%;
+  right: 34%;
+  width: 4px;
+  height: 4px;
+  animation: spark-pop-c 0.52s ease-out 0.06s both;
 }
 
 .intro-boat-wrap {
@@ -508,6 +711,15 @@ watch(() => props.phase, (next) => {
   color: #7a8b96;
 }
 
+.intro-secret {
+  margin: 2px 0 0;
+  font-family: 'Kaiti SC', 'STKaiti', 'KaiTi', 'Songti SC', serif;
+  font-size: clamp(12px, 1.15vw, 13.5px);
+  letter-spacing: 0.08em;
+  color: #2c6fb3;
+  animation: secret-fade 0.3s ease-out both;
+}
+
 .intro-retry {
   margin-top: 8px;
   padding: 7px 22px;
@@ -546,14 +758,104 @@ watch(() => props.phase, (next) => {
   }
 }
 
+@keyframes water-shimmer {
+  from {
+    opacity: 0.24;
+    transform: translateX(-2px);
+  }
+  to {
+    opacity: 0.46;
+    transform: translateX(3px);
+  }
+}
+
+@keyframes plane-flutter {
+  0% {
+    scale: 1;
+  }
+  30% {
+    scale: 1.09 0.94;
+  }
+  60% {
+    scale: 0.97 1.05;
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+@keyframes spark-pop-a {
+  0% {
+    opacity: 0.95;
+    transform: translate(0, 0) scale(0.7);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-18px, -14px) scale(0.2);
+  }
+}
+
+@keyframes spark-pop-b {
+  0% {
+    opacity: 0.95;
+    transform: translate(0, 0) scale(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(16px, -18px) scale(0.2);
+  }
+}
+
+@keyframes spark-pop-c {
+  0% {
+    opacity: 0.9;
+    transform: translate(0, 0) scale(0.7);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(12px, 12px) scale(0.2);
+  }
+}
+
+@keyframes secret-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-height: 460px) {
+  .intro-content {
+    gap: 6px;
+  }
+
+  .intro-copy {
+    gap: 4px;
+  }
+
+  .intro-stage {
+    width: min(88vw, 520px, calc(48dvh * 640 / 280));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ink-cloud,
-  .intro-boat-wrap {
+  .intro-boat-wrap,
+  .water-ripples path,
+  .plane-flutter,
+  .spark,
+  .intro-secret,
+  .intro-epigraph-note {
     animation: none;
   }
 
   .curtain,
   .intro-epigraph,
+  .intro-epigraph-wrap,
   .stage-svg,
   .intro-copy {
     transition: none;

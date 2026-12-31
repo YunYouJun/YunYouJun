@@ -563,6 +563,37 @@ test('Sounds.sync plays footsteps when walking even with musicMuted, stays silen
       assert.ok(ctx.oscillators.length > before, `expected footstep oscillator in ${phase}`)
     }
 
+    // Wooden bridge and frozen ice river footsteps trigger distinct surface sounds cleanly.
+    for (const setup of [
+      () => {
+        game.phase = 'trail'
+        game.bridge = 1
+        game.riverFrozen = false
+        game.x = (stations.bridgeStart + stations.bridgeEnd) / 2
+      },
+      () => {
+        game.phase = 'trail'
+        game.bridge = 0
+        game.riverFrozen = true
+        game.x = (stations.fan + stations.landing) / 2
+      },
+    ]) {
+      setup()
+      game.grounded = true
+      game.riding = false
+      game.inSea = false
+      game.climbing = false
+      game.run = 0.8
+      game.stride = 0.2
+      ctx.currentTime += 1
+      sounds.sync(game)
+      const before = ctx.oscillators.length
+      game.stride = Math.PI + 0.2
+      ctx.currentTime += 0.3
+      sounds.sync(game)
+      assert.ok(ctx.oscillators.length > before, 'expected surface-specific footstep oscillators')
+    }
+
     // No footsteps while airborne.
     game.grounded = false
     game.stride += Math.PI
@@ -571,24 +602,36 @@ test('Sounds.sync plays footsteps when walking even with musicMuted, stays silen
     sounds.sync(game)
     assert.equal(ctx.oscillators.length, airborneBefore)
 
-    // Scooter hum starts only when riding and moving, then silences on dismount.
+    // 3-layer scooter soundscape (hum + LFO + tire noise + motor whine) starts when riding & moving.
     game.phase = 'trail'
     game.grounded = true
     game.riding = true
     game.run = 0.9
     ctx.currentTime += 0.3
+    const oscsBeforeScooter = ctx.oscillators.length
+    const noiseBeforeScooter = ctx.bufferSources.length
+    const gainsBeforeScooter = ctx.gains.length
     sounds.sync(game)
-    const scooterOsc = ctx.oscillators.at(-1)!
-    const scooterGain = ctx.gains.at(-1)!
+    assert.equal(ctx.oscillators.length - oscsBeforeScooter, 3, 'expected hum, LFO, and motor whine oscillators')
+    assert.equal(ctx.bufferSources.length - noiseBeforeScooter, 1, 'expected tire road-roll noise source')
+    const [scooterOsc, scooterLfo, scooterWhine] = ctx.oscillators.slice(oscsBeforeScooter)
+    const scooterNoise = ctx.bufferSources[noiseBeforeScooter]
+    const [, scooterHumGain, scooterNoiseGain, scooterWhineGain] = ctx.gains.slice(gainsBeforeScooter)
     assert.equal(scooterOsc.type, 'triangle')
-    assert.ok(scooterGain.gain.value > 0, 'expected scooter hum gain > 0 while riding & moving')
+    assert.equal(scooterWhine.type, 'sine')
+    assert.ok(scooterHumGain.gain.value > 0, 'expected scooter hum gain > 0 while riding & moving')
+    assert.ok(scooterNoiseGain.gain.value > 0, 'expected scooter tire noise gain > 0 while riding & moving')
+    assert.ok(scooterWhineGain.gain.value > 0, 'expected scooter motor whine gain > 0 while riding & moving')
 
     game.riding = false
     ctx.currentTime += 0.3
     sounds.sync(game)
-    assert.equal(scooterGain.gain.value, 0)
+    assert.equal(scooterHumGain.gain.value, 0)
+    assert.equal(scooterNoiseGain.gain.value, 0)
+    assert.equal(scooterWhineGain.gain.value, 0)
 
     sounds.dispose()
-    assert.equal(scooterOsc.stopped, true)
+    for (const source of [scooterOsc, scooterLfo, scooterNoise, scooterWhine])
+      assert.equal(source.stopped, true)
   })
 })

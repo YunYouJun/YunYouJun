@@ -1034,6 +1034,11 @@ function returnToTrail() {
   step(0)
 }
 
+function onIntroBoop() {
+  unlock()
+  sounds.play('pin')
+}
+
 function reload() {
   window.location.reload()
 }
@@ -1093,6 +1098,7 @@ onUnmounted(() => {
       :offline="offline"
       :target-rect="targetRect"
       @retry="reload"
+      @boop="onIntroBoop"
     />
 
     <template v-if="worldReady && !failed">
@@ -1182,6 +1188,7 @@ onUnmounted(() => {
             <img
               v-for="(badge, i) in badgeAssets"
               :key="badge.id"
+              :data-badge="badge.id"
               :src="badge.src"
               :title="badge.label"
               :class="{ earned: earnedBadges[i] }"
@@ -1189,7 +1196,7 @@ onUnmounted(() => {
               alt=""
             >
           </span>
-          {{ count }} / {{ stars.length }}
+          <span class="score-count">{{ count }} / {{ stars.length }}</span>
         </div>
         <button class="round" type="button" aria-label="打开背包" aria-keyshortcuts="B" title="背包 · B" @click="toggleBag">
           <svg viewBox="0 0 28 28" aria-hidden="true">

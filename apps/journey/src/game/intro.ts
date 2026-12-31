@@ -82,3 +82,17 @@ export function introCaption(elapsedMs: number, failed: boolean, offline: boolea
     secondary: '向右，然后向前',
   }
 }
+
+export const introSecrets: readonly string[] = [
+  '1997 · 海边小镇的风，吹了快三十年。',
+  '小提示：起点一直往左走，可以跳进海里。',
+  '2015 年的另一个选项，存档位真的没有。',
+  '听说在路边拉一段二胡，风会安静下来。',
+  '走到路的尽头时，记得按下 ↑ 或 W。',
+]
+
+export function introSecretAt(tapCount: number): string | undefined {
+  if (!Number.isFinite(tapCount) || tapCount <= 0)
+    return undefined
+  return introSecrets[(Math.floor(tapCount) - 1) % introSecrets.length]
+}

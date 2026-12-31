@@ -501,8 +501,8 @@ svg {
   width: clamp(24px, 2.15 * var(--u), 36px);
   height: clamp(24px, 2.15 * var(--u), 36px);
   object-fit: contain;
-  filter: grayscale(1) saturate(0.2);
-  opacity: 0.42;
+  filter: grayscale(1) brightness(1.45) drop-shadow(0 1px 2px #19559166);
+  opacity: 0.48;
   transition:
     filter 0.3s ease,
     opacity 0.3s ease,
@@ -510,9 +510,19 @@ svg {
 }
 
 .score-badge.earned {
-  filter: drop-shadow(0 2px 5px #ffd24c88);
+  filter: drop-shadow(0 2px 6px #ffd24c99);
   opacity: 1;
   animation: pop 0.43s ease-out;
+}
+
+.score-badge.earned[data-badge='arctic'] {
+  filter: drop-shadow(0 2px 6px #8be4ffaa);
+}
+
+@media (max-width: 710px) {
+  .score-count {
+    display: none;
+  }
 }
 
 .controls {
@@ -1212,6 +1222,8 @@ dialog.journal-dialog {
 
 dialog.pause-dialog {
   width: min(92vw, 430px);
+  max-height: min(90dvh, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px));
+  overflow-y: auto;
   border-radius: 12px;
   background: #faf9f5;
   border: 1px solid #243a4c28;
@@ -1314,6 +1326,12 @@ dialog.pause-dialog {
     gap: 8px;
   }
 
+  .interact-group {
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 92vw;
+  }
+
   .interact {
     padding: 0.52em 1.05em;
     min-height: 40px;
@@ -1382,6 +1400,14 @@ dialog.pause-dialog {
     margin-bottom: 6px;
   }
 
+  .arrows .key:active,
+  .jump:active,
+  .touch-jump:active,
+  .interact:active,
+  .round:active {
+    transform: scale(0.94);
+  }
+
   .depart {
     margin-inline: auto;
     font-size: 19px;
@@ -1409,23 +1435,38 @@ dialog.pause-dialog {
   }
 
   .quick-actions {
-    top: calc(100% + 10px);
+    top: calc(100% + 8px);
     flex-direction: row;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     justify-content: flex-end;
     align-items: center;
     gap: 5px;
-    max-width: 66vw;
+    max-width: calc(100vw - var(--left) - var(--right));
   }
 
   .has-actions .transform,
   .has-actions .ride {
     font-size: 12px;
-    padding: 0.42em 0.68em;
+    padding: 0.38em 0.68em;
+  }
+
+  .journey.has-actions .narrative {
+    top: calc(var(--top) + 86px);
   }
 
   .journey.has-actions .memory {
     margin-top: 6px;
+  }
+
+  .city-banner {
+    top: auto;
+    bottom: calc(max(5dvh, env(safe-area-inset-bottom)) + clamp(68px, 16vmin, 92px));
+    padding: 0.28em 0.85em;
+  }
+
+  .home-pill {
+    font-size: 12px;
+    padding: 0.3em 0.72em;
   }
 
   .narrative {
@@ -1589,6 +1630,10 @@ dialog.pause-dialog {
     height: 18px;
   }
 
+  .score-count {
+    display: none;
+  }
+
   .memory p {
     max-width: none;
     font-size: 13px;
@@ -1642,7 +1687,7 @@ dialog.pause-dialog {
 
 .city-banner {
   position: absolute;
-  top: max(18px, 2.2 * var(--u));
+  top: max(18px, var(--top));
   left: 50%;
   transform: translateX(-50%);
   display: inline-flex;

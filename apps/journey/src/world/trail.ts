@@ -5,6 +5,7 @@ import type { Art } from './textures'
 import {
   AdditiveBlending,
   CatmullRomCurve3,
+  CylinderGeometry,
   DodecahedronGeometry,
   DoubleSide,
   InstancedMesh,
@@ -285,11 +286,12 @@ export function fence(m: Models, parent: Group, length: number, interval = 1.42)
   }
 }
 
-function ivyRail(m: Models, parent: Group, length: number, seed: number) {
+function ivyRail(m: Models, parent: Group, length: number, seed: number, gap?: [number, number]) {
   const rng = randomSource(seed)
   const stems = ['#3a7a3e', '#488d45']
   const greens = ['#4f9c46', '#67b854', '#82cc65']
   const blossoms = ['#fff4c2', '#ffd2dc']
+  const inGap = (x: number) => Boolean(gap && x >= gap[0] && x <= gap[1])
 
   function addVine(points: Vector3[], radius: number, leafCount: number, bloom = false) {
     const curve = new CatmullRomCurve3(points)
@@ -298,17 +300,20 @@ function ivyRail(m: Models, parent: Group, length: number, seed: number) {
     for (let i = 0; i < leafCount; i++) {
       const t = (i + 0.25 + rng() * 0.5) / leafCount
       const p = curve.getPointAt(Math.min(1, Math.max(0, t)))
+      if (inGap(p.x))
+        continue
       const side = i % 2 === 0 ? 1 : -1
       const size = 0.85 + rng() * 0.35
+      const leafZ = Math.min(0.165, Math.max(0.068, p.z + (rng() - 0.35) * 0.055))
       const leafMesh = m.ball(
         parent,
         greens[Math.floor(rng() * greens.length)],
-        [p.x + (rng() - 0.5) * 0.03, p.y + side * (0.03 + rng() * 0.025), Math.min(0.138, Math.max(0.082, p.z + 0.014))],
+        [p.x + (rng() - 0.5) * 0.03, p.y + side * (0.03 + rng() * 0.025), leafZ],
         [0.068 * size, 0.045 * size, 0.018],
       )
       leafMesh.rotation.set((rng() - 0.5) * 0.55, (rng() - 0.5) * 0.65, side * (0.5 + rng() * 0.55))
       if (bloom && rng() < 0.16)
-        m.ball(parent, blossoms[rng() > 0.45 ? 0 : 1], [p.x, p.y + 0.03, Math.min(0.138, p.z + 0.024)], [0.024, 0.024, 0.018])
+        m.ball(parent, blossoms[rng() > 0.45 ? 0 : 1], [p.x, p.y + 0.03, Math.min(0.168, leafZ + 0.014)], [0.024, 0.024, 0.018])
     }
   }
 
@@ -350,18 +355,29 @@ function ivyRail(m: Models, parent: Group, length: number, seed: number) {
     addVine(coilPts, 0.015, 7, true)
   }
 
-  // Graceful cascading tendrils draping from the upper rail.
-  const tendrilCount = Math.max(3, Math.round(length * 1.15))
-  for (let i = 0; i < tendrilCount; i++) {
-    const tx = length * ((i + 0.35 + rng() * 0.3) / tendrilCount)
-    const dropY = 0.18 + rng() * 0.26
-    const sway = (rng() - 0.5) * 0.18
-    const pts = [
-      new Vector3(tx, 0.82, 0.112),
-      new Vector3(tx + sway * 0.5, (0.82 + dropY) * 0.56, 0.122),
-      new Vector3(tx + sway, dropY, 0.106),
-    ]
-    addVine(pts, 0.013, 5, i % 2 === 0)
+  // Organic clusters of 2–3 cascading tendrils with open gaps between groups.
+  let cursor = 0.28 + rng() * 0.26
+  let clusterIdx = 0
+  while (cursor < length - 0.22) {
+    const groupSize = 2 + (rng() > 0.45 ? 1 : 0)
+    for (let j = 0; j < groupSize; j++) {
+      const tx = cursor + j * (0.14 + rng() * 0.1)
+      if (tx >= length - 0.14)
+        break
+      if (!inGap(tx)) {
+        const dropY = 0.16 + rng() * 0.32
+        const sway = (rng() - 0.5) * 0.18
+        const baseZ = 0.088 + rng() * 0.067
+        const pts = [
+          new Vector3(tx, 0.82, baseZ),
+          new Vector3(tx + sway * 0.5, (0.82 + dropY) * 0.56, Math.min(0.158, baseZ + (rng() - 0.5) * 0.024)),
+          new Vector3(tx + sway, dropY, Math.max(0.082, baseZ - 0.008 + (rng() - 0.5) * 0.02)),
+        ]
+        addVine(pts, 0.013, 4 + (j % 2), (clusterIdx + j) % 2 === 0)
+      }
+    }
+    cursor += groupSize * 0.22 + 0.55 + rng() * 0.65
+    clusterIdx++
   }
 }
 
@@ -486,7 +502,7 @@ function makePlatforms(m: Models, root: Group, art: Art) {
   m.box(stones, earth, [birthIsland.left + islandSpan / 2, -2.89, 1.43], [islandSpan, 2.35, 1.48])
   m.batch(stones)
   const rails = group(root)
-  const fences: [number, number, number, number?][] = [
+  const fences: [number, number, number, number?, [number, number]?][] = [
     [seaEdge + 0.45, 0, 7.0],
     [stations.launch + 4.56, 0.88, 2.35],
     [stations.cooling - 1.2, 0.88, 1.05],
@@ -502,14 +518,14 @@ function makePlatforms(m: Models, root: Group, art: Art) {
     [stations.torch + 0.9, 1.12, 1.6],
     [stations.wechat + 0.5, 0.24, 1.9],
     [stations.maintain + 0.1, 0.65, 1.0],
-    [stations.template + 0.2, 0.36, 5.2, 3565],
+    [stations.template + 0.2, 0.36, 5.2, 3565, [1.15, 2.25]],
     [41.4, 0, 2.2],
   ]
-  for (const [x, y, span, ivySeed] of fences) {
+  for (const [x, y, span, ivySeed, ivyGap] of fences) {
     const section = group(rails, x, y, -0.9)
     fence(m, section, span)
     if (ivySeed)
-      ivyRail(m, section, span, ivySeed)
+      ivyRail(m, section, span, ivySeed, ivyGap)
     m.batch(section)
   }
   directionSign(m, root, start + 2.72)
@@ -731,9 +747,9 @@ export function makeTrail(m: Models, root: Group, art: Art) {
     starstruck: art.ghStarstruck,
   } as const
   const badgeAccents = {
-    arctic: { glow: '#7ee8ff', fleck: '#daf6ff' },
-    pullShark: { glow: '#ffd24c', fleck: '#fff5a2' },
-    starstruck: { glow: '#ffb631', fleck: '#fff5a2' },
+    arctic: { glow: '#fff1b0', rim: '#88c9e8', fleck: '#eaf8ff' },
+    pullShark: { glow: '#ffd24c', rim: '#e0b354', fleck: '#fff5a2' },
+    starstruck: { glow: '#ffb631', rim: '#e09a42', fleck: '#fff5a2' },
   } as const
   const gifts = [
     ...stars.map(s => ({ ...s, kind: 0 as const })),
@@ -742,12 +758,38 @@ export function makeTrail(m: Models, root: Group, art: Art) {
     const item = group(root, x, y, 0.17)
     if (kind === 0 && id) {
       item.userData.keepColor = true
-      const badge = new Mesh(new PlaneGeometry(0.86, 0.86), new MeshBasicMaterial({
+      const backing = new Mesh(
+        new CylinderGeometry(0.465, 0.465, 0.028, 28),
+        new MeshLambertMaterial({ color: '#fffaf0' }),
+      )
+      backing.rotation.x = Math.PI / 2
+      backing.renderOrder = 2
+      backing.userData.keepColor = true
+      item.add(backing)
+
+      const rim = new Mesh(
+        new TorusGeometry(0.465, 0.017, 8, 32),
+        new MeshLambertMaterial({ color: badgeAccents[id].rim }),
+      )
+      rim.renderOrder = 2
+      rim.userData.keepColor = true
+      item.add(rim)
+
+      const backRing = new Mesh(
+        new TorusGeometry(0.24, 0.01, 6, 24),
+        new MeshLambertMaterial({ color: '#e7dcc6' }),
+      )
+      backRing.position.z = -0.015
+      backRing.renderOrder = 2
+      backRing.userData.keepColor = true
+      item.add(backRing)
+
+      const badge = new Mesh(new PlaneGeometry(0.84, 0.84), new MeshBasicMaterial({
         map: badgeTextures[id],
         transparent: true,
         alphaTest: 0.12,
-        side: DoubleSide,
       }))
+      badge.position.z = 0.017
       badge.renderOrder = 3
       badge.userData.keepColor = true
       item.add(badge)

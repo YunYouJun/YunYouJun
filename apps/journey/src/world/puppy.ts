@@ -484,110 +484,239 @@ function accessories(m: Models, head: Bone, spine: Bone) {
 function createPuppyCanvasTexture(): CanvasTexture | null {
   if (typeof document === 'undefined')
     return null
+  const w = 256
+  const h = 192
   const canvas = document.createElement('canvas')
-  canvas.width = 256
-  canvas.height = 192
+  canvas.width = w
+  canvas.height = h
   const ctx = canvas.getContext('2d')
   if (!ctx)
     return null
 
-  // Soft sunlit sky gradient.
-  const sky = ctx.createLinearGradient(0, 0, 0, 128)
-  sky.addColorStop(0, '#bfe6ff')
-  sky.addColorStop(1, '#fff6e2')
-  ctx.fillStyle = sky
-  ctx.fillRect(0, 0, 256, 192)
+  // Deterministic pseudo-random helper so brush wobble stays stable across loads.
+  let seed = 199708
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0
+    return seed / 4294967296
+  }
 
-  // Warm sun.
-  ctx.fillStyle = '#ffe58f'
+  // Warm cold-press cream watercolor paper base with subtle fiber grain.
+  ctx.fillStyle = '#fdf9ee'
+  ctx.fillRect(0, 0, w, h)
+  for (let i = 0; i < 180; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(182, 162, 132, 0.08)' : 'rgba(255, 255, 255, 0.25)'
+    ctx.fillRect(rand() * w, rand() * h, 1 + rand() * 2.4, 1 + rand() * 1.4)
+  }
+
+  // Leave a soft ~7px hand-painted paper border around the watercolor study.
+  ctx.save()
   ctx.beginPath()
-  ctx.arc(204, 42, 18, 0, Math.PI * 2)
-  ctx.fill()
+  ctx.moveTo(8, 9)
+  for (let x = 24; x <= w - 8; x += 22)
+    ctx.lineTo(x, 6.5 + (rand() - 0.5) * 3.2)
+  for (let y = 24; y <= h - 8; y += 22)
+    ctx.lineTo(w - 7.5 + (rand() - 0.5) * 3.2, y)
+  for (let x = w - 24; x >= 8; x -= 22)
+    ctx.lineTo(x, h - 7 + (rand() - 0.5) * 3.2)
+  for (let y = h - 24; y >= 8; y -= 22)
+    ctx.lineTo(7.5 + (rand() - 0.5) * 3.2, y)
+  ctx.closePath()
+  ctx.clip()
 
-  // Fluffy clouds.
+  // Layered sky wash.
+  const sky = ctx.createLinearGradient(0, 6, 0, 128)
+  sky.addColorStop(0, '#bce4fc')
+  sky.addColorStop(1, '#fff3da')
+  ctx.fillStyle = sky
+  ctx.fillRect(0, 0, w, h)
+  for (const [bx, by, rx, ry, col] of [
+    [54, 42, 64, 28, 'rgba(146, 206, 248, 0.28)'],
+    [168, 36, 78, 30, 'rgba(176, 224, 252, 0.24)'],
+    [118, 98, 92, 26, 'rgba(255, 232, 182, 0.32)'],
+  ] as const) {
+    ctx.fillStyle = col
+    ctx.beginPath()
+    ctx.ellipse(bx, by, rx, ry, (rand() - 0.5) * 0.14, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  // Warm sun dab.
+  ctx.save()
+  ctx.globalAlpha = 0.45
+  ctx.fillStyle = '#ffe38a'
+  ctx.beginPath()
+  ctx.arc(198, 42, 24, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.globalAlpha = 0.92
+  ctx.beginPath()
+  ctx.arc(198, 42, 15, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+
+  // Fluffy watercolor cloud blotches.
+  ctx.save()
   ctx.fillStyle = '#fffdf8'
   const clouds: [number, number, number][] = [
-    [62, 48, 16],
-    [80, 42, 20],
-    [98, 49, 15],
-    [152, 66, 12],
-    [168, 62, 15],
-    [182, 68, 11],
+    [60, 48, 16],
+    [78, 41, 20],
+    [98, 48, 15],
+    [148, 66, 12],
+    [164, 62, 15],
+    [179, 67, 11],
   ]
   for (const [cx, cy, r] of clouds) {
+    ctx.globalAlpha = 0.52 + rand() * 0.25
     ctx.beginPath()
-    ctx.arc(cx, cy, r, 0, Math.PI * 2)
+    ctx.ellipse(cx + (rand() - 0.5) * 2, cy + (rand() - 0.5) * 2, r * 1.15, r * 0.88, 0, 0, Math.PI * 2)
     ctx.fill()
   }
+  ctx.restore()
 
-  // Rolling sunlit meadow hills.
-  ctx.fillStyle = '#8fd67c'
+  // Distant sunlit meadow hill wash (foreshadowing the 3D meadow).
+  ctx.save()
+  ctx.globalAlpha = 0.86
+  ctx.fillStyle = '#91d67e'
   ctx.beginPath()
   ctx.moveTo(0, 122)
-  ctx.quadraticCurveTo(64, 92, 136, 116)
-  ctx.quadraticCurveTo(202, 136, 256, 108)
-  ctx.lineTo(256, 192)
-  ctx.lineTo(0, 192)
+  ctx.bezierCurveTo(64, 96, 134, 118, 256, 104)
+  ctx.lineTo(256, h)
+  ctx.lineTo(0, h)
   ctx.closePath()
   ctx.fill()
+  ctx.globalAlpha = 0.24
+  ctx.fillStyle = '#bce89a'
+  ctx.beginPath()
+  ctx.ellipse(84, 118, 64, 16, -0.08, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
 
-  ctx.fillStyle = '#6fc063'
+  // Tiny cottage, peach blossom tree & distant windmill foreshadowing the finale meadow.
+  ctx.save()
+  // Distant windmill on right ridge.
+  ctx.globalAlpha = 0.82
+  ctx.fillStyle = '#efe5d1'
+  ctx.beginPath()
+  ctx.moveTo(192, 108)
+  ctx.lineTo(196, 86)
+  ctx.lineTo(201, 86)
+  ctx.lineTo(205, 108)
+  ctx.closePath()
+  ctx.fill()
+  ctx.fillStyle = '#b9694b'
+  ctx.beginPath()
+  ctx.arc(198.5, 86, 4, Math.PI, 0)
+  ctx.fill()
+  ctx.strokeStyle = '#9c7154'
+  ctx.lineWidth = 1.6
+  for (let i = 0; i < 4; i++) {
+    const a = 0.45 + (i * Math.PI) / 2
+    ctx.beginPath()
+    ctx.moveTo(198.5, 87)
+    ctx.lineTo(198.5 + Math.cos(a) * 14, 87 + Math.sin(a) * 14)
+    ctx.stroke()
+  }
+
+  // Soft pink peach blossom tree beside the cottage.
+  ctx.fillStyle = '#8b6346'
+  ctx.fillRect(92, 110, 3.2, 13)
+  for (const [tx, ty, tr, col] of [
+    [90, 106, 7.5, 'rgba(248, 174, 192, 0.86)'],
+    [98, 107, 6.5, 'rgba(255, 206, 218, 0.82)'],
+    [94, 101, 7, 'rgba(245, 158, 180, 0.76)'],
+  ] as const) {
+    ctx.fillStyle = col
+    ctx.beginPath()
+    ctx.arc(tx, ty, tr, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  // Miniature cream cottage with terracotta roof & warm window.
+  ctx.globalAlpha = 0.9
+  ctx.fillStyle = '#fff5e0'
+  ctx.fillRect(62, 106, 22, 16)
+  ctx.fillStyle = '#d47052'
+  ctx.beginPath()
+  ctx.moveTo(58, 108)
+  ctx.lineTo(73, 96)
+  ctx.lineTo(88, 108)
+  ctx.closePath()
+  ctx.fill()
+  ctx.fillStyle = '#ffd573'
+  ctx.fillRect(70, 112, 6, 5.5)
+  ctx.fillStyle = '#8a5a3c'
+  ctx.fillRect(64, 114, 4, 8)
+  ctx.restore()
+
+  // Foreground rolling hill wash.
+  ctx.save()
+  ctx.globalAlpha = 0.9
+  ctx.fillStyle = '#6dbc64'
   ctx.beginPath()
   ctx.moveTo(0, 146)
-  ctx.quadraticCurveTo(86, 122, 174, 146)
-  ctx.quadraticCurveTo(220, 158, 256, 138)
-  ctx.lineTo(256, 192)
-  ctx.lineTo(0, 192)
+  ctx.bezierCurveTo(78, 126, 168, 148, 256, 134)
+  ctx.lineTo(256, h)
+  ctx.lineTo(0, h)
   ctx.closePath()
   ctx.fill()
+  ctx.globalAlpha = 0.25
+  ctx.fillStyle = '#4e964b'
+  ctx.beginPath()
+  ctx.ellipse(158, 174, 112, 24, -0.05, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
 
-  // Tiny yellow and pink wildflowers.
+  // Soft watercolor wildflower dabs.
   const flowers: [number, number, string][] = [
-    [28, 144, '#ffe169'],
-    [54, 162, '#ff9bb3'],
-    [92, 154, '#fff8e0'],
-    [126, 168, '#ffe169'],
-    [162, 156, '#ff9bb3'],
-    [194, 172, '#fff8e0'],
+    [28, 148, '#ffe169'],
+    [54, 164, '#ff9bb3'],
+    [92, 155, '#fff8e0'],
+    [126, 169, '#ffe169'],
+    [156, 154, '#ff9bb3'],
+    [176, 170, '#fff8e0'],
+    [110, 142, '#ffb6c8'],
+    [40, 138, '#fff7cc'],
   ]
+  ctx.save()
   for (const [fx, fy, color] of flowers) {
+    ctx.globalAlpha = 0.78
     ctx.fillStyle = color
     ctx.beginPath()
-    ctx.arc(fx, fy, 4.2, 0, Math.PI * 2)
+    ctx.ellipse(fx, fy, 4.8 + rand() * 1.6, 3.8 + rand() * 1.2, rand(), 0, Math.PI * 2)
     ctx.fill()
+    ctx.globalAlpha = 0.9
     ctx.fillStyle = '#fff9d6'
     ctx.beginPath()
-    ctx.arc(fx, fy, 1.8, 0, Math.PI * 2)
+    ctx.arc(fx, fy, 1.5, 0, Math.PI * 2)
     ctx.fill()
   }
+  ctx.restore()
 
-  // Cute strawberry + sky-blue ribbon doodle echoing Normal Puppy.
-  ctx.fillStyle = '#f26378'
+  // Puppy's terracotta-coral paw-print signature in the bottom-right corner.
+  ctx.save()
+  ctx.translate(220, 163)
+  ctx.rotate(-0.18)
+  ctx.globalAlpha = 0.86
+  ctx.fillStyle = '#d96b59'
   ctx.beginPath()
-  ctx.moveTo(226, 154)
-  ctx.bezierCurveTo(212, 148, 212, 170, 226, 178)
-  ctx.bezierCurveTo(240, 170, 240, 148, 226, 154)
+  ctx.ellipse(0, 4, 8.5, 6.8, 0, 0, Math.PI * 2)
   ctx.fill()
-  ctx.fillStyle = '#5bb54c'
-  ctx.beginPath()
-  ctx.ellipse(221, 151, 5, 2.5, -0.4, 0, Math.PI * 2)
-  ctx.ellipse(231, 151, 5, 2.5, 0.4, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.fillStyle = '#fff1b8'
-  for (const [sx, sy] of [[222, 160], [230, 160], [226, 168]]) {
+  for (const [px, py, rx, ry, rot] of [
+    [-9.5, -4, 3.2, 4.2, -0.35],
+    [-3.5, -8.5, 3.1, 4.4, -0.1],
+    [3.5, -8.5, 3.1, 4.4, 0.1],
+    [9.5, -4, 3.2, 4.2, 0.35],
+  ] as const) {
+    ctx.save()
+    ctx.translate(px, py)
+    ctx.rotate(rot)
     ctx.beginPath()
-    ctx.arc(sx, sy, 1.2, 0, Math.PI * 2)
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2)
     ctx.fill()
+    ctx.restore()
   }
-  ctx.strokeStyle = '#64b8f3'
-  ctx.lineWidth = 3
-  ctx.lineCap = 'round'
-  ctx.beginPath()
-  ctx.moveTo(212, 174)
-  ctx.quadraticCurveTo(202, 166, 198, 176)
-  ctx.moveTo(212, 174)
-  ctx.quadraticCurveTo(206, 184, 198, 176)
-  ctx.stroke()
+  ctx.restore()
+
+  ctx.restore()
 
   const texture = new CanvasTexture(canvas)
   texture.colorSpace = SRGBColorSpace
@@ -666,28 +795,13 @@ function buildArtistStool(m: Models, bed: Group) {
     m.beam(stool, '#9e6b43', [Math.cos(a) * 0.135, 0, Math.sin(a) * 0.135], [Math.cos(a) * 0.095, 0.24, Math.sin(a) * 0.095], 0.016)
   }
 
-  // Ceramic brush cup with water and 3 angled paintbrushes.
-  const cup = m.mesh(stool, new CylinderGeometry(0.052, 0.044, 0.11, 12), '#f6f1e6', [-0.03, 0.32, 0])
+  // Ceramic water cup and one chunky paintbrush resting cleanly across the stool rim.
+  const cup = m.mesh(stool, new CylinderGeometry(0.056, 0.048, 0.115, 12), '#f6f1e6', [-0.025, 0.322, 0])
   cup.userData.ownedGeo = true
-  const water = m.mesh(stool, new CylinderGeometry(0.044, 0.044, 0.01, 12), '#9fd7f5', [-0.03, 0.368, 0])
+  const water = m.mesh(stool, new CylinderGeometry(0.047, 0.047, 0.01, 12), '#9fd7f5', [-0.025, 0.372, 0])
   water.userData.ownedGeo = true
-  const brushes: [string, Point][] = [
-    ['#f26378', [-0.068, 0.455, 0.025]],
-    ['#ffd265', [-0.008, 0.468, -0.028]],
-    ['#64b8f3', [0.008, 0.448, 0.03]],
-  ]
-  for (const [tipColor, tipPos] of brushes) {
-    m.beam(stool, '#c99763', [-0.03, 0.31, 0], tipPos, 0.007)
-    m.ball(stool, tipColor, tipPos, [0.013, 0.018, 0.013])
-  }
-
-  // Rolled cream sketchbook tied with strawberry ribbon.
-  const roll = m.mesh(stool, new CylinderGeometry(0.026, 0.026, 0.19, 12), '#fff8e8', [0.065, 0.294, 0.02])
-  roll.rotation.set(Math.PI / 2, 0, -0.35)
-  roll.userData.ownedGeo = true
-  const band = m.mesh(stool, new CylinderGeometry(0.028, 0.028, 0.022, 12), '#f26378', [0.065, 0.294, 0.02])
-  band.rotation.set(Math.PI / 2, 0, -0.35)
-  band.userData.ownedGeo = true
+  m.beam(stool, '#c99763', [-0.095, 0.382, 0.032], [0.095, 0.358, -0.024], 0.013)
+  m.ball(stool, '#d96b59', [0.104, 0.356, -0.027], [0.022, 0.016, 0.016])
 
   m.batch(stool)
 }
