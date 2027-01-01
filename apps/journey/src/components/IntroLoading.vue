@@ -11,6 +11,7 @@ import {
   introStageAt,
   shouldShowBoopHint,
 } from '../game/intro'
+import CoastIllustration from './CoastIllustration.vue'
 
 const props = defineProps<{
   phase: IntroPhase
@@ -254,10 +255,20 @@ watch(() => props.phase, (next) => {
     aria-live="polite"
   >
     <div class="curtain curtain-top" aria-hidden="true" />
-    <div class="curtain curtain-bottom" aria-hidden="true" />
+    <div class="curtain curtain-bottom" aria-hidden="true">
+      <svg class="coast" viewBox="0 0 536 116" preserveAspectRatio="xMaxYMax meet">
+        <CoastIllustration transform="translate(536 116)" :sunrise="reduced || failed ? 1 : safeFold" />
+      </svg>
+    </div>
 
     <div class="intro-content">
       <div class="intro-epigraph-wrap">
+        <div class="intro-brand">
+          <svg viewBox="0 0 32 27" aria-hidden="true">
+            <path fill="currentColor" stroke="none" d="M0 13L32 0 22 27 13 18 27 4 9 16Z M10 19L14 22 10 26Z" />
+          </svg>
+          云游记
+        </div>
         <button
           type="button"
           class="intro-epigraph"
@@ -284,7 +295,7 @@ watch(() => props.phase, (next) => {
           </defs>
 
           <!-- Faint ink cloud silhouette drifting softly above the horizon -->
-          <g class="ink-cloud" fill="#dfe6ea" opacity="0.62">
+          <g class="ink-cloud" fill="#d5e9f7" stroke="none" opacity="0.82">
             <path d="M402 82c12-14 36-16 49-4 8-12 29-14 40-3 14-2 26 8 27 20H392c1-7 4-11 10-13Z" />
             <path d="M120 108c8-9 24-10 33-2 7-7 20-7 27 0 9-1 16 4 17 11h-84c0-5 3-8 7-9Z" opacity="0.68" />
           </g>
@@ -577,10 +588,13 @@ watch(() => props.phase, (next) => {
         <p class="intro-slogan">
           {{ failed ? caption.primary : caption.secondary }}
         </p>
+        <div v-if="!failed" class="flight-progress" aria-hidden="true">
+          <i :style="{ transform: `scaleX(${stage.percent / 100})` }" />
+        </div>
         <p class="intro-status">
           {{ statusPrimary }}
           <span v-if="!failed" class="intro-percent" aria-hidden="true">{{ stage.percent }}%</span>
-          <span v-if="!failed && total > 0" class="intro-count" aria-hidden="true">{{ progressDots }}</span>
+          <span v-if="!failed && total > 0 && loaded < total && caption.slowNote" class="intro-count" aria-hidden="true">{{ progressDots }}</span>
         </p>
         <p v-if="!failed && showBoopHint" class="intro-boop-hint">
           轻点纸飞机，借它一阵风
@@ -631,17 +645,83 @@ watch(() => props.phase, (next) => {
 .curtain-top {
   top: 0;
   height: 54.1%;
-  background:
-    radial-gradient(#7d8f9c18 0.75px, transparent 0.75px) 0 0 / 18px 18px,
-    radial-gradient(ellipse 75% 80% at 50% 100%, #fdfdf9, #f7f6f2 72%, #f1efe7);
+  background: linear-gradient(#c8e5fa, #f2f8fb 64%, var(--flight-paper));
 }
 
 .curtain-bottom {
   top: 54%;
   bottom: 0;
-  background:
-    radial-gradient(#7d8f9c14 0.75px, transparent 0.75px) 9px 9px / 18px 18px,
-    linear-gradient(to bottom, #f4f2eb, #eeece4 60%, #e9e6dc);
+  background: linear-gradient(var(--flight-paper), #fff9ec 60%, #e2f2fb);
+}
+
+.coast {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  height: min(22dvh, 36vw);
+  width: 166vw;
+  overflow: visible;
+}
+
+.curtain-bottom::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: min(3dvh, 4.9vw);
+  background: linear-gradient(#86c3df 57%, #4696c4 57%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .coast :deep(.glints) {
+    animation: shimmer 2.8s ease-in-out infinite alternate;
+  }
+
+  .coast :deep(.gulls) {
+    animation: drift 7s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes shimmer {
+  to {
+    opacity: 0.4;
+    transform: translateX(8px);
+  }
+}
+
+@keyframes drift {
+  to {
+    transform: translate(-15px, -6px);
+  }
+}
+
+.intro-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  font-size: clamp(28px, 5.5vmin, 58px);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--flight-blue);
+}
+
+.intro-brand svg {
+  width: 1.3em;
+}
+
+.flight-progress {
+  width: min(62vw, 272px);
+  height: 4px;
+  margin-block: 6px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #d5e2ea;
+}
+
+.flight-progress i {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  background: var(--flight-blue);
 }
 
 .intro-overlay.is-leaving .curtain-top {
@@ -664,7 +744,7 @@ watch(() => props.phase, (next) => {
   justify-content: center;
   padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
     max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-  gap: clamp(8px, 1.8vh, 18px);
+  gap: 0;
 }
 
 .intro-epigraph-wrap {
@@ -674,7 +754,7 @@ watch(() => props.phase, (next) => {
   gap: 4px;
 }
 
-.intro-epigraph,
+.intro-epigraph-wrap,
 .intro-copy {
   transition:
     opacity calc(var(--intro-leave) * 0.55) ease,
@@ -711,7 +791,7 @@ watch(() => props.phase, (next) => {
   font-family: Georgia, 'Songti SC', 'STSong', serif;
   font-size: clamp(13px, 1.4vw, 16px);
   letter-spacing: 0.16em;
-  color: #5c6d78;
+  color: #405e7d;
   transition:
     color 180ms ease,
     opacity 180ms ease;
@@ -737,7 +817,7 @@ watch(() => props.phase, (next) => {
 
 .intro-stage {
   position: relative;
-  width: min(92vw, 680px, calc(46dvh * 640 / 280));
+  width: min(94vw, 820px, calc(45dvh * 640 / 280));
   aspect-ratio: 640 / 280;
 }
 
@@ -771,15 +851,15 @@ watch(() => props.phase, (next) => {
   font-family: ui-monospace, SFMono-Regular, Menlo, 'PingFang SC', 'Hiragino Sans GB', sans-serif;
   font-size: 11px;
   letter-spacing: 0.06em;
-  fill: #6c7f8c;
+  fill: #345577;
   stroke: none;
 }
 
 .branch-note {
   font-family: ui-monospace, SFMono-Regular, Menlo, 'PingFang SC', sans-serif;
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.04em;
-  fill: #7f94a3;
+  fill: #406384;
   stroke: none;
 }
 
@@ -797,7 +877,7 @@ watch(() => props.phase, (next) => {
 }
 
 .state-caption {
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.16em;
 }
 
@@ -938,17 +1018,18 @@ watch(() => props.phase, (next) => {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 8px;
-  max-width: min(88vw, 460px);
+  gap: 6px;
+  width: min(88vw, 460px);
+  min-height: min(145px, 22dvh);
 }
 
 .intro-slogan {
   margin: 0;
   font-size: clamp(15px, 1.55vw, 18px);
-  font-weight: 560;
+  font-weight: 700;
   letter-spacing: 0.24em;
   text-indent: 0.24em;
-  color: #2d3f4c;
+  color: var(--flight-ink);
 }
 
 .intro-status {
@@ -956,7 +1037,7 @@ watch(() => props.phase, (next) => {
   font-size: clamp(12.5px, 1.2vw, 14px);
   line-height: 1.55;
   letter-spacing: 0.05em;
-  color: #5c6d78;
+  color: #405e7d;
 }
 
 .intro-percent {
@@ -965,7 +1046,7 @@ watch(() => props.phase, (next) => {
   font-size: 0.9em;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
-  color: #3686d3;
+  color: var(--flight-blue);
 }
 
 .intro-count {
@@ -981,7 +1062,7 @@ watch(() => props.phase, (next) => {
   font-family: 'Kaiti SC', 'STKaiti', 'KaiTi', 'Songti SC', serif;
   font-size: 12px;
   letter-spacing: 0.1em;
-  color: #6b88a1;
+  color: #486787;
   animation: secret-fade 0.35s ease-out both;
 }
 
@@ -990,7 +1071,7 @@ watch(() => props.phase, (next) => {
   font-family: ui-monospace, SFMono-Regular, Menlo, 'PingFang SC', sans-serif;
   font-size: 11.5px;
   letter-spacing: 0.08em;
-  color: #7a8b96;
+  color: #526d88;
 }
 
 .intro-secret {
@@ -1014,7 +1095,7 @@ watch(() => props.phase, (next) => {
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
-  color: #3686d3;
+  color: var(--flight-blue);
 }
 
 .intro-secret-count.is-complete {
@@ -1028,7 +1109,7 @@ watch(() => props.phase, (next) => {
   padding: 7px 22px;
   border-radius: 999px;
   border: 1px solid #53667285;
-  color: #2d3f4c;
+  color: var(--flight-ink);
   background: #ffffff99;
   font-size: 13.5px;
   letter-spacing: 0.08em;
@@ -1176,16 +1257,42 @@ watch(() => props.phase, (next) => {
 }
 
 @media (max-height: 460px) {
+  .intro-count,
+  .intro-slow {
+    display: none;
+  }
+
+  .intro-brand {
+    font-size: 20px;
+  }
+
+  .intro-epigraph-wrap {
+    flex-direction: row;
+  }
+
   .intro-content {
-    gap: 6px;
+    padding-block: 6px;
+    gap: 0;
   }
 
   .intro-copy {
-    gap: 4px;
+    gap: 3px;
+    min-height: 102px;
   }
 
   .intro-stage {
-    width: min(88vw, 520px, calc(48dvh * 640 / 280));
+    width: min(88vw, 520px, calc(40dvh * 640 / 280));
+  }
+}
+
+@media (max-width: 600px) and (orientation: portrait) {
+  .intro-content {
+    gap: 2dvh;
+  }
+
+  .branch-note,
+  .state-text {
+    font-size: 15px;
   }
 }
 

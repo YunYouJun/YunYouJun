@@ -2,8 +2,8 @@ import { strict as assert } from 'node:assert'
 import { readFile } from 'node:fs/promises'
 // eslint-disable-next-line test/no-import-node-test -- Match the journey test runner.
 import { test } from 'node:test'
-import { birthMemories, decisionStayedText, easterEggs, landmarks, memories, narrativeCopy, resolveEggLinks, resolveMemory, seaMemories } from '../src/game/copy'
-import { landmarkSpots, propsX, stations } from '../src/game/layout'
+import { birthMemories, decisionStayedText, easterEggs, hospitalLines, landmarks, memories, narrativeCopy, resolveEggLinks, resolveMemory, resolveXiaoyunNote, seaMemories } from '../src/game/copy'
+import { landmarkSpots, propsX, seaStart, stations } from '../src/game/layout'
 
 const indexFor = (x: number) => memories.findIndex(entry => entry.x === x)
 
@@ -95,5 +95,38 @@ test('resolveEggLinks and mirai memory expose separate mirai-ts and el-bot links
       { href: 'https://github.com/YunYouJun/mirai-ts', label: 'mirai-ts ↗' },
       { href: 'https://github.com/YunYouJun/el-bot', label: 'el-bot ↗' },
     ])
+  }
+})
+
+test('resolveXiaoyunNote splits retro vs alongside marginalia and preserves 2025.11 hospital copy', () => {
+  const hospital = indexFor(stations.hospital)
+  assert.match(memories[hospital].text, /与脑袋有关的手术/)
+  assert.match(memories[hospital].text, /平平安安才是真/)
+
+  assert.equal(resolveXiaoyunNote({ ...baseState, chapter: hospital, isYun: false }), null)
+  assert.equal(resolveXiaoyunNote({ ...baseState, chapter: indexFor(stations.exam), isYun: true }), null)
+
+  for (const state of [
+    { ...baseState, chapter: indexFor(seaStart), isYun: true },
+    { ...baseState, chapter: indexFor(stations.decision), isYun: true },
+    { ...baseState, chapter: indexFor(stations.thesis), isYun: true },
+    { ...baseState, chapter: 0, isYun: true, onBirthIsland: true },
+  ]) {
+    assert.equal(resolveXiaoyunNote(state)?.era, 'retro')
+  }
+
+  for (const state of [
+    { ...baseState, chapter: indexFor(stations.yun), isYun: true },
+    { ...baseState, chapter: indexFor(stations.couplets), isYun: true },
+    { ...baseState, chapter: hospital, isYun: true },
+    { ...baseState, chapter: indexFor(stations.scooter), isYun: true },
+    { ...baseState, chapter: hospital, isYun: true, atEdge: true },
+  ]) {
+    assert.equal(resolveXiaoyunNote(state)?.era, 'alongside')
+  }
+
+  for (const entry of Object.values(hospitalLines)) {
+    assert.ok([...entry.text].length <= 46)
+    assert.equal('href' in entry, false)
   }
 })

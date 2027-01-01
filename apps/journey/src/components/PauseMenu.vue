@@ -76,12 +76,6 @@ function onToggle(event: Event, emitKey: 'update:reduced' | 'update:musicMuted' 
 
 <template>
   <section class="pause-sheet">
-    <!-- Subtle top-right folded corner crease -->
-    <svg class="dog-ear" viewBox="0 0 22 22" aria-hidden="true">
-      <polygon points="0,0 22,22 0,22" fill="#e9e5d8" stroke="none" />
-      <polyline points="0,0 0,22 22,22" fill="none" stroke="#243a4c24" stroke-width="1" />
-    </svg>
-
     <header class="pause-head">
       <div>
         <h2 id="pause-title">
@@ -257,39 +251,27 @@ function onToggle(event: Event, emitKey: 'update:reduced' | 'update:musicMuted' 
 
 <style scoped>
 .pause-sheet {
-  --ink: #243a4c;
+  --ink: var(--flight-ink);
   --ink-soft: #526675;
   --ink-mute: #7a8c99;
-  --blue: #2c6fb3;
+  --blue: var(--flight-blue);
   --blue-bright: #3686d3;
-  --paper-top: #fcfbf7;
-  --paper-bot: #f5f3eb;
-  --hand: 'Kaiti SC', 'STKaiti', 'KaiTi', 'Songti SC', serif;
+  --paper-top: var(--flight-paper);
+  --paper-bot: #f1f6f9;
+  --gutter: 22px;
+  --head-space: 16px;
 
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 20px 22px 15px;
+  padding: var(--head-space) var(--gutter) 15px;
   color: var(--ink);
   text-align: left;
   background: linear-gradient(180deg, var(--paper-top), var(--paper-bot));
-  box-shadow:
-    inset 0 0 0 4px var(--paper-top),
-    inset 0 0 0 5px #243a4c12;
   border-radius: inherit;
   overflow: hidden;
   font-size: 14px;
-}
-
-.dog-ear {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 18px;
-  height: 18px;
-  pointer-events: none;
-  opacity: 0.9;
 }
 
 .pause-head {
@@ -297,31 +279,42 @@ function onToggle(event: Event, emitKey: 'update:reduced' | 'update:musicMuted' 
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding-bottom: 12px;
-  border-bottom: 1px dashed #c7d0d3;
+  margin: calc(-1 * var(--head-space)) calc(-1 * var(--gutter)) 0;
+  padding: var(--head-space) var(--gutter) 12px;
+  background:
+    linear-gradient(
+      120deg,
+      transparent 62%,
+      #ffffff1c 62% 67%,
+      transparent 67% 68%,
+      #ffffff1c 68% 70%,
+      transparent 70%
+    ),
+    var(--blue);
+  color: white;
 }
 
 h2 {
   margin: 0;
-  font: 700 24px/1.18 var(--hand);
+  font-size: 21px;
+  line-height: 1.2;
   letter-spacing: 0.08em;
-  color: var(--ink);
 }
 
 .pause-progress {
   margin: 4px 0 0;
   font-size: 12.5px;
-  color: var(--ink-soft);
+  color: #e6f3ff;
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
 }
 
 .pause-progress em {
   font:
-    italic 700 1.08em Georgia,
-    serif;
-  color: var(--blue);
-  margin-inline: 1px;
+    700 1em ui-monospace,
+    Menlo,
+    monospace;
+  color: #ffdb97;
 }
 
 .pause-close {
@@ -521,8 +514,8 @@ h2 {
   justify-content: space-between;
   padding: 10px 14px;
   border-radius: 7px;
-  background: var(--ink);
-  color: #faf9f5;
+  background: var(--blue);
+  color: white;
   font-size: 14.5px;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -530,7 +523,7 @@ h2 {
 }
 
 .action-primary:hover {
-  background: var(--blue);
+  background: var(--ink);
 }
 
 .action-primary:focus-visible {
@@ -575,13 +568,13 @@ h2 {
 .action-card.ticket-card {
   grid-column: 1 / -1;
   justify-content: center;
-  background: #fff8e6;
-  border-color: #e4be6499;
-  color: #6b460a;
+  background: #edf5ff;
+  border: 1px dashed #6595bf;
+  color: var(--blue);
 }
 
 .action-card.ticket-card:hover {
-  background: #fff0c7;
+  background: #d6ebff;
 }
 
 .action-card {
@@ -797,7 +790,8 @@ h2 {
 
 @media (max-width: 360px) {
   .pause-sheet {
-    padding: 16px 15px 13px;
+    --gutter: 15px;
+    --head-space: 13px;
   }
 
   .featured-actions,
@@ -809,7 +803,9 @@ h2 {
 @media (max-height: 520px) {
   .pause-sheet {
     gap: 8px;
-    padding: 12px 16px 10px;
+    --gutter: 16px;
+    --head-space: 10px;
+    padding-bottom: 10px;
   }
 
   .pause-head {

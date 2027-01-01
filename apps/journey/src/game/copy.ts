@@ -117,6 +117,21 @@ export function resolveEggLinks(egg: Pick<EasterEgg, 'href' | 'hrefLabel' | 'lin
   return []
 }
 
+export const hospitalLines = {
+  traveller: {
+    title: '云走得真慢。',
+    text: '出院以后，也想给看云留点时间。',
+  },
+  xiaoyun: {
+    title: '就拉开这么一点。',
+    text: '刚好晒暖你的脚。你睡吧，我在。',
+  },
+  cloud: {
+    title: '我往旁边挪挪。',
+    text: '让太阳先抱抱你。等你睡着了，我再来遮光。',
+  },
+} satisfies Record<Form, EasterEgg>
+
 export const easterEggs: Partial<Record<typeof interactables[number]['id'], EasterEgg>> = {
   doraemon: { title: '任意门 · 回到旅途', text: '叮咚！借哆啦 A 梦的任意门穿过时空，直接回到刚才走到的路线上啦。' },
   birth1997: { title: '1997 · Hello, World!', text: '海尔-波普彗星划过夜空，「深蓝」击败棋王，火星探路者第一次着陆——这一年，一只听说足足有九斤半的胖乎乎云游君也在海边诞生了。' },
@@ -169,6 +184,7 @@ export const easterEggs: Partial<Record<typeof interactables[number]['id'], East
   home04: { title: '04 · 广州 · 商场藏身处', text: '2024 年 5 月。来到另一座海滨城市广州，落地窗外是商场，房间里只有制冷的空调。', href: homeVideoUrl, hrefLabel: '看五个家的 B 站视频 ↗' },
   wxIcons: { title: '微信周边 · 图标库', text: '把散落的业务图标收进统一的图标库，强迫症看了直呼舒爽。' },
   wxMockery: { title: '微信周边 · Mockery', text: '自己顺手做的 Mock 调试小工具，接口没好也能先稳稳跑通界面。' },
+  hospital: hospitalLines.traveller,
   aiCodexClaude: {
     title: '2025 年底–2026 年初 · 拥抱 Codex & Claude',
     text: '路边草丛里悄悄长出了 Codex 和 Claude——从这里开始，越来越多代码交给 AI 结对去写，我也慢慢从亲手敲下每一行，转向构思与把关方向。',
@@ -311,7 +327,7 @@ export const memories: readonly MemoryEntry[] = [
   { x: stations.couplets, title: '2024.02  ·  让大模型挥毫贴春联', text: '大模型刚火起来，春节前我顺手做了个 AI 写春联。贴上一副红纸彩字，顺带把「福」倒过来。', href: 'https://ai-sfc.yunle.fun/' },
   { x: stations.wechat, title: '2024.05  ·  一路南下广州，把祝福折进红包', text: '从海边小镇一路绕过上海、北京、杭州，来到另一座海滨城市广州。到了微信，做红包封面和一些基建小工具，把祝福装进去吧。' },
   { x: stations.maintain, title: '2025.05  ·  写下开源项目的「死与新生」', text: '我把自己和以前的开源经历感悟写进《开源项目的「死与新生」》。', href: 'https://www.yunyoujun.cn/posts/death-and-rebirth-of-open-source-projects' },
-  { x: stations.hospital, title: '2025.11  ·  日常第一次被强行按下暂停', text: '这年冬天住进了医院，做了一个与脑袋有关的手术。日常第一次被强行按下了暂停键，盯着窗外的云，才觉得平平安安比什么都重要。' },
+  { x: stations.hospital, title: '2025.11  ·  日常第一次被强行按下暂停', text: '这年冬天住进了医院，做了一个与脑袋有关的手术。日常第一次被强行按下了暂停键，盯着窗外的云，才觉得平平安安才是真。' },
   { x: stations.scooter, title: '2026.04  ·  有了小家和小电驴，重新迎风出发', text: '2026 年 4 月，有了自己的小家，也添了一辆橙色车架的小电驴，装上短风挡和小熊手机支架。按 R 随时上下车，吹着风继续往前吧。' },
   { x: stations.template, title: '2026.05  ·  搬进自己的小家，遇见普通小狗', text: '5 月搬进属于自己的小家，遇见了一只会画画的「普通小狗」，还顺手给 ADV.JS 加了新模板。路边正蹲着它，按 E 领养它一起走吧。', href: 'https://github.com/YunYouJun/advjs' },
   { x: stations.release, title: '2026.10  ·  写了四年，Valaxy 终于 1.0', text: '写了四年，我的博客框架终于发了 1.0。', href: 'https://valaxy.site' },
@@ -424,6 +440,27 @@ export function resolveMemory(state: ResolveMemoryInput): { title: string, text:
   if (entry.x === stations.wechat && state.posted)
     return { ...entry, text: narrativeCopy.posted }
   return entry
+}
+
+export interface XiaoyunNote {
+  text: string
+  era: 'retro' | 'alongside'
+}
+
+export function resolveXiaoyunNote(state: ResolveMemoryInput): XiaoyunNote | null {
+  if (!state.isYun || state.meadow)
+    return null
+  const base = resolveMemory({ ...state, isYun: false })
+  const yun = resolveMemory({ ...state, isYun: true })
+  if (yun.text === base.text)
+    return null
+  const retro = !state.atEdge && (
+    Boolean(state.onBirthIsland)
+    || state.inSea
+    || state.seaNotice
+    || memories[state.chapter].x < stations.yun
+  )
+  return { text: yun.text, era: retro ? 'retro' : 'alongside' }
 }
 
 export const yearbook = [

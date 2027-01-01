@@ -1,7 +1,7 @@
 import type { HairpinChoice } from './hairpins'
 import type { AchievementId, CoupletEntry, EasterEgg, HomeInteractId, InteractableId, VitalMoment, WorldlineEdgeId } from './level'
 import { pinAt } from './hairpins'
-import { aiCouplets, birthIsland, clamp, cottageBounds, cottageLocal, divergenceMeterCopy, divergenceMeterSpot, divergenceReadings, easterEggs, fieldStart, floorAt, githubAchievements, gradHollow, ground, homeInteractCopy, homeInteractSpots, homeSpawn, interactables, jumps, landmarks, meadowBounds, meadowTodoCopy, meadowTodoSpot, meadowWestWall, meadowWestWallSlope, memories, propsX, resolveHomeWalls, seaEdge, seaLevel, seaLimit, smooth, stars, start, stations, trailFacing, viewDirection, vitalDuration, vitalsEvents } from './level'
+import { aiCouplets, birthIsland, clamp, cottageBounds, cottageLocal, divergenceMeterCopy, divergenceMeterSpot, divergenceReadings, easterEggs, fieldStart, floorAt, githubAchievements, gradHollow, ground, homeInteractCopy, homeInteractSpots, homeSpawn, hospitalLines, interactables, jumps, landmarks, meadowBounds, meadowTodoCopy, meadowTodoSpot, meadowWestWall, meadowWestWallSlope, memories, propsX, resolveHomeWalls, seaEdge, seaLevel, seaLimit, smooth, stars, start, stations, trailFacing, viewDirection, vitalDuration, vitalsEvents } from './level'
 
 export type Phase = 'trail' | 'turn' | 'meadow' | 'home'
 export type Effect = 'jump' | 'land' | 'star' | 'wind' | 'grow' | 'letter' | 'turn' | 'turnBack' | 'return' | 'discover' | 'divergence' | 'change' | 'poke' | 'check' | 'splash' | 'zip' | 'page' | 'tick' | 'mount' | 'dismount' | 'coin' | 'erhu' | 'door' | 'doorOut' | 'pin' | 'blocked' | 'travel'
@@ -333,6 +333,8 @@ export class Journey {
       const entry = homeInteractCopy[this.eggId]
       return { title: entry.title, text: entry.text }
     }
+    if (this.eggId === 'hospital')
+      return hospitalLines[this.form]
     return easterEggs[this.eggId]
   }
 

@@ -35,7 +35,7 @@ import { choices } from './game/hairpins'
 import { useInput } from './game/input'
 import { compute3dOrigamiFold, computeFoldProgress, computeIntroHoldDelayMs, INTRO_3D_MAX_TOTAL_HOLD_MS, introLeaveDurationMs, resolveIntroMode } from './game/intro'
 import { Journey } from './game/journey'
-import { cities, cityIndexAt, essay, fieldStart, gradHollow, ground, homeInteractSpots, homeVideoUrl, landmarks, meadowTodoSpot, memories, narrativeCopy, propsX, resolveMemory, stars, stations, storyStops, vitalDuration, worldlineCopy } from './game/level'
+import { cities, cityIndexAt, essay, fieldStart, gradHollow, ground, homeInteractSpots, homeVideoUrl, landmarks, meadowTodoSpot, memories, narrativeCopy, propsX, resolveMemory, resolveXiaoyunNote, stars, stations, storyStops, vitalDuration, worldlineCopy } from './game/level'
 import { lyricTracks, resolveLyricAt } from './game/lyrics'
 import { resolveEggDisplay } from './game/screenLayout'
 import { Sounds } from './game/sound'
@@ -571,7 +571,7 @@ const lyricVisible = computed(() =>
   && !fanHint.value
   && !activeVital.value,
 )
-const memory = computed(() => resolveMemory({
+const memoryState = computed(() => ({
   chapter: chapter.value,
   isYun: isYun.value,
   atEdge: atEdge.value,
@@ -584,6 +584,8 @@ const memory = computed(() => resolveMemory({
   cooked: cooked.value,
   posted: posted.value,
 }))
+const memory = computed(() => resolveMemory({ ...memoryState.value, isYun: false }))
+const yunNote = computed(() => resolveXiaoyunNote(memoryState.value))
 const directions = [
   { label: 'W', action: 'up', name: '向前' },
   { label: 'A', action: 'left', name: '向左' },
@@ -1932,6 +1934,25 @@ onUnmounted(() => {
               翻开年终手记 →
             </button>
           </div>
+          <aside
+            v-if="yunNote"
+            :key="yunNote.text"
+            class="yun-slip"
+            :data-era="yunNote.era"
+            :data-still="reduced || undefined"
+          >
+            <span class="yun-byline">
+              <svg viewBox="0 0 38 22" aria-hidden="true">
+                <g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 14 32 7c5-1 6 5 1 6L6 19" />
+                  <path fill="var(--cloud-fill, #fff)" d="M7 16a5 5 0 0 1-.4-10 7 7 0 0 1 13 1 4.6 4.6 0 1 1 .4 9Z" />
+                </g>
+                <circle cx="32" cy="10" r="1.6" fill="#c43a31" stroke="none" />
+              </svg>
+              {{ yunNote.era === 'retro' ? '小云 · 翻旧页' : '小云 · 并肩回音' }}
+            </span>
+            {{ yunNote.text }}
+          </aside>
         </div>
       </header>
       <div v-if="cityBanner && !turning && !bareCapture" :key="cityBanner.name" class="city-banner" role="status">

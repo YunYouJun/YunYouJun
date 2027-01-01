@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { defaultTrailBgmUrl, defaultTurnClimaxUrl, resolveTrailBgmUrl, resolveTurnClimaxStart, resolveTurnClimaxUrl, turnClimaxConfig } from '../src/game/audioConfig'
 import { Autoplay } from '../src/game/autoplay'
 import { Journey } from '../src/game/journey'
-import { aiCouplets, birthIsland, cities, cityIndexAt, floorAt, gradHollow, interactables, jumps, landmarks, memories, memoryForForm, propsX, resolveEggLinks, seaEdge, seaLevel, seaStart, start, stations, vitalDuration, vitalsEvents, yearbook } from '../src/game/level'
+import { aiCouplets, birthIsland, cities, cityIndexAt, floorAt, gradHollow, hospitalLines, interactables, jumps, landmarks, memories, memoryForForm, propsX, resolveEggLinks, seaEdge, seaLevel, seaStart, start, stations, vitalDuration, vitalsEvents, yearbook } from '../src/game/level'
 
 for (const fps of [7, 12, 30, 60, 120]) {
   test(`hands-free playback reaches each scene and the meadow at ${fps} fps`, () => {
@@ -319,6 +319,12 @@ test('interactables respond to poke, decay smoothly, auto-stay at 2015, and rese
   assert.equal(current()?.id, 'hospital')
   assert.equal(game.interact(), 'hospital')
   assert.ok(game.pulse('hospital', 1.2) > 0)
+  assert.deepEqual(game.egg, hospitalLines.traveller)
+  game.form = 'xiaoyun'
+  assert.deepEqual(game.egg, hospitalLines.xiaoyun)
+  game.form = 'cloud'
+  assert.deepEqual(game.egg, hospitalLines.cloud)
+  game.form = 'traveller'
 
   for (const [x, id, match, hrefMatch] of [
     [propsX.birth1997, 'birth1997', /1997/, undefined],
@@ -361,7 +367,7 @@ test('interactables respond to poke, decay smoothly, auto-stay at 2015, and rese
     assert.equal(game.interact(), id)
     assert.match(game.egg?.title ?? '', match)
     if (hrefMatch) {
-      const hrefs = resolveEggLinks(game.egg).map(link => link.href)
+      const hrefs: string[] = resolveEggLinks(game.egg).map(link => link.href)
       const patterns = Array.isArray(hrefMatch) ? hrefMatch : [hrefMatch]
       for (const pattern of patterns)
         assert.ok(hrefs.some(href => pattern.test(href)), `expected ${id} links (${hrefs.join(', ')}) to match ${pattern}`)
