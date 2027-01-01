@@ -1,8 +1,10 @@
 import type { Group } from 'three'
 import type { Models } from './models'
 import { Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
+import { twoBoneIK } from './hero/ik'
 import { paint } from './hero/ink'
 import { coat, limbs } from './hero/outfit'
+import { puppyPetting } from './hero/petting'
 import { headHeight, portrait } from './hero/portrait'
 import { scarf } from './hero/scarf'
 import { group } from './models'
@@ -31,15 +33,12 @@ function handlebarPose(body: Group, bike: Group, rider: Group) {
   const left = { grip: bike.getObjectByName('GripL'), relative: new Matrix4() }
   const right = { grip: bike.getObjectByName('GripR'), relative: new Matrix4() }
   const target = new Vector3()
-  const direction = new Vector3()
-  const bend = new Vector3()
-  const rest = new Vector3()
-  const upper = new Quaternion()
-  const lower = new Quaternion()
-  const wrist = new Quaternion()
+  const pole = new Vector3()
+  const solve = twoBoneIK()
   const palm = new Euler()
   const axes = new Matrix4()
   const rotation = new Quaternion()
+  const wrist = new Quaternion()
 
   return ({ k, arm, elbow, hand }: ReturnType<typeof limbs>, ride: number, steer: number) => {
     const { grip, relative } = k > 0 ? left : right
@@ -55,29 +54,12 @@ function handlebarPose(body: Group, bike: Group, rider: Group) {
       body.updateWorldMatrix(true, false)
       relative.copy(body.matrixWorld).invert().multiply(grip.matrixWorld)
     }
-    target.set(k * 0.012, 0.062, -0.009).applyMatrix4(relative).sub(arm.position)
-
-    // Two-bone IK. Project the outward elbow direction onto the plane
-    // perpendicular to the shoulder-to-wrist line, then apply the cosine rule.
-    const a = elbow.position.length()
-    const b = hand.position.length()
-    const d = MathUtils.clamp(target.length(), Math.abs(a - b) + 1e-5, a + b)
-    const along = (a * a - b * b + d * d) / (2 * d)
-    direction.copy(target).normalize()
-    bend.set(k, -1, 1.05).projectOnPlane(direction)
-    bend.setLength(Math.sqrt(Math.max(0, a * a - along * along))).addScaledVector(direction, along)
-    target.copy(direction).multiplyScalar(d).sub(bend)
-    upper.setFromUnitVectors(rest.copy(elbow.position).normalize(), bend.normalize())
-    target.applyQuaternion(wrist.copy(upper).invert())
-    lower.setFromUnitVectors(rest.copy(hand.position).normalize(), target.normalize())
-
+    target.set(k * 0.012, 0.062, -0.009).applyMatrix4(relative)
+    pole.set(k, -1, 1.05)
     // Turn the fingers down over the lever, independently of elbow flexion.
-    wrist.copy(upper).multiply(lower).invert()
-    wrist.multiply(rotation.setFromRotationMatrix(axes.extractRotation(relative)))
-    wrist.multiply(rotation.setFromEuler(palm.set(-0.76, -k * Math.PI / 2, 0)))
-    arm.quaternion.slerp(upper, hold)
-    elbow.quaternion.slerp(lower, hold)
-    hand.quaternion.slerp(wrist, hold)
+    rotation.setFromRotationMatrix(axes.extractRotation(relative))
+    rotation.multiply(wrist.setFromEuler(palm.set(-0.76, -k * Math.PI / 2, 0)))
+    solve(arm, elbow, hand, target, pole, rotation, hold)
   }
 }
 
@@ -92,6 +74,7 @@ export function buildTraveller(m: Models, scene: Group, bike?: Group) {
   const { zip, hang } = coat(m, body)
   const wave = scarf(m, body)
   const joints = [-1, 1].map(k => limbs(m, body, k))
+  const petting = puppyPetting(body, head, joints)
   const gripPose = bike && handlebarPose(body, bike, scene)
   paint(m, body)
   function pose({ time, stride, run, flight, turn, look, tilt, hello = 0, bagOpen = 0, ride = 0, steer = 0, gradCap: wearing = false, swim = 0, climb = 0, climbPhase = 0 }: Pose) {
@@ -101,8 +84,11 @@ export function buildTraveller(m: Models, scene: Group, bike?: Group) {
       gradCap.tassel.rotation.z = 0.08 * Math.sin(time * 3.1) + Math.min(0.26, run * 0.2 + flight * 0.22)
     const walkY = run * 0.039 * Math.sin(stride) ** 2
     const rideY = 0.01 * Math.sin(stride * 1.4) * run
-    body.position.y = MathUtils.lerp(MathUtils.lerp(MathUtils.lerp(walkY, rideY, ride), -0.34, swim), 0.02 * Math.sin(climbPhase), climb)
-    body.rotation.x = MathUtils.lerp(MathUtils.lerp(MathUtils.lerp(run * 0.083 + flight * 0.045, 0.12 + 0.05 * run, ride), 0.16 * Math.sin(time * 2.8) * 0.35 + 0.14, swim), 0.22, climb)
+    const baseY = MathUtils.lerp(MathUtils.lerp(walkY, rideY, ride), -0.34, swim)
+    const lean = MathUtils.lerp(run * 0.083 + flight * 0.045, 0.12 + 0.05 * run, ride)
+    const swimLean = 0.16 * Math.sin(time * 2.8) * 0.35 + 0.14
+    body.position.set(0, MathUtils.lerp(baseY, 0.02 * Math.sin(climbPhase), climb), 0)
+    body.rotation.set(MathUtils.lerp(MathUtils.lerp(lean, swimLean, swim), 0.22, climb), 0, 0)
     const breath = time * Math.PI / 2.4
     head.rotation.x = Math.sin(breath * 2) * 0.022 - run * 0.055 - tilt - 0.18 * swim - 0.12 * climb
     head.position.y = headHeight + 0.009 * Math.sin(breath * 2)
@@ -121,7 +107,8 @@ export function buildTraveller(m: Models, scene: Group, bike?: Group) {
       const kneeWalk = Math.max(0, k * Math.cos(stride)) * 0.76 * run + 0.54 * flight
       const footWalk = -legWalk - kneeWalk + run * Math.max(0, -swing) * 0.67 + flight * 0.32
       let armWalk = swing * 0.69 * run - flight * 0.32 + (0.04 + 0.15 * k) * (1 - run)
-      let armZWalk = k * (flight * 0.85 + run * 0.11 + 0.32)
+      // Clear the lower backpack straps as the elbows settle or swing back.
+      let armZWalk = k * (0.42 + run * 0.04 + flight * 0.8)
       let elbowWalk = -0.24 - run * 0.79 - flight * 0.17
       let elbowZWalk = -k * 0.21 * (1 - flight)
       if (k === 1) {
@@ -136,12 +123,10 @@ export function buildTraveller(m: Models, scene: Group, bike?: Group) {
       const armSwim = MathUtils.lerp(MathUtils.lerp(armWalk, -0.62 - k * steer * 0.16, seated), -0.95 + paddle * 0.42, swim)
       const armZSwim = MathUtils.lerp(MathUtils.lerp(armZWalk, -k * 0.14, seated), k * (0.95 + 0.35 * Math.cos(time * 4.4)), swim)
       const elbowSwim = MathUtils.lerp(MathUtils.lerp(elbowWalk, -0.58, seated), -0.55 - 0.25 * paddle, swim)
-      leg.rotation.x = MathUtils.lerp(legSwim, -0.78 - rung * 0.45, climb)
       // Spread the knees around the bag but keep the boots facing forward.
-      leg.rotation.z = k * 0.44 * ride
-      knee.rotation.x = MathUtils.lerp(kneeSwim, 0.95 + Math.max(0, rung) * 0.48, climb)
-      knee.rotation.y = -k * 0.44 * ride
-      foot.rotation.x = MathUtils.lerp(footSwim, 0.14, climb)
+      leg.rotation.set(MathUtils.lerp(legSwim, -0.78 - rung * 0.45, climb), 0, k * 0.44 * ride)
+      knee.rotation.set(MathUtils.lerp(kneeSwim, 0.95 + Math.max(0, rung) * 0.48, climb), -k * 0.44 * ride, 0)
+      foot.rotation.set(MathUtils.lerp(footSwim, 0.14, climb), 0, 0)
       arm.rotation.set(
         MathUtils.lerp(armSwim, -2.05 + rung * 0.55, climb),
         0,
@@ -156,5 +141,5 @@ export function buildTraveller(m: Models, scene: Group, bike?: Group) {
     }
     wave(breath * 4, Math.max(run, flight, ride * (0.28 + 0.85 * run), swim * 0.55, climb * 0.45), turn)
   }
-  return { root, pose, hangBag: hang }
+  return { root, pose, hangBag: hang, petting }
 }

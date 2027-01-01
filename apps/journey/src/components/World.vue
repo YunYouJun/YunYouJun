@@ -72,7 +72,7 @@ const meadow = group(root)
 const puppyGroup = group(root)
 const homeInterior = group(root)
 homeInterior.visible = false
-const { walk, hero, scooter, passengerMount } = makePlayer(models, root, art.soft, cloudUrl)
+const { walk, hero, patPuppy, scooter, passengerMount } = makePlayer(models, root, art.soft, cloudUrl)
 const bag = hero.getObjectByName('Backpack')!
 const focus = new Vector3()
 const zoom = new Matrix4()
@@ -553,7 +553,8 @@ function render(now: number) {
   palette.update(game, dt, props.colorReveal, props.reduced, plane)
   sky(game, rig, aspect, cam, t, nightBlend)
   const progress = walk(game, dt, props.reduced, props.xiaoyun, props.bagOpen, frame)
-  updatePuppy?.(game, t, dt, props.reduced)
+  const cuddle = updatePuppy?.(game, t, dt, props.reduced)
+  patPuppy(cuddle, props.reduced || game.form !== 'traveller' || !game.time ? 0 : dt)
   if (progress && !props.reduced && game.form === 'traveller' && game.grounded && game.phase !== 'turn' && !game.riding) {
     // Reframe the existing projection around the pocket without moving the rig.
     cam.updateMatrixWorld()

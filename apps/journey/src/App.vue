@@ -1814,6 +1814,7 @@ onUnmounted(() => {
   <main
     class="journey" :class="{ ready, entered, turning, airborne, meadow, 'in-home': inHome, paused, 'night': nightMode, 'packing': bagOpen, 'has-actions': (unlocked || cloudObtained || scooterUnlocked) && !turning && !playback }" :data-phase="phase" :data-form="form" :data-riding="riding ? '1' : undefined" :data-mode="playback ? 'watch' : 'play'"
     :data-night="nightMode ? '1' : undefined"
+    :data-egg="showStoryCard ? eggId : undefined"
     :data-pin="isYun ? pin : undefined" aria-label="云游记" @contextmenu.prevent @pointerdown.capture="unlock"
     @pointermove="move" @pointerup="up" @pointercancel="up" @lostpointercapture="up"
   >

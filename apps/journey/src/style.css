@@ -2049,6 +2049,17 @@ dialog.pause-dialog {
     animation-name: postcard-in-portrait;
   }
 
+  /* Use the chapter text's space so the puppy and the traveller's hands
+     stay visible throughout the hug. */
+  .journey[data-egg='puppy'] .memory {
+    visibility: hidden;
+  }
+
+  .journey[data-egg='puppy'] .story-card {
+    top: calc(var(--top) + 142px);
+    bottom: auto;
+  }
+
   .city-route {
     margin: 6px 0 0;
     padding: 3px 6px;
@@ -2109,6 +2120,19 @@ dialog.pause-dialog {
 
   .postcard {
     top: 15%;
+  }
+}
+
+@media (max-height: 650px) and (orientation: portrait) {
+  .journey[data-egg='puppy'] .narrative {
+    visibility: hidden;
+  }
+
+  .journey[data-egg='puppy'] .story-card {
+    top: calc(var(--top) + 86px);
+    max-height: calc(52dvh - var(--top) - 120px);
+    overflow-y: auto;
+    touch-action: pan-y;
   }
 }
 

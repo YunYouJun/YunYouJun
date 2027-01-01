@@ -137,7 +137,7 @@ for (const direction of [1, -1]) {
     const game = new Journey()
     const scene = new Group()
     const models = new Models()
-    const { hero, walk, passengerMount } = makePlayer(models, scene)
+    const { hero, walk, patPuppy, passengerMount } = makePlayer(models, scene)
     const { update } = makePuppy(models, scene, undefined, passengerMount, hero)
     const paws = scene.getObjectByName('HugPaws')!
     const scale = scene.getObjectByName('NormalPuppy')!.getWorldScale(new Vector3())
@@ -145,7 +145,7 @@ for (const direction of [1, -1]) {
     function step(dt = 1 / 60, openBag = false) {
       game.time += dt
       walk(game, dt, false, undefined, openBag, dt || 1 / 60)
-      update(game, game.time, dt, false)
+      patPuppy(update(game, game.time, dt, false), dt)
       scene.updateMatrixWorld(true)
     }
 
@@ -191,11 +191,14 @@ for (const direction of [1, -1]) {
     for (let i = 0; i < 24; i++)
       step()
     checkContact()
+    const pack = hero.getObjectByName('Backpack')!
     assert.ok(game.mount(true))
     step()
     assert.ok(!paws.visible, 'waits for touchdown before holding on')
+    assert.equal(hero.getObjectByName('Backpack'), pack, 'waits for the hand to clear the hook')
     for (let i = 0; i < 32; i++)
       step()
+    assert.equal(pack.parent?.name, 'BackpackMount')
     checkContact()
     game.run = 1
     game.steer = direction * 0.36

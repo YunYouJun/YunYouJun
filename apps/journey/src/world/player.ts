@@ -101,7 +101,10 @@ export function makePlayer(m: Models, scene: Group, softShadow?: Texture, cloudU
       rideBlend = rideTarget
     // Leave the bag on the hook until the puppy has cleared the rider's back.
     const unloading = rideBlend > 0.24 && game.puppyFollowing && !bagOpen
-    hero.hangBag(active === hero && (game.riding || unloading) ? scooter.bagMount : undefined)
+    // On boarding mid-pat, wait for the free hand to clear the hook.
+    const petting = active === hero ? hero.petting.hold : 0
+    const standingUp = game.riding && rideBlend < 0.58 && petting > 0.5
+    hero.hangBag(active === hero && !standingUp && (game.riding || unloading) ? scooter.bagMount : undefined)
 
     if (game.riding) {
       if (scooter.root.parent !== root)
@@ -205,7 +208,8 @@ export function makePlayer(m: Models, scene: Group, softShadow?: Texture, cloudU
       bagOpen: MathUtils.smoothstep(bagProgress, 0.55, 0.95),
       run: showBag ? game.run * (1 - bagProgress) : game.run,
       stride: game.stride,
-      flight: game.grounded || game.inSea || game.climbing ? 0 : 1,
+      // Give the puppy time to let go before kicking the feet back.
+      flight: game.grounded || game.inSea || game.climbing ? 0 : 1 - petting,
       turn: Math.max(bagProgress, MathUtils.smoothstep(game.turn, 0.05, 0.9)),
       look: posing ? -0.15 : game.phase === 'trail' ? -Math.sign(game.facing) * 0.28 * (1 - game.run) : 0,
       tilt: game.atEdge ? 0.15 : 0,
@@ -221,5 +225,5 @@ export function makePlayer(m: Models, scene: Group, softShadow?: Texture, cloudU
     })
     return bagProgress
   }
-  return { walk, hero: hero.root, scooter, parked, passengerMount: scooter.passengerMount }
+  return { walk, hero: hero.root, patPuppy: hero.petting.pat, scooter, parked, passengerMount: scooter.passengerMount }
 }
