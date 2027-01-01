@@ -1,5 +1,5 @@
 import type { Journey, Movement } from './journey'
-import { onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted, shallowReactive } from 'vue'
 
 const bindings = {
   ArrowLeft: 'left',
@@ -33,7 +33,8 @@ interface Controls {
 }
 
 export function useInput(game: Journey, { active, pause, toggleBag, pickBag, unlock, transform, toggleCloudForm, takeOver, cyclePin, interact, toggleRide, onStick }: Controls) {
-  const held = new Map<string | number, Action>()
+  const held = shallowReactive(new Map<string | number, Action>())
+  const pressed = computed(() => new Set(held.values()))
   const stick = { x: 0, y: 0 }
   let tap: { action: Action, until: number } | undefined
   let centre: { x: number, y: number, radius: number, id: number } | undefined
@@ -236,5 +237,5 @@ export function useInput(game: Journey, { active, pause, toggleBag, pickBag, unl
     window.removeEventListener('keyup', keyup)
     window.removeEventListener('blur', reset)
   })
-  return { down, move, up, stick, reset, read }
+  return { down, move, up, stick, reset, read, pressed }
 }

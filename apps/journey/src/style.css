@@ -47,10 +47,10 @@ svg {
 }
 
 .journey {
-  --flight-blue: #1357aa;
-  --flight-ink: #12345b;
+  --flight-blue: #09698f;
+  --flight-ink: #113953;
   --flight-paper: #fffcf3;
-  --hud-glass: #103862df;
+  --hud-glass: #0b3855e6;
   --hud-shadow: 0 4px 14px #08284b29;
   --u: min(1vw, 1.78dvh);
   --pad: clamp(16px, 1.9 * var(--u), 52px);
@@ -800,7 +800,9 @@ svg {
 .interact .key {
   min-width: 1.68em;
   height: 1.5em;
-  background: #ffffff26;
+  background: var(--flight-paper);
+  color: var(--flight-ink);
+  text-shadow: none;
   border-width: 1.5px;
   font-size: 0.9em;
 }
@@ -1022,6 +1024,10 @@ dialog::backdrop {
   border-radius: 7px;
   border-style: dashed;
   padding-inline: 0.78em;
+}
+
+.ticket-pill svg {
+  width: 1.22em;
 }
 
 .transform.ticket-pill:hover {
@@ -1675,11 +1681,11 @@ dialog::backdrop {
 }
 
 dialog.bag-dialog {
-  width: min(94vw, 860px);
+  width: min(94vw, 980px);
   max-width: calc(100vw - var(--left) - var(--right));
   max-height: 94dvh;
   padding: 0;
-  border-radius: 22px;
+  border-radius: 14px;
   background: transparent;
   touch-action: pan-y;
   overscroll-behavior: contain;
@@ -1698,15 +1704,14 @@ dialog.bag-dialog {
 }
 
 dialog.journal-dialog {
-  width: min(94vw, 112dvh, 1200px);
-  min-width: min(94vw, 780px);
+  width: min(94vw, 138dvh, 1100px);
+  min-width: min(94vw, 920px);
   max-width: 94vw;
   max-height: 93dvh;
   padding: 0;
-  background: #fffcf4;
+  background: #0d5571;
+  box-shadow: 0 18px 50px #091a3080;
   border-radius: 14px;
-  border: 4px solid #e2d6b6;
-  outline: 4px solid #375977;
   overscroll-behavior: contain;
   touch-action: pan-y;
 }
@@ -1983,6 +1988,51 @@ dialog.pause-dialog {
   }
 }
 
+/* Keep movement and jump in a single keyboard legend; separate them for thumbs. */
+.play-keys,
+.keys {
+  display: flex;
+  align-items: center;
+  gap: 0.38em;
+  padding: 0.44em 0.8em;
+  background: var(--hud-glass);
+  border: 1px solid #ffffff61;
+  border-radius: 0.95em;
+  box-shadow: var(--hud-shadow);
+  text-shadow: none;
+  font-size: 0.93em;
+}
+
+.play-keys .jump {
+  padding-left: 0.95em;
+  margin-left: 0.6em;
+  border-left: 1px solid #ffffff52;
+}
+
+.controls .cluster .key {
+  color: var(--flight-ink);
+  background: var(--flight-paper);
+  border: 1px solid white;
+  box-shadow: 0 2px 0 #a1b8c5;
+  text-shadow: none;
+  transition:
+    background-color 100ms,
+    transform 100ms;
+}
+
+.controls .cluster .key:hover,
+.controls .jump:hover .space {
+  background: #c6edff;
+}
+
+.controls .cluster .key.pressed,
+.controls .jump.pressed .space {
+  background: #ffca7d;
+  border-color: #ffca7d;
+  box-shadow: none;
+  transform: translateY(2px);
+}
+
 @media (max-width: 720px), (pointer: coarse) {
   .narrative h1 {
     filter: none;
@@ -2039,6 +2089,15 @@ dialog.pause-dialog {
     gap: 8px;
   }
 
+  .play-keys {
+    display: contents;
+  }
+
+  .play-keys .arrows {
+    order: -1;
+    gap: clamp(6px, 2.4vw, 14px);
+  }
+
   .controls > .watch {
     position: static;
     font-size: 14px;
@@ -2093,8 +2152,33 @@ dialog.pause-dialog {
     flex-shrink: 0;
   }
 
-  .arrows .key {
+  .controls .arrows .key {
     font-size: 26px;
+    border: 2px solid #fffcf3;
+    box-shadow:
+      0 3px 0 #91acbc,
+      0 5px 12px #0b284a55;
+  }
+
+  .play-keys .jump,
+  .touch-jump {
+    margin: 0;
+    padding: 0;
+    background: var(--flight-blue);
+    border: 2px solid #fff;
+    box-shadow:
+      0 3px 0 #083c59,
+      0 5px 12px #0b284a55;
+    text-shadow: none;
+    font-size: 16px;
+  }
+
+  .play-keys .jump.pressed,
+  .touch-jump.pressed {
+    background: #ffca7d;
+    color: var(--flight-ink);
+    box-shadow: none;
+    transform: translateY(2px);
   }
 
   .arrows span,
@@ -2106,7 +2190,7 @@ dialog.pause-dialog {
 
   .joystick {
     width: clamp(90px, 23vmin, 134px);
-    background: #203d5d72;
+    background: radial-gradient(circle, #103851ad 40%, #10385180 41% 60%, #ffffff77 61% 62%, #10385180 63%);
   }
 
   .joystick span {
@@ -2332,6 +2416,11 @@ dialog.pause-dialog {
 }
 
 @media (max-width: 367px) {
+  .controls > .watch {
+    padding-inline: 0.45em;
+    font-size: 13px;
+  }
+
   .controls > .watch svg {
     display: none;
   }

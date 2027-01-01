@@ -592,7 +592,7 @@ const directions = [
   { label: 'S', action: 'down', name: '向后' },
   { label: 'D', action: 'right', name: '向右' },
 ] as const
-const { read, reset, down, move, up, stick } = useInput(game, {
+const { read, reset, down, move, up, stick, pressed } = useInput(game, {
   active: () => entered.value && !paused.value && !hidden.value && !theatreOpen.value && !todoOpen.value && !ticketOpen.value,
   pause: togglePause,
   toggleBag,
@@ -1834,6 +1834,7 @@ onUnmounted(() => {
     :data-night="nightMode ? '1' : undefined"
     :data-egg="showStoryCard ? eggId : undefined"
     :data-pin="isYun ? pin : undefined" aria-label="云游记" @contextmenu.prevent @pointerdown.capture="unlock"
+    @pointerup.capture="($event.pointerType === 'touch' || $event.pointerType === 'pen') && unlock()"
     @pointermove="move" @pointerup="up" @pointercancel="up" @lostpointercapture="up"
   >
     <div v-if="worldComponent && art && !failed" class="scene">
@@ -2051,7 +2052,10 @@ onUnmounted(() => {
             v-if="openWorld || hasCompleted" class="transform ticket-pill" type="button"
             @mousedown.prevent @click="openTicket"
           >
-            ✈ 旅途纪念票
+            <svg viewBox="0 0 32 27" aria-hidden="true">
+              <path fill="currentColor" stroke="none" d="M0 13L32 0 22 27 13 18 27 4 9 16Z M10 19L14 22 10 26Z" />
+            </svg>
+            旅途纪念票
           </button>
           <HairpinPicker v-if="isYun" :choice="pinChoice" :pin="pin" @change="selectPin" />
         </div>
@@ -2128,15 +2132,6 @@ onUnmounted(() => {
           <span class="key">↑</span> 向前走
         </button>
         <template v-else-if="!openWorld">
-          <div class="cluster arrows">
-            <button type="button" tabindex="-1" class="key" aria-label="向左" @pointerdown.prevent="down($event, 'left')">
-              ←
-            </button>
-            <button type="button" tabindex="-1" class="key" aria-label="向右" @pointerdown.prevent="down($event, 'right')">
-              →
-            </button>
-            <span>移动</span>
-          </div>
           <button class="watch" type="button" @mousedown.prevent @click="watch(false)">
             <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 3q0-2 2-1l10 6q2 1 0 2L6 16q-2 1-2-1Z" fill="currentColor" stroke="none" /></svg>
             自动播放
@@ -2148,17 +2143,28 @@ onUnmounted(() => {
             <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4.5 9.5 9 3 13.5ZM10 4.5 16.5 9 10 13.5Z" fill="currentColor" stroke="none" /></svg>
             直达旷野
           </button>
-          <button type="button" tabindex="-1" class="cluster jump" @pointerdown.prevent="down($event, 'jump')">
-            <span class="key space">Space</span>
-            <span class="jump-label">跳跃</span>
-            <span v-if="action" class="action">{{ action }}</span>
-          </button>
+          <div class="play-keys">
+            <div class="cluster arrows">
+              <button type="button" tabindex="-1" class="key" :class="{ pressed: pressed.has('left') }" aria-label="向左" @pointerdown.prevent="down($event, 'left')">
+                ←
+              </button>
+              <button type="button" tabindex="-1" class="key" :class="{ pressed: pressed.has('right') }" aria-label="向右" @pointerdown.prevent="down($event, 'right')">
+                →
+              </button>
+              <span>移动</span>
+            </div>
+            <button type="button" tabindex="-1" class="cluster jump" :class="{ pressed: pressed.has('jump') || pressed.has('up') }" @pointerdown.prevent="down($event, 'jump')">
+              <span class="key space">Space</span>
+              <span class="jump-label">跳跃</span>
+              <span v-if="action" class="action">{{ action }}</span>
+            </button>
+          </div>
         </template>
         <template v-else>
           <div class="cluster keys">
             <button
               v-for="key in directions" :key="key.label" type="button" tabindex="-1" class="key"
-              :aria-label="key.name" @pointerdown.prevent="down($event, key.action)"
+              :class="{ pressed: pressed.has(key.action) }" :aria-label="key.name" @pointerdown.prevent="down($event, key.action)"
             >
               {{ key.label }}
             </button>
@@ -2182,7 +2188,7 @@ onUnmounted(() => {
             回看山路
           </button>
           <span v-else class="touch-hint">拖动环顾</span>
-          <button type="button" class="touch-jump" @pointerdown.prevent="down($event, 'jump')">
+          <button type="button" class="touch-jump" :class="{ pressed: pressed.has('jump') }" @pointerdown.prevent="down($event, 'jump')">
             跳跃
           </button>
         </template>
@@ -2245,7 +2251,7 @@ onUnmounted(() => {
       :aria-labelledby="bagOpen ? 'bag-title' : bookOpen ? 'journal-title' : 'pause-title'" @cancel.prevent="togglePause"
     >
       <Backpack v-if="bagOpen" :game="game" @close="togglePause" @visit="visit" @toggle-grad-cap="toggleGradCap" @toggle-puppy="togglePuppy" @toggle-cloud-form="toggleCloudForm" />
-      <Yearbook v-else-if="bookOpen" @close="togglePause" @visit="visit" />
+      <Yearbook v-else-if="bookOpen" :ticket="ticketData" :reduced="reduced" @close="togglePause" @visit="visit" />
       <PauseMenu
         v-else
         v-model:reduced="reduced"

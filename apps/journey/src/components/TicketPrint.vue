@@ -27,8 +27,8 @@ const rows = computed(() => props.ticket.highlights.length + wish.value.length)
 const tear = computed(() => 300 + Math.max(props.compact ? 1 : 4, rows.value) * 22)
 const height = computed(() => tear.value + (props.compact ? 208 : 0))
 const mono = 'Menlo, Consolas, monospace'
-const blue = '#1357aa'
-const ink = '#12345b'
+const blue = '#09698f'
+const ink = '#113953'
 const muted = '#526d88'
 // Alternating ink and paper widths for the decorative stub barcode.
 const bars = '211231121411223111421112131241131321114211221132111321232112114113222111431212113'
