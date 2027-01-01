@@ -158,7 +158,7 @@ onUnmounted(() => {
               云待办 · 未来清单
             </h2>
             <p class="yuntodo-subtitle">
-              私人清单不公开具体条目，只留个大致体量作纪念
+              具体条目留给自己，以后慢慢勾掉。
             </p>
           </div>
         </div>
