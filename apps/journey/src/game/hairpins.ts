@@ -1,8 +1,8 @@
 import { stations } from './level'
 
 export const hairpins = {
-  auto: '跟随路线',
   cloud: '云朵',
+  auto: '跟随路线',
   element: 'Element Plus',
   adv: 'ADV.JS',
   valaxy: 'Valaxy',
@@ -12,7 +12,6 @@ export const hairpins = {
   letter: '红包',
   plane: '纸飞机',
   home: '小屋',
-  original: '原版',
   none: '摘下发卡',
 } as const
 

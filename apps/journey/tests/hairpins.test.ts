@@ -30,6 +30,13 @@ test('the first pin is Element Plus, followed by the respective projects in both
   const game = new Journey()
   game.visit(stations.yun)
   game.transform()
+  assert.equal(game.pinChoice, 'cloud')
+  for (const [x] of stops) {
+    game.visit(x)
+    assert.equal(game.pin, 'cloud')
+    assert.equal(game.form, 'xiaoyun')
+  }
+  game.pinChoice = 'auto'
   for (const [x, pin] of [...stops, ...stops.reverse()]) {
     game.visit(x)
     assert.equal(game.pin, pin)
@@ -45,7 +52,7 @@ test('the first pin is Element Plus, followed by the respective projects in both
     assert.equal(game.pinChoice, choice)
   }
   game.restart()
-  assert.equal(game.pinChoice, 'auto')
+  assert.equal(game.pinChoice, 'cloud')
   assert.equal(game.unlocked, false)
 })
 
@@ -96,12 +103,27 @@ test('only one socket attachment is visible and removing it leaves hair untouche
       seen.add(piece.name)
     }
     assert.equal(hair.visible, true)
+    assert.equal(original.visible, false)
   }
   assert.equal(seen.size, choices.length - 2)
 })
 
-test('hands-free playback showcases project pins before changing back for the ending', () => {
+test('hands-free playback keeps the cloud hairpin by default and showcases project pins in auto mode', () => {
+  const defaultGame = new Journey()
+  const defaultGuide = new Autoplay(defaultGame)
+  const defaultSequence = new Set<Hairpin>()
+  for (let i = 0; i < 1500 && !defaultGuide.finished; i++) {
+    defaultGame.advance(0.1, defaultGuide.read(defaultGame, true))
+    if (defaultGame.form === 'xiaoyun') {
+      defaultSequence.add(defaultGame.pin)
+      assert.equal(defaultGame.pin, 'cloud')
+    }
+  }
+  assert.deepEqual([...defaultSequence], ['cloud'])
+  assert.equal(defaultGame.form, 'traveller')
+
   const game = new Journey()
+  game.pinChoice = 'auto'
   const guide = new Autoplay(game)
   const sequence = new Set<Hairpin>()
   for (let i = 0; i < 1500 && !guide.finished; i++) {

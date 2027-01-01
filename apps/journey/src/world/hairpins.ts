@@ -34,7 +34,6 @@ export function attachHairpins(model: Object3D) {
   m.ball(letter, '#ffcd54', [0, 0.009, 0.023], [0.017, 0.017, 0.006])
   work.finish(letter)
   const pins: Record<Exclude<Hairpin, 'none'>, Object3D> = {
-    original,
     star: socket.getObjectByName('Clip_Star')!,
     home: socket.getObjectByName('Clip_Home')!,
     cloud: work.cloud(mount('cloud')),
@@ -46,6 +45,8 @@ export function attachHairpins(model: Object3D) {
     heart,
     letter,
   }
+  original.visible = false
+  original.scale.setScalar(1)
   for (const piece of Object.values(pins)) {
     piece.scale.setScalar(1)
     piece.visible = false

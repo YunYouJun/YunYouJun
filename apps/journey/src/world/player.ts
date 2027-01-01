@@ -47,7 +47,7 @@ export function makePlayer(m: Models, scene: Group, softShadow?: Texture, cloudU
 
   let active: Pick<typeof hero, 'root' | 'pose'> = hero
   let changedAt = -1
-  let lastChoice: Journey['pinChoice'] = 'auto'
+  let lastChoice: Journey['pinChoice'] = 'cloud'
   let posingUntil = 0
   let bagProgress = 0
   let wasRiding = false

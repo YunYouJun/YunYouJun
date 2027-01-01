@@ -9,7 +9,7 @@ import { choices, hairpins } from '../game/hairpins'
 
 defineProps<{ choice: HairpinChoice, pin: Hairpin }>()
 const emit = defineEmits<{ change: [choice: HairpinChoice] }>()
-const marks: Partial<Record<Hairpin, string>> = { element, adv, cook, valaxy, plane, original: element }
+const marks: Partial<Record<Hairpin, string>> = { element, adv, cook, valaxy, plane }
 const glyphs: Partial<Record<Hairpin, string>> = { cloud: '☁', star: '★', home: '⌂', none: '∅', heart: '♥', letter: '✉' }
 
 function change(event: Event) {

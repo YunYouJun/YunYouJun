@@ -43,7 +43,7 @@ function readStageState(variables: Readonly<JsonObject>): TheatreStageState {
   const rawPin = variables.pinChoice
   const pinChoice: HairpinChoice = typeof rawPin === 'string' && validPinChoices.has(rawPin as HairpinChoice)
     ? rawPin as HairpinChoice
-    : 'auto'
+    : 'cloud'
   return { routeChoice, form, pinChoice }
 }
 

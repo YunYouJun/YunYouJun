@@ -87,7 +87,7 @@ export class Journey {
   bridge = 0
   posted = false
   form: Form = 'traveller'
-  pinChoice: HairpinChoice = 'auto'
+  pinChoice: HairpinChoice = 'cloud'
   choice: 'sky' | 'path' | null = null
   stayed = false
   riding = false

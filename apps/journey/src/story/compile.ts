@@ -11,7 +11,7 @@ export function journeyTheatreSource(content: string): MarkdownProgramSource {
       variables: {
         routeChoice: '',
         form: 'traveller',
-        pinChoice: 'auto',
+        pinChoice: 'cloud',
         hasXiaoyun: false,
         stars: 0,
         lastCue: '',
