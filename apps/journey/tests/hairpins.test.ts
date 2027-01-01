@@ -91,6 +91,28 @@ test('only one socket attachment is visible and removing it leaves hair untouche
         mark.geometry.computeBoundingBox()
         const size = mark.geometry.boundingBox.getSize(new Vector3())
         assert.ok(size.z > 0.012 && size.z < size.x / 3)
+        if (id === 'plane') {
+          const { position, normal, color } = mark.geometry.attributes
+          assert.ok(mark.material.vertexColors)
+          for (const attribute of [position, normal, color]) {
+            assert.equal(attribute.count, position.count)
+            assert.ok(attribute.array.every(Number.isFinite))
+          }
+
+          // Probe the interiors of both wings and the recessed centre fold.
+          function surfaceAt(x: number, y: number) {
+            const origin = piece.localToWorld(new Vector3(x, y, 0.1))
+            const direction = new Vector3(0, 0, -1).transformDirection(piece.matrixWorld)
+            const [hit] = new Raycaster(origin, direction).intersectObject(mark)
+            assert.ok(hit?.face)
+            return { z: piece.worldToLocal(hit.point).z, normal: hit.face.normal }
+          }
+          const upper = surfaceAt(-0.022, 0.013)
+          const lower = surfaceAt(0.009, -0.013)
+          const fold = surfaceAt(0, 0)
+          assert.ok(upper.z > fold.z && lower.z > fold.z)
+          assert.ok(upper.normal.dot(lower.normal) < 0.98)
+        }
         if (id === 'element' || id === 'adv') {
           const ray = new Raycaster()
           ray.ray.origin.set(-0.034, 0.013, 0.1).applyMatrix4(piece.matrixWorld)

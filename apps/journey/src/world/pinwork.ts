@@ -1,5 +1,5 @@
 import type { Models } from './models'
-import { ExtrudeGeometry, Group, MeshPhongMaterial, Path, Shape } from 'three'
+import { BufferGeometry, ExtrudeGeometry, Float32BufferAttribute, Group, MeshPhongMaterial, Path, Shape } from 'three'
 
 type Point = [number, number]
 const gold = '#f6c371'
@@ -8,7 +8,25 @@ const blue = '#259bff'
 
 // Work in a 100-unit square, with +Z facing away from the hair.
 export function makePinwork(m: Models) {
-  const glaze = new MeshPhongMaterial({ vertexColors: true, specular: '#fff8e9', shininess: 36 })
+  const glaze = new MeshPhongMaterial({ vertexColors: true, specular: '#ffffff', shininess: 84 })
+  // Cloisonne enamel lighting: keeps white/sky-blue facets luminous and glossy
+  // even when Xiaoyun's temple socket turns away from the directional sun.
+  glaze.customProgramCacheKey = () => 'pinwork-enamel-glaze-v1'
+  glaze.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <lights_fragment_end>',
+      `#include <lights_fragment_end>
+      vec3 vPinN = normalize( normal );
+      vec3 vPinV = normalize( vViewPosition );
+      vec3 enamelKey = normalize( vec3( 0.32, 0.72, 0.62 ) );
+      float enamelWrap = dot( vPinN, enamelKey ) * 0.42 + 0.58;
+      reflectedLight.directDiffuse += diffuseColor.rgb * ( 0.44 * enamelWrap ) * vec3( 0.96, 0.99, 1.04 );
+      vec3 enamelH = normalize( enamelKey + vPinV );
+      float glazeSpec = pow( max( dot( vPinN, enamelH ), 0.0 ), 42.0 ) * 0.44;
+      float enamelRim = pow( 1.0 - max( dot( vPinN, vPinV ), 0.0 ), 2.8 ) * 0.20;
+      reflectedLight.directSpecular += vec3( 0.95, 0.98, 1.0 ) * ( glazeSpec + enamelRim );`,
+    )
+  }
 
   function finish(pin: Group) {
     const mesh = m.batch(pin)!
@@ -151,9 +169,73 @@ export function makePinwork(m: Models) {
       enamel(egg, '#FAA91D', 11.5, 3.5)
     }),
     plane: (pin: Group) => jewel(pin, (frame) => {
-      wire(frame, [[-41, 9], [41, 33], [8, -32], [-20, -5], [-41, 9]], blue)
-      wire(frame, [[-20, -5], [41, 33], [-8, -16]], '#65deff', 3)
-      wire(frame, [[-20, -5], [-20, -25], [-11, -16]], blue, 3)
+      type Fold = [number, number, number]
+      const tip: Fold = [42, 33, 13.5]
+      const left: Fold = [-43, 9, 12]
+      const upper: Fold = [-21, -4, 19.5]
+      const valley: Fold = [-20, -15, 11]
+      const tail: Fold = [-19, -26, 13]
+      const lower: Fold = [-8, -15, 18.5]
+      const lip: Fold = [7, -30, 15.5]
+      const right: Fold = [11, -34, 12]
+      const outline = [tip, left, upper, valley, tail, lower, lip, right]
+
+      const seat = new Shape()
+      seat.moveTo(tip[0], tip[1])
+      for (const [x, y] of outline.slice(1))
+        seat.lineTo(x, y)
+      seat.closePath()
+      const rim = new ExtrudeGeometry(seat, {
+        depth: 3,
+        bevelSize: 3,
+        bevelThickness: 1.5,
+        bevelSegments: 3,
+      })
+      m.mesh(frame, rim, '#1d60ad', [0, 0, 4]).userData.ownedGeo = true
+
+      // Gently domed enamel crowns let specular highlights glide across each wing
+      // while separate facet normals keep the central origami ridges razor sharp.
+      const upperCrown: Fold = [
+        (tip[0] + left[0] + upper[0]) / 3,
+        (tip[1] + left[1] + upper[1]) / 3,
+        (tip[2] + left[2] + upper[2]) / 3 + 2.4,
+      ]
+      const lowerCrown: Fold = [
+        (tip[0] + lower[0] + lip[0] + right[0]) / 4,
+        (tip[1] + lower[1] + lip[1] + right[1]) / 4,
+        (tip[2] + lower[2] + lip[2] + right[2]) / 4 + 2.0,
+      ]
+
+      function facet(color: string, ...points: Fold[]) {
+        const face = new BufferGeometry()
+        face.setAttribute('position', new Float32BufferAttribute(points.flat(), 3))
+        face.computeVertexNormals()
+        m.mesh(frame, face, color, [0, 0, 0]).userData.ownedGeo = true
+      }
+
+      // Upper pearl-white wing with subtle three-facet enamel camber.
+      facet('#ffffff', tip, left, upperCrown)
+      facet('#f4fbff', left, upper, upperCrown)
+      facet('#e4f5ff', upper, tip, upperCrown)
+
+      // Crisp royal-blue & sky-blue central valley crease and ice-blue tail fold.
+      facet('#1c76dc', tip, upper, valley)
+      facet('#3ea8ff', tip, valley, lower)
+      facet('#8ed2ff', valley, tail, lower)
+
+      // Lower snow-white / ice-blue wing with matching crowned enamel facets.
+      facet('#f2f9ff', tip, lower, lowerCrown)
+      facet('#e0f3ff', lower, lip, lowerCrown)
+      facet('#ccebff', lip, right, lowerCrown)
+      facet('#f7fcff', right, tip, lowerCrown)
+
+      // Close the varying wing heights down to the top of the bevel.
+      for (const [i, a] of outline.entries()) {
+        const b = outline[(i + 1) % outline.length]
+        const footA: Fold = [a[0], a[1], 8.5]
+        const footB: Fold = [b[0], b[1], 8.5]
+        facet('#3894e6', a, footA, footB, a, footB, b)
+      }
     }),
   }
 }
