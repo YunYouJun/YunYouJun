@@ -434,15 +434,18 @@ export class Garden {
     this.batches[kind].push({ x, y, z, w: h * stretch * 1.21, h, yaw, tint })
   }
 
-  build(parent: Group, art: Art, alphaToCoverage = true) {
+  build(parent: Group, art: Art, alphaToCoverage = true, meadow = false) {
+    const foliage: MeshBasicMaterial[] = []
     for (const [i, plants] of this.batches.entries()) {
       if (!plants.length)
         continue
       const tree = i >= 4
       const geometry = tree ? tile(i - 4, 2, 0.094, 0.931) : tile(i, 4, 0.136, 0.717)
       geometry.translate(0, 0.5, 0)
-      const material = this.leaves(tree ? art.woods : art.plants, tree, alphaToCoverage)
+      const material = this.leaves(tree ? art.woods : art.plants, tree, alphaToCoverage, meadow, i === 0)
+      foliage.push(material)
       const mesh = new InstancedMesh(geometry, material, plants.length)
+      mesh.frustumCulled = !meadow
       const transform = new Transform()
       const colour = new Color()
       plants.forEach((p, j) => {
@@ -457,12 +460,20 @@ export class Garden {
     }
     this.batches = []
     const clock = this.clock
-    return (time: number) => {
+    // MeshBasicMaterial's diffuse uniform also works through the palette patch.
+    const moonlight = new Color(0.105, 0.21, 0.38)
+    let previous = 0
+    return (time: number, night = 0) => {
       clock.value = time
+      if (night === previous)
+        return
+      previous = night
+      for (const material of foliage)
+        material.color.setScalar(1).lerp(moonlight, night)
     }
   }
 
-  private leaves(map: Texture, tree: boolean, alphaToCoverage = true) {
+  private leaves(map: Texture, tree: boolean, alphaToCoverage: boolean, meadow: boolean, cover: boolean) {
     const material = new MeshBasicMaterial({
       map,
       side: DoubleSide,
@@ -470,7 +481,8 @@ export class Garden {
       alphaToCoverage,
     })
     const clock = this.clock
-    material.customProgramCacheKey = () => tree ? 'tree' : 'flora'
+    const key = tree ? (meadow ? 'tree' : 'trail-tree') : (meadow && cover ? 'meadow-cover' : 'flora')
+    material.customProgramCacheKey = () => key
     material.onBeforeCompile = (shader) => {
       shader.uniforms.breeze = clock
       shader.vertexShader = `uniform float breeze;\n${shader.vertexShader}`.replace(
@@ -479,6 +491,13 @@ export class Garden {
         float gust = sin(breeze * 1.55 + dot(instanceMatrix[3].xz, vec2(.68, .49)));
         transformed.x += .043 * position.y * gust / max(1., length(instanceMatrix[1].xyz));`,
       )
+      if (meadow && (tree || cover)) {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+          ${tree
+            ? 'diffuseColor.rgb = mix(diffuseColor.rgb * vec3(.77,1.,.93), diffuse * vec3(.34,.69,.77), .32);'
+            : 'diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * vec3(.19,.49,.084), .46);'}
+        `)
+      }
       // Keep the trunk upright in world space, but turn the broad canopy
       // towards the lens. A near tree must never fill the player's view.
       if (tree) {

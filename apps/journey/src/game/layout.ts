@@ -210,6 +210,10 @@ export function floorAt(x: number, bridge: number, riverFrozen = false) {
   return platforms.find(([left, right]) => x >= left && x < right)?.[2] ?? -Infinity
 }
 
+function rise(dx: number, dz: number) {
+  return Math.exp(-dx * dx - dz * dz)
+}
+
 // The first few metres are flush with the end of the platform. The same
 // height function is used for the triangulated meadow and the player's feet.
 export function hill(x: number, z: number) {
@@ -218,8 +222,18 @@ export function hill(x: number, z: number) {
     + 0.5 * Math.cos(z * 0.3 - 0.6)
     + 0.27 * Math.sin(d * 0.28 + z * 0.21)
   const slope = Math.min(3.4, Math.abs(z * 0.13)) - d * 0.097 - 4.6 * smooth((d - 33) / 33)
-  const wings = smooth((Math.abs(z) - 1.2) / 7.6) * (1 - smooth((x - 51) / 12))
-  return (rolling + slope) * smooth((x - 51) / 13) - 2.69 * wings
+  const wings = smooth((Math.abs(z) - 1.2) / 7.6) * (1 - smooth((x - 51) / 16))
+  const base = (rolling + slope) * smooth((x - 51) / 13) - 2.69 * wings
+  if (x <= 51)
+    return base
+
+  // A long diagonal divide behind the swing, with a shorter spur out to sea.
+  const ridge = 3.35 * rise((x - 89) / 15, (z + 23 + (x - 88) * 0.28) / 9.5)
+  const bluff = 1.95 * rise((x - 77) / 7, (z + 9) / 5.6)
+  const dell = 1.15 * rise((x - 66) / 10, (z - 19) / 5)
+  const shoulder = 1.18 * rise((x - 64) / 7, (z + 16) / 6)
+    + 1.35 * rise((x - 66) / 8, (z - 25) / 6)
+  return base + (ridge + bluff + shoulder - dell) * smooth((x - 51) / 10)
 }
 
 export function ground(x: number, z: number) {
@@ -227,8 +241,10 @@ export function ground(x: number, z: number) {
     return hill(x, z)
   const home = landmarkSpots[0]
   const edge = Math.hypot(x - home.x, z - home.z)
+  if (edge > 7)
+    return hill(x, z)
   const flat = hill(home.x, home.z)
-  return edge > 7 ? hill(x, z) : flat + (hill(x, z) - flat) * smooth((edge - 4) / 3)
+  return flat + (hill(x, z) - flat) * smooth((edge - 4) / 3)
 }
 
 export function meadowSurfaceAt(x: number, z: number) {

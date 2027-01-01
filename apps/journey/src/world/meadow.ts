@@ -10,6 +10,7 @@ import { makeWorldlineClockwork } from './clockwork'
 import { makeDivergenceMeter } from './divergenceMeter'
 import { buildMyHomeExterior } from './homeExterior'
 import { makeMeadowDecor, meadowDecorSpots } from './meadowDecor'
+import { makeMeadowRelief } from './meadowRelief'
 import { group, randomSource } from './models'
 import { desktopQuality } from './quality'
 import { fence } from './trail'
@@ -79,27 +80,60 @@ function terrain(m: Models, root: Group, art: Art, quality: QualityProfile = des
   const random = randomSource(50)
   const points = mesh.attributes.position
   const colours = new Float32BufferAttribute(new Float32Array(points.count * 3), 3)
-  const shady = new Color('#5b9a48')
-  const light = new Color('#a9cf59')
+  const shady = new Color('#249b80')
+  const spring = new Color('#72ce50')
+  const light = new Color('#d4e955')
   const sand = new Color('#e6cfa0')
   const colour = new Color()
+  for (let i = 0; i < points.count; i++)
+    points.setY(i, meadowSurfaceAt(points.getX(i), points.getZ(i)))
+
+  // Reuse the height grid for a roughly three-metre contour sample on both LODs.
+  const stride = segX + 1
+  const dx = Math.round(3 * segX / 188)
+  const dz = Math.round(3 * segZ / 152) * stride
   for (let i = 0; i < points.count; i++) {
     const x = points.getX(i)
     const z = points.getZ(i)
     const bank = smooth((46 - x) / 4)
-    points.setY(i, meadowSurfaceAt(x, z))
+    const y = points.getY(i)
+    const west = i % stride >= dx ? points.getY(i - dx) : y
+    const east = i % stride + dx < stride ? points.getY(i + dx) : y
+    const north = i >= dz ? points.getY(i - dz) : y
+    const south = i + dz < points.count ? points.getY(i + dz) : y
+    const contour = y - (west + east + north + south) / 4
     const h = clamp(
-      0.46
+      0.48 + contour * 0.68 + (east - west) * 0.09
       + 0.24 * Math.cos(x * 0.11 + z * 0.09)
       + 0.16 * Math.sin(x * 0.065 - z * 0.13)
       + 0.08 * Math.cos(x * 0.27 - z * 0.21)
       + 0.03 * (random() - 0.5),
     )
-    colour.copy(shady).lerp(light, h).lerp(sand, path(x, z) * (1 - bank)).multiplyScalar(0.97 + 0.045 * random())
+    const track = path(x, z) * (1 - bank)
+    if (h < 0.5)
+      colour.copy(shady).lerp(spring, h * 2)
+    else
+      colour.copy(spring).lerp(light, h * 2 - 1)
+    colour.lerp(sand, track).multiplyScalar(0.97 + 0.045 * random() - 0.76 * track * (1 - track))
     colours.setXYZ(i, colour.r, colour.g, colour.b)
   }
   mesh.setAttribute('color', colours)
   mesh.computeVertexNormals()
+
+  // Use the same triangle diagonal and barycentric weights as PlaneGeometry.
+  function turfAt(x: number, z: number) {
+    const u = (x + 32) * segX / 188
+    const v = (z + 76) * segZ / 152
+    const i = Math.floor(u) + Math.floor(v) * stride
+    const a = u % 1
+    const b = v % 1
+    const far = a + b > 1
+    const result = new Color().fromBufferAttribute(colours, far ? i + stride + 1 : i)
+    result.multiplyScalar(Math.abs(1 - a - b))
+    result.add(new Color().fromBufferAttribute(colours, i + 1).multiplyScalar(far ? 1 - b : a))
+    result.add(new Color().fromBufferAttribute(colours, i + stride).multiplyScalar(far ? 1 - a : b))
+    return result
+  }
   const cloudClock = { value: 0 }
   const wlNight = { value: 0 }
   const wlReveal = { value: 0 }
@@ -146,6 +180,12 @@ function terrain(m: Models, root: Group, art: Art, quality: QualityProfile = des
         float c2 = sin(cloudUv.x * 3.7 - cloudUv.y * 2.6 + 1.4);
         float cloudShadow = smoothstep(0.18, 0.78, c1 * 0.68 + c2 * 0.32);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.76, 0.87, 0.96), cloudShadow * 0.34);
+        float wave = sin(dot(vMeadowPos, vec2(.68, .49)) + uCloudTime * 1.55);
+        vec3 slopeNormal = transformDirectionByInverseViewMatrix(normalize(vNormal), viewMatrix);
+        float slope = dot(slopeNormal, normalize(vec3(6.,12.,5.)));
+        diffuseColor.rgb *= mix(vec3(.78,.91,1.), vec3(1.06,1.02,.94), smoothstep(.69,.89,slope));
+        diffuseColor.rgb *= mix(vec3(1.), vec3(.44,.76,1.25), uWlNight)
+          * (1. + vec3(.26,.115,.045) * smoothstep(.55, 1., wave));
         float absZ = abs(vMeadowPos.y);
         float sEdge = max(0.0, absZ - 2.25);
         float westWall = 46.1 + 0.18 * sEdge * smoothstep(0.0, 4.5, sEdge);
@@ -211,7 +251,7 @@ function terrain(m: Models, root: Group, art: Art, quality: QualityProfile = des
         }`)
   }
   m.mesh(root, mesh, material, [0, 0, 0]).castShadow = false
-  return (time: number, game: Journey, reveal: number, reduced: boolean) => {
+  function updateClouds(time: number, game: Journey, reveal: number, reduced: boolean) {
     cloudClock.value = reduced ? 0 : time
     const nightTarget = Number(game.nightMode)
     if (reduced || game.time === 0 || time < lastTime) {
@@ -228,7 +268,9 @@ function terrain(m: Models, root: Group, art: Art, quality: QualityProfile = des
     wlSurge.value = reduced ? 0 : game.pulse('divergenceMeter', 2.2)
     wlShock.value = wlSurge.value > 0.001 ? smooth((1.0 - wlSurge.value - 0.1) / 0.85) : 0
     wlReduced.value = Number(reduced)
+    return nightBlend
   }
+  return { updateClouds, turfAt }
 }
 
 // Separating axes of a segment and a rectangle: the two wall normals
@@ -318,7 +360,7 @@ function occluder(building: Group, radius: number) {
 }
 
 export function makeMeadow(m: Models, root: Group, art: Art, quality: QualityProfile = desktopQuality) {
-  const updateClouds = terrain(m, root, art, quality)
+  const { updateClouds, turfAt } = terrain(m, root, art, quality)
   const random = randomSource(1106)
   const garden = new Garden()
   const rocks = group(root)
@@ -427,8 +469,10 @@ export function makeMeadow(m: Models, root: Group, art: Art, quality: QualityPro
       else if (pathVal < 0.08 && random() < 0.025)
         kind = 3
     }
-    const h = (0.14 + 0.27 * random()) * (kind === 1 || kind === 2 ? 0.86 : kind === 3 ? 0.92 : 0.96) * grassScale * shoreScale
-    const tint = kind === 0 ? 0.42 + random() * 0.16 : kind === 3 ? 0.5 + random() * 0.16 : 0.68 + random() * 0.18
+    const patch = Math.sin(x * 0.94 + z * 0.5) * Math.cos(z * 0.83 - x * 0.4)
+    const growth = calmZone || pathVal > 0.08 ? 0.61 : 0.91 + patch * 0.48
+    const h = growth * (0.14 + 0.27 * random()) * (kind === 1 || kind === 2 ? 1.02 : kind === 3 ? 0.78 : 0.68) * grassScale * shoreScale
+    const tint = kind === 0 ? 0.43 + random() * 0.14 + patch * 0.09 : kind === 3 ? 0.5 + random() * 0.16 : 0.68 + random() * 0.18
     garden.place(kind, x, ground(x, z) - 0.046, z, h, -Math.PI / 2 + (random() - 0.5) * 2.82, tint, 1.26)
   }
   // Soften the edge of the long, front-facing rows at the foot of the
@@ -441,7 +485,8 @@ export function makeMeadow(m: Models, root: Group, art: Art, quality: QualityPro
     const h = (0.22 + random() * 0.32) * (1 + 0.85 * (1 - d) ** 2) * grassScale
     garden.place(kind, x, meadowSurfaceAt(x, z) - h * 0.18, z, h, random() * Math.PI, 0.81 + 0.22 * random())
   }
-  const breeze = garden.build(root, art, quality.alphaToCoverage)
+  const breeze = garden.build(root, art, quality.alphaToCoverage, true)
+  const updateRelief = makeMeadowRelief(root, quality, path, turfAt)
   const updateDecor = makeMeadowDecor(m, root, quality)
   const updateWorldlines = makeWorldlines(m, root, quality)
   const updateClockwork = makeWorldlineClockwork(m, root, quality)
@@ -472,9 +517,11 @@ export function makeMeadow(m: Models, root: Group, art: Art, quality: QualityPro
     showHome(game, eye)
     updateHome(t, game, reduced)
     showMill(game, eye)
-    breeze(t)
-    updateClouds(reduced ? 0 : t, game, reveal, reduced)
-    sails.rotation.z = 0.7 - t * 0.38
+    const windTime = reduced ? 0 : t
+    const night = updateClouds(windTime, game, reveal, reduced)
+    breeze(windTime, night)
+    updateRelief(windTime, night, reduced ? 0 : game.x, reduced ? 0 : game.z)
+    sails.rotation.z = 0.7 - windTime * 0.38
     updateWorldlines(t, game, reveal, reduced)
     updateClockwork(t, game, reveal, reduced)
     updateDecor(t, game, reveal, reduced)
