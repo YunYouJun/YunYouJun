@@ -27,6 +27,7 @@
   </picture>
 </p>
 
+- ✈️ **2026 年终总结**：[《云游记》](https://journey.yunyoujun.cn/) — 把过去十年做成的 2D→3D 网页小游戏（[自动播放](https://journey.yunyoujun.cn/?autoplay=1) · [故事](./docs/story.md) · [源码](./apps/journey)）
 - 🚀 **正在打造**：[云乐坊](https://yunle.fun) — 我的创意软件工坊
 - 🔭 **开源项目**：[Valaxy](https://valaxy.site) · [ADV.JS](https://www.advjs.org/) · [Cook](https://cook.yunyoujun.cn) · [便携小空调](https://ac.yunyoujun.cn)（[全部项目](https://www.yunyoujun.cn/projects)｜[Repositories](https://github.com/YunYouJun?tab=repositories)）
 - 🌱 **正在探索**：原生应用（iOS / macOS）、Electron、AI 生产力工作流与 CG
@@ -35,6 +36,7 @@
 
 <p>
   <a href="https://www.yunyoujun.cn"><img src="https://img.shields.io/badge/Website-0078E7?style=flat-square&logo=googlechrome&logoColor=white" alt="Website" /></a>
+  <a href="https://journey.yunyoujun.cn/"><img src="https://img.shields.io/badge/%E2%9C%88%20%E4%BA%91%E6%B8%B8%E8%AE%B0-2563EB?style=flat-square" alt="云游记" /></a>
   <a href="https://yunle.fun"><img src="https://img.shields.io/badge/%E4%BA%91%E4%B9%90%E5%9D%8A-38BDF8?style=flat-square&logo=appstore&logoColor=white" alt="云乐坊" /></a>
   <a href="https://github.com/sponsors/YunYouJun"><img src="https://img.shields.io/badge/Sponsor-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white" alt="GitHub Sponsors" /></a>
   <a href="https://sponsors.yunyoujun.cn/"><img src="https://img.shields.io/badge/Sponsors%20Wall-0078E7?style=flat-square&logo=buymeacoffee&logoColor=white" alt="Sponsors Wall" /></a>

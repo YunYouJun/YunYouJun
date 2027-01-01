@@ -27,6 +27,7 @@ On the right is [Xiao Yun](https://github.com/YunYouJun/yun), my virtual persona
   </picture>
 </p>
 
+- ✈️ **2026 Year in Review**: [Journey · 云游记](https://journey.yunyoujun.cn/) — an interactive 2D→3D web game of my past 10 years ([autoplay](https://journey.yunyoujun.cn/?autoplay=1) · [story](./docs/story.md) · [source](./apps/journey))
 - 🚀 **Building**: [YunLeFun](https://yunle.fun) — my creative app studio
 - 🔭 **Open Source**: [Valaxy](https://valaxy.site) · [ADV.JS](https://www.advjs.org/) · [Cook](https://cook.yunyoujun.cn) · [Air Conditioner](https://ac.yunyoujun.cn) ([all projects](https://www.yunyoujun.cn/projects/))
 - 🌱 **Exploring**: Native apps (iOS / macOS), Electron, AI workflows, and CG
@@ -35,6 +36,7 @@ On the right is [Xiao Yun](https://github.com/YunYouJun/yun), my virtual persona
 
 <p>
   <a href="https://www.yunyoujun.cn"><img src="https://img.shields.io/badge/Website-0078E7?style=flat-square&logo=googlechrome&logoColor=white" alt="Website" /></a>
+  <a href="https://journey.yunyoujun.cn/"><img src="https://img.shields.io/badge/%E2%9C%88%20Journey-2563EB?style=flat-square" alt="Journey" /></a>
   <a href="https://yunle.fun"><img src="https://img.shields.io/badge/YunLeFun-38BDF8?style=flat-square&logo=appstore&logoColor=white" alt="YunLeFun" /></a>
   <a href="https://github.com/sponsors/YunYouJun"><img src="https://img.shields.io/badge/Sponsor-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white" alt="GitHub Sponsors" /></a>
   <a href="https://sponsors.yunyoujun.cn/"><img src="https://img.shields.io/badge/Sponsors%20Wall-0078E7?style=flat-square&logo=buymeacoffee&logoColor=white" alt="Sponsors Wall" /></a>
