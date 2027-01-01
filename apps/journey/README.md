@@ -124,7 +124,7 @@ pnpm journey
 
 森林徽章参考[嫩芽和圆形意象](https://ishare.ifeng.com/c/s/7q727ox8q9M)，庄园小鸡参照蚂蚁庄园里圆滚滚的白羽红冠小鸡原创建模，搭配爱心蛋和庄园小屋。两处都使用原创几何模型。点亮徽章后长出桥、把 Cook 做的菜送进庄园、将红包折回纸飞机，都是为游戏设计的情节。
 
-小云 Xiaoyun · 设计 云游君 · Q5 3D 改编。小云模型、[云朵吉祥物](https://github.com/YunYouJun/yun/tree/main/mascot)及其在本作中的衍生内容（包括运行时动作与合影）遵循 [CC BY-NC-SA 4.0](https://github.com/YunYouJun/yun/blob/main/CC-BY-NC-SA-4.0)。合影和[分享封面](public/cover.jpg)用两个游戏模型在旷野中渲染。
+小云 Xiaoyun · 设计 云游君 · Q5 3D 改编。小云模型、[云朵吉祥物](https://github.com/YunYouJun/yun/tree/main/mascot)及其在本作中的衍生内容（包括运行时动作与合影）遵循 [CC BY-NC-SA 4.0](https://github.com/YunYouJun/yun/blob/main/CC-BY-NC-SA-4.0)。合影和[分享封面](public/cover.jpg)由游戏中的角色在旷野中合影呈现。
 
 项目标志来自各自仓库的 [Element Plus](https://github.com/element-plus/element-plus/blob/dev/docs/public/images/element-plus-logo-small.svg)（[MIT](src/art/element.svg)）、[ADV.JS](https://github.com/YunYouJun/advjs/blob/5316c060fb44c4c5968e3b6932af33e8c6aa4021/docs/public/brand/advjs-mark.svg)、[Valaxy](https://github.com/YunYouJun/valaxy/blob/2b3d2a34bf04884081ba526d78a83833466c4353/docs/public/valaxy-logo.png)、[Cook](https://github.com/YunYouJun/cook/blob/76d29092ca319936209a9c30ea5595dc584a3f33/apps/web/public/favicon.svg)。SVG 补充了光栅化所需的尺寸。[立体发卡](src/world/pinwork.ts)用圆边珐琅、金色夹臂和铰链重现项目标志与纸飞机，菜单保留透明图标。[本地素材](src/art)还包含为本作生成的题字、远景、贴图和收集物。
 
