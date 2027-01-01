@@ -3,6 +3,7 @@ import type { Journey } from '../game/journey'
 import type { Models } from './models'
 import { CanvasTexture, CylinderGeometry, ExtrudeGeometry, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, Shape, ShapeGeometry, SRGBColorSpace } from 'three'
 import { homeInteractSpots, homeWallSegments } from '../game/layout'
+import { freezeStaticSubtree } from './matrixUpdate'
 import { group } from './models'
 import { acBody, halo } from './parts'
 import { buildWatermelonPlatter, buildYunTodoStand } from './workEggs'
@@ -198,6 +199,7 @@ function office(m: Models, parent: Group, glass: MeshLambertMaterial) {
   const aura = glow(m, parent, x, 1.66, -3.54, 1.55)
   aura.scale.y = 0.47
   const deskTodo = group(parent, 0.02, 0.76, -3.02)
+  deskTodo.userData.dynamicSubtree = true
   deskTodo.rotation.y = -0.26
   deskTodo.scale.setScalar(0.28)
   const animateDeskTodo = buildYunTodoStand(m, deskTodo)
@@ -239,6 +241,7 @@ function livingRoom(m: Models, parent: Group) {
   m.beam(room, iron, [-0.98, 2.28, -0.4], [-0.98, 2.55, -0.4], 0.012)
   m.batch(room)
   const platter = group(parent, x, 0.42, z)
+  platter.userData.dynamic = true
   platter.scale.setScalar(0.82)
   const animate: unknown = buildWatermelonPlatter(m, platter)
   m.batch(platter)
@@ -360,6 +363,7 @@ function utilities(m: Models, parent: Group, glass: MeshLambertMaterial) {
   m.ball(balcony, linen, [-2.27, 0.46, 3.18], [0.21, 0.09, 0.19])
   m.mesh(balcony, new CylinderGeometry(0.23, 0.16, 0.41, 16), '#ce805d', [0.82, 0.205, 2.36])
   const leaves = group(balcony, 0.82, 0.39, 2.36)
+  leaves.userData.dynamic = true
   for (let i = 0; i < 12; i++) {
     const a = i * 2.4
     const y = 0.24 + i * 0.076
@@ -389,6 +393,7 @@ export function makeHomeInterior(m: Models, parent: Group): (t: number, game: Jo
     lamp.userData.keepColor = true
     return glow(m, parent, x, y, z, r * 3.4)
   })
+  freezeStaticSubtree(parent)
   return (t, game) => {
     const night = game.nightMode ? 1 : 0
     const breathe = 0.5 + 0.5 * Math.sin(t * 1.8)

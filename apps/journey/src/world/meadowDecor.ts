@@ -14,6 +14,7 @@ import {
   TorusGeometry,
 } from 'three'
 import { ground, landmarks, smooth } from '../game/level'
+import { mergeStaticMeshesByMaterial } from './batch'
 import { group, randomSource } from './models'
 import { roundedArrow } from './parts'
 import { desktopQuality } from './quality'
@@ -207,12 +208,13 @@ function buildCampVignette(
   addOwnedCylinder(m, staticPart, 0.055, 0.07, 1.9, 8, '#7c5238', [postR[0], 0.95, postR[1]])
   const bulbCount = 7
   const bulbMat = new MeshBasicMaterial({ color: '#ffe388', transparent: true, opacity: 0.65 })
+  const bulbsGroup = group(root)
   for (let i = 0; i < bulbCount; i++) {
     const u = (i + 0.5) / bulbCount
     const bx = postL[0] + (postR[0] - postL[0]) * u
     const sag = Math.sin(u * Math.PI) * 0.38
     const by = 1.8 - sag
-    const bulb = m.ball(root, bulbMat, [bx, by, postL[1]], [0.068, 0.075, 0.068])
+    const bulb = m.ball(bulbsGroup, bulbMat, [bx, by, postL[1]], [0.068, 0.075, 0.068])
     bulb.castShadow = false
     bulb.userData.keepColor = true
     if (i < bulbCount - 1) {
@@ -222,6 +224,7 @@ function buildCampVignette(
       m.beam(staticPart, '#3d332c', [bx, by + 0.05, postL[1]], [nx, ny + 0.05, postL[1]], 0.012)
     }
   }
+  mergeStaticMeshesByMaterial(bulbsGroup)
   glows.push({ mat: bulbMat, dayOpacity: 0.45, nightOpacity: 0.98, phase: 2.3 })
 
   m.batch(staticPart)
@@ -263,6 +266,7 @@ function buildLighthouseVignette(
   glows.push({ mat: lanternMat, dayOpacity: 0.62, nightOpacity: 0.98, phase: 0.9 })
 
   const beaconPivot = group(root, 0, 3.72, 0)
+  beaconPivot.userData.dynamic = true
   const beaconMat = featherLightShell(new MeshBasicMaterial({ color: '#ffe484', vertexColors: true, transparent: true, opacity: 0.03, side: DoubleSide, depthWrite: false }), 1.5)
   const beamGeo = new ConeGeometry(0.92, 4.6, 16, 1, true)
   beamGeo.rotateZ(Math.PI / 2)
@@ -290,6 +294,7 @@ function buildLighthouseVignette(
 
   // Hero floating folded 3D paper airplane on launch rails.
   const planeGroup = group(root, 1.98, 0.66, 0.65)
+  planeGroup.userData.dynamic = true
   planeGroup.rotation.set(0.06, 0.1, 0.22)
   const wingL = m.box(planeGroup, '#ffffff', [0, 0, -0.16], [1.05, 0.035, 0.36], 0.01)
   wingL.rotation.x = 0.28
@@ -301,6 +306,7 @@ function buildLighthouseVignette(
   // Windsock mast + gently swaying striped cone.
   addOwnedCylinder(m, staticPart, 0.04, 0.055, 2.2, 8, '#e8ecf2', [2.85, 1.1, -0.05])
   const windsockPivot = group(root, 2.85, 2.15, -0.05)
+  windsockPivot.userData.dynamic = true
   const sockGeo1 = new CylinderGeometry(0.16, 0.13, 0.34, 10)
   sockGeo1.rotateZ(Math.PI / 2)
   const sockGeo2 = new CylinderGeometry(0.13, 0.1, 0.32, 10)
@@ -340,6 +346,7 @@ function buildCloudSwingVignette(
 
   // Swinging fluffy white cloud cushion seat!
   const swingPivot = group(root, 0, 2.55, 0)
+  swingPivot.userData.dynamic = true
   for (const side of [-1, 1])
     m.beam(swingPivot, '#f1dfc2', [side * 0.56, 0, 0], [side * 0.56, -1.86, 0], 0.022)
   m.ball(swingPivot, '#fffdf8', [0, -1.88, 0], [0.58, 0.24, 0.34])
@@ -450,6 +457,7 @@ export function makeMeadowDecor(m: Models, root: Group, quality: QualityProfile 
     tree.scale.setScalar(spec.scale)
     tree.updateMatrix()
     const crown = group(tree)
+    crown.userData.dynamic = true
     foliage.plant(tree, crown, spec.kind)
     swayNodes.push({ node: crown, phase: i * 1.13, amp: spec.kind === 'peach' ? 0.028 : 0.022, speed: 1.1 + (i % 4) * 0.12 })
   }
@@ -472,6 +480,7 @@ export function makeMeadowDecor(m: Models, root: Group, quality: QualityProfile 
   petalMesh.castShadow = petalMesh.receiveShadow = false
   petalMesh.frustumCulled = false
   petalMesh.userData.keepColor = true
+  petalMesh.userData.dynamic = true
   decor.add(petalMesh)
 
   // Four handcrafted, personally meaningful 3D vignettes.
@@ -512,6 +521,7 @@ export function makeMeadowDecor(m: Models, root: Group, quality: QualityProfile 
   updatePetals(0, true)
   let reducedApplied = true
   let lastT = 0
+  let lastPetalT = 0
   let nightBlend = 0
 
   return (t: number, game: Journey, _reveal: number, reduced: boolean) => {
@@ -519,6 +529,7 @@ export function makeMeadowDecor(m: Models, root: Group, quality: QualityProfile 
     if (reduced || game.time === 0 || t < lastT) {
       nightBlend = nightTarget
       lastT = t
+      lastPetalT = t
     }
     else {
       const dt = Math.min(0.1, t - lastT)
@@ -548,7 +559,11 @@ export function makeMeadowDecor(m: Models, root: Group, quality: QualityProfile 
       windsockPivot.rotation.y = Math.sin(t * 1.8) * 0.24
       beaconPivot.rotation.y = t * 0.72
       planeGroup.position.y = 0.66 + Math.sin(t * 1.6) * 0.06
-      updatePetals(t, false)
+      const farFromPeach = mobile && Math.hypot(game.x - peachBaseX, game.z - peachBaseZ) > 18
+      if (!farFromPeach || t === 0 || t - lastPetalT >= 0.032) {
+        lastPetalT = t
+        updatePetals(t, false)
+      }
     }
 
     for (const g of glows) {

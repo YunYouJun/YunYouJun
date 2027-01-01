@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { VitalMoment } from '../game/level'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { clamp, smooth, vitalDuration } from '../game/level'
 
 const props = defineProps<{
@@ -11,24 +11,36 @@ const props = defineProps<{
 }>()
 
 const duration = computed(() => vitalDuration(props.moment))
-const retired = computed(() => props.elapsed >= duration.value)
+const liveElapsed = ref(props.elapsed)
+watch(() => [props.moment, props.elapsed] as const, ([, nextElapsed]) => {
+  liveElapsed.value = nextElapsed
+})
+
+function setElapsed(elapsed: number) {
+  if (Math.abs(elapsed - liveElapsed.value) >= 1 / 30 || elapsed === 0 || elapsed >= duration.value)
+    liveElapsed.value = elapsed
+}
+
+defineExpose({ setElapsed })
+
+const retired = computed(() => liveElapsed.value >= duration.value)
 
 const opacity = computed(() => {
   if (retired.value)
     return 0
-  const fadeIn = smooth(props.elapsed / 0.2)
-  const fadeOut = smooth((duration.value - props.elapsed) / 0.45)
+  const fadeIn = smooth(liveElapsed.value / 0.2)
+  const fadeOut = smooth((duration.value - liveElapsed.value) / 0.45)
   return Math.min(fadeIn, fadeOut)
 })
 
 const driftY = computed(() => {
   if (props.reduced || props.moment.tone !== 'home' || retired.value)
     return 0
-  return -12 * smooth((props.elapsed - (duration.value - 0.45)) / 0.45)
+  return -12 * smooth((liveElapsed.value - (duration.value - 0.45)) / 0.45)
 })
 
-const valueProgress = computed(() => (props.reduced ? 1 : smooth((props.elapsed - 0.2) / 0.45)))
-const ghostProgress = computed(() => (props.reduced ? 1 : smooth((props.elapsed - 0.38) / 0.62)))
+const valueProgress = computed(() => (props.reduced ? 1 : smooth((liveElapsed.value - 0.2) / 0.45)))
+const ghostProgress = computed(() => (props.reduced ? 1 : smooth((liveElapsed.value - 0.38) / 0.62)))
 
 const hpDropping = computed(() => props.moment.hp < props.moment.fromHp)
 const mpDropping = computed(() => props.moment.mp < props.moment.fromMp)

@@ -56,11 +56,11 @@ export const interactables = [
   { id: 'theatre', x: stations.adv, radius: 1.25, label: '走进 ADV.JS 剧场' },
   { id: 'augma', x: propsX.augma, radius: 0.72, label: '戴上 Augma AR' },
   { id: 'nnrm', x: propsX.nnrm, radius: 0.72, label: '切换 npm 源' },
-  { id: 'home01', x: propsX.home01, radius: 1.25, label: '看看这间小屋' },
   { id: 'webResume', x: propsX.webResume, radius: 0.85, label: '打印一份网页简历' },
   { id: 'rhinoBird', x: propsX.rhinoBird, radius: 0.95, label: '领取犀牛鸟开源奖金' },
   { id: 'offerChoice', x: propsX.offerChoice, radius: 0.95, label: '看看岔路牌' },
   { id: 'chardust', x: stations.dark - 0.55, radius: 1.35, label: '翻一下字符画' },
+  { id: 'home01', x: propsX.home01, radius: 1.25, label: '看看这间小屋' },
   { id: 'darkMode', x: stations.toggle + 1.72, radius: 1.65, label: '切换昼夜模式' },
   { id: 'home02', x: propsX.home02, radius: 1.25, label: '看看这间小屋' },
   { id: 'cook', x: stations.cook, radius: 1.5, label: '颠一下勺' },
@@ -96,11 +96,25 @@ export const interactables = [
   { id: 'bbq', x: propsX.bbq, radius: 0.62, label: '和室友烤一串圣诞烧烤' },
 ] as const
 
+export interface ExternalLink {
+  href: string
+  label: string
+}
+
 export interface EasterEgg {
   title: string
   text: string
   href?: string
   hrefLabel?: string
+  links?: readonly ExternalLink[]
+}
+
+export function resolveEggLinks(egg: Pick<EasterEgg, 'href' | 'hrefLabel' | 'links'> | undefined): readonly ExternalLink[] {
+  if (egg?.links?.length)
+    return egg.links
+  if (egg?.href)
+    return [{ href: egg.href, label: egg.hrefLabel ?? '查看详情 ↗' }]
+  return []
 }
 
 export const easterEggs: Partial<Record<typeof interactables[number]['id'], EasterEgg>> = {
@@ -129,8 +143,10 @@ export const easterEggs: Partial<Record<typeof interactables[number]['id'], East
   bot: {
     title: '2020–2026 · mirai-ts & el-bot',
     text: '最早基于 mirai-ts 写下的 QQ 机器人框架 el-bot，后来不仅适配了更多通道，还能在聊天里直接遥控本机 AI 干活。',
-    href: 'https://github.com/YunYouJun/el-bot',
-    hrefLabel: '查看 el-bot ↗',
+    links: [
+      { href: 'https://github.com/YunYouJun/mirai-ts', label: '查看 mirai-ts ↗' },
+      { href: 'https://github.com/YunYouJun/el-bot', label: '查看 el-bot ↗' },
+    ],
   },
   augma: { title: '2020.11 · Augma AR', text: '看《刀剑神域：序列之争》上头后做的 AR 视觉实验，把科幻耳挂和悬浮界面搬进了浏览器。', href: 'https://github.com/YunYouJun/augma', hrefLabel: '查看 Augma ↗' },
   nnrm: { title: '2021.03 · nnrm', text: '写了个顺手的 Node 包管理器镜像切换 CLI，咔哒拨一下开关，再也不用手动敲长长的 registry 地址。', href: 'https://github.com/YunYouJun/nnrm', hrefLabel: '查看 nnrm ↗' },
@@ -255,6 +271,7 @@ export interface MemoryEntry {
   title: string
   text: string
   href?: string
+  links?: readonly ExternalLink[]
 }
 
 export const memories: readonly MemoryEntry[] = [
@@ -269,7 +286,15 @@ export const memories: readonly MemoryEntry[] = [
   { x: stations.graduate, title: '2019.04  ·  二战上岸，去学动画与游戏', text: '去了那所与动画和游戏相知名的学校，读数字娱乐与动画技术——正好是我最感兴趣的两个方向。', href: 'https://www.yunyoujun.cn/posts/after-2nd-postgraduate-re-exam/' },
   { x: stations.cooling, title: '2019.08  ·  吹不出风的空调，吹进了面试间', text: '先做了台吹不出风的网页小风扇，后来又用 React 做了台小空调。2021 年面试时，还演示了一遍。', href: 'https://github.com/YunYouJun/air-conditioner' },
   { x: stations.landing, title: '2020.04  ·  纸飞机里藏了一篇随笔', text: '读研时，我在实验室做前端。闲下来写了篇随笔，题目藏在纸飞机里。', href: essayUrl },
-  { x: stations.mirai, title: '2020.06  ·  教一只机器人开口说话', text: '我写了 mirai-ts，又在此之上长出 el-bot——从让 QQ 机器人开口说话，一路演进到后来遥控本机 AI。', href: 'https://github.com/YunYouJun/mirai-ts' },
+  {
+    x: stations.mirai,
+    title: '2020.06  ·  教一只机器人开口说话',
+    text: '我写了 mirai-ts，又在此之上长出 el-bot——从让 QQ 机器人开口说话，一路演进到后来遥控本机 AI。',
+    links: [
+      { href: 'https://github.com/YunYouJun/mirai-ts', label: 'mirai-ts ↗' },
+      { href: 'https://github.com/YunYouJun/el-bot', label: 'el-bot ↗' },
+    ],
+  },
   { x: stations.advStart, title: '2020.10  ·  用 ADV.JS 给选择写两句下文', text: '大二那晚选了就不能读档。这回做 ADV.JS，跳还是走，两种走法我都写了下一句。', href: 'https://github.com/YunYouJun/advjs' },
   { x: stations.element, title: '2021.02  ·  屏幕那头，有人合了我的 Element PR', text: '我给通知组件改了一处类型。屏幕那头，有人合并了我的 PR。', href: 'https://github.com/element-plus/element-plus/pull/1479' },
   { x: stations.travel, title: '2021.05  ·  把汽车跑过的数据画成图', text: '在智慧出行团队，我把汽车数据画成了一张张图表。' },
@@ -287,8 +312,8 @@ export const memories: readonly MemoryEntry[] = [
   { x: stations.wechat, title: '2024.05  ·  一路南下广州，把祝福折进红包', text: '从海边小镇一路绕过上海、北京、杭州，来到另一座海滨城市广州。到了微信，做红包封面和一些基建小工具，把祝福装进去吧。' },
   { x: stations.maintain, title: '2025.05  ·  写下开源项目的「死与新生」', text: '我把自己和以前的开源经历感悟写进《开源项目的「死与新生」》。', href: 'https://www.yunyoujun.cn/posts/death-and-rebirth-of-open-source-projects' },
   { x: stations.hospital, title: '2025.11  ·  日常第一次被强行按下暂停', text: '这年冬天住进了医院，做了一个与脑袋有关的手术。日常第一次被强行按下了暂停键，盯着窗外的云，才觉得平平安安比什么都重要。' },
-  { x: stations.scooter, title: '2026.04  ·  买了房和小电驴，重新迎风出发', text: '2026 年 4 月，买了人生第一套属于自己的房子，也添了一辆橙色车架的小电驴，装上短风挡和小熊手机支架。按 R 随时上下车，吹着风继续往前吧。' },
-  { x: stations.template, title: '2026.05  ·  搬进自己的小家，遇见普通小狗', text: '5 月搬进属于自己的小家，也在同一个五月交到了女朋友，还顺手给 ADV.JS 加了新模板。路边蹲着一只「普通小狗」，按 E 领养它一起走吧。', href: 'https://github.com/YunYouJun/advjs' },
+  { x: stations.scooter, title: '2026.04  ·  有了小家和小电驴，重新迎风出发', text: '2026 年 4 月，有了自己的小家，也添了一辆橙色车架的小电驴，装上短风挡和小熊手机支架。按 R 随时上下车，吹着风继续往前吧。' },
+  { x: stations.template, title: '2026.05  ·  搬进自己的小家，遇见普通小狗', text: '5 月搬进属于自己的小家，遇见了一只会画画的「普通小狗」，还顺手给 ADV.JS 加了新模板。路边正蹲着它，按 E 领养它一起走吧。', href: 'https://github.com/YunYouJun/advjs' },
   { x: stations.release, title: '2026.10  ·  写了四年，Valaxy 终于 1.0', text: '写了四年，我的博客框架终于发了 1.0。', href: 'https://valaxy.site' },
   { x: stations.fridge, title: '2026.11  ·  给冰箱拍张照，今晚吃什么？', text: '这一次，给冰箱拍张照，就能在手机上记下食材。', href: 'https://cook.yunle.fun' },
   { x: stations.yearbook, title: '2026.12  ·  纸飞机飞起来了 · 云游记', text: '八年前想做纸飞机的游戏，结果连我自己也飞进来了。感谢此间登场的变量与关键人物，你们。', href: 'https://github.com/YunYouJun/YunYouJun/tree/master/apps/journey' },
@@ -382,7 +407,7 @@ export interface ResolveMemoryInput {
   posted: boolean
 }
 
-export function resolveMemory(state: ResolveMemoryInput): { title: string, text: string, href?: string } {
+export function resolveMemory(state: ResolveMemoryInput): { title: string, text: string, href?: string, links?: readonly ExternalLink[] } {
   if (state.atEdge)
     return { title: narrativeCopy.edge.title, text: state.isYun ? narrativeCopy.edge.xiaoyun : narrativeCopy.edge.traveller }
   if (!state.meadow && state.onBirthIsland)
@@ -410,7 +435,7 @@ export const yearbook = [
 ] as const
 
 const landmarkCopy = {
-  house: { title: '2026.05 · 自己的小家', text: '从海边小镇来到另一座海滨城市广州。2026 年 4 月买房、5 月搬进去，也在同一个五月交到了女朋友——把住过的几个小家「另存为」之后，终于有了自己的小家。' },
+  house: { title: '2026.05 · 自己的小家', text: '从海边小镇来到另一座海滨城市广州。把住过的几个小家「另存为」之后，终于有了自己的小家，也在同一个五月遇见了一只会画画的普通小狗。' },
   mill: { title: '风车', text: '希望能成为一个有趣的人。' },
   peach: { title: '桃花', text: '希望能创作出可以成为他人回忆的事物。' },
 } as const

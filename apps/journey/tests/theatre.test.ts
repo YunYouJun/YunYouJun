@@ -4,8 +4,9 @@ import { readFile } from 'node:fs/promises'
 // eslint-disable-next-line test/no-import-node-test -- Match the journey test runner.
 import { test } from 'node:test'
 import { Journey } from '../src/game/journey'
-import { stations } from '../src/game/level'
-import { compileJourneyTheatre, compileJourneyTheatreDiagnostics } from '../src/story/compile'
+import { memories, start, stations } from '../src/game/level'
+import { compileJourneyScriptDiagnostics, compileJourneyTheatre, compileJourneyTheatreDiagnostics } from '../src/story/compile'
+import { buildJourneyScript } from '../src/story/journeyScript'
 import { createTheatreController, FORK_CHOICE_ID, isForkFrame, openTheatre } from '../src/story/theatre'
 
 const scriptUrl = new URL('../src/story/theatre.adv.md', import.meta.url)
@@ -177,4 +178,63 @@ test('the ADV.JS theatre station is interactable and pulses when entered', () =>
   assert.equal(game.interactable?.id, 'theatre')
   assert.equal(game.interact(), 'theatre')
   assert.ok(game.pulse('theatre', 1.2) > 0)
+})
+
+test('full generated journey.adv.md compiles with zero diagnostics and includes branches, notes, eggs, ending, and worldlines', async () => {
+  const built = buildJourneyScript({ includeSpoilers: true })
+  assert.deepEqual(built.stats, {
+    reachedChapters: memories.length,
+    totalChapters: memories.length,
+    truncated: false,
+  })
+  const { program, diagnostics } = await compileJourneyScriptDiagnostics(built.source)
+  assert.ok(program)
+  assert.deepEqual(diagnostics, [])
+  assert.match(built.source, /#ch-01/)
+  assert.match(built.source, /#ch-decision-refuse/)
+  assert.match(built.source, /#ch-decision-stay/)
+  assert.match(built.source, /#ch-adv-sky/)
+  assert.match(built.source, /#ch-adv-path/)
+  assert.match(built.source, /@小云/)
+  assert.match(built.source, /✦ 彩蛋/)
+  assert.match(built.source, /人生不是一场马拉松/)
+  assert.match(built.source, /1\.048596%/)
+  assert.match(built.source, /#epilogue/)
+})
+
+test('journey.adv.md truncates future chapters before completion and still compiles cleanly', async () => {
+  const built = buildJourneyScript({ furthestX: stations.adv, completed: false })
+  assert.equal(built.stats.truncated, true)
+  assert.ok(built.stats.reachedChapters < memories.length)
+  const { program, diagnostics } = await compileJourneyScriptDiagnostics(built.source)
+  assert.ok(program)
+  assert.deepEqual(diagnostics, [])
+  assert.match(built.source, /#ch-adv-sky/)
+  assert.match(built.source, /#to-be-continued/)
+  assert.equal(built.source.includes('普通小狗'), false)
+  assert.equal(built.source.includes('2025.11'), false)
+  assert.equal(built.source.includes('#meadow-ending'), false)
+})
+
+test('journey.adv.md includes #sea-1997 when sea or birth island has been discovered', async () => {
+  const built = buildJourneyScript({
+    furthestX: start,
+    completed: false,
+    birthSeen: true,
+    seaFound: true,
+  })
+  const { program, diagnostics } = await compileJourneyScriptDiagnostics(built.source)
+  assert.ok(program)
+  assert.deepEqual(diagnostics, [])
+  assert.equal(built.stats.reachedChapters, 1)
+  assert.equal(built.stats.truncated, true)
+  assert.match(built.source, /#sea-1997/)
+  assert.match(built.source, /All at sea\./)
+})
+
+test('journey.adv.md unlocks the full script once the journey is completed', async () => {
+  const built = buildJourneyScript({ furthestX: stations.adv, completed: true })
+  assert.equal(built.stats.truncated, false)
+  assert.equal(built.stats.reachedChapters, memories.length)
+  assert.match(built.source, /#meadow-ending/)
 })

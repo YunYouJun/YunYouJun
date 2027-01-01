@@ -163,3 +163,17 @@ test('scoped Vue styles never follow :global(...) with another selector that Vue
     }
   }
 })
+
+test('night-mode speech-cloud overrides form-xiaoyun and form-cloud backgrounds and colors', async () => {
+  const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8')
+  const { rules } = parseCss(css)
+  for (const selector of [
+    '[data-night=\'1\'] .speech-cloud.form-xiaoyun .speech-cloud__body',
+    '[data-night=\'1\'] .speech-cloud.form-cloud .speech-cloud__body',
+  ]) {
+    const matched = rules.filter(r => r.media === null && r.selector === selector)
+    assert.ok(matched.length > 0, `expected rule for ${selector}`)
+    assert.ok(matched.some(r => r.props.has('background')), `expected background on ${selector}`)
+    assert.ok(matched.some(r => r.props.has('color')), `expected color on ${selector}`)
+  }
+})

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { Texture } from 'three'
-import type { Component } from 'vue'
+import type { Component, ComponentPublicInstance } from 'vue'
 import type { HairpinChoice } from './game/hairpins'
 import type { IntroPhase } from './game/intro'
 import type { Form, Phase } from './game/journey'
 import type { VitalMoment, WorldlineEdgeId } from './game/level'
 import type { ActiveLyric, LyricTrackId } from './game/lyrics'
 import type { FrameAnchors } from './game/screenLayout'
+import type { JourneyScriptProgress } from './story/journeyScript'
 import type { TheatreContext, TheatreCue, TheatreStageState } from './story/theatre'
 import type { Art, StagedArt } from './world/textures'
 import type { Xiaoyun } from './world/xiaoyun'
@@ -34,7 +35,7 @@ import { choices } from './game/hairpins'
 import { useInput } from './game/input'
 import { compute3dOrigamiFold, computeFoldProgress, computeIntroHoldDelayMs, INTRO_3D_MAX_TOTAL_HOLD_MS, introLeaveDurationMs, resolveIntroMode } from './game/intro'
 import { Journey } from './game/journey'
-import { cities, cityIndexAt, essay, fieldStart, gradHollow, ground, homeInteractSpots, homeVideoUrl, landmarks, meadowTodoSpot, memories, narrativeCopy, propsX, resolveMemory, stars, start, stations, storyStops, vitalDuration, worldlineCopy } from './game/level'
+import { cities, cityIndexAt, essay, fieldStart, gradHollow, ground, homeInteractSpots, homeVideoUrl, landmarks, meadowTodoSpot, memories, narrativeCopy, propsX, resolveMemory, stars, stations, storyStops, vitalDuration, worldlineCopy } from './game/level'
 import { lyricTracks, resolveLyricAt } from './game/lyrics'
 import { resolveEggDisplay } from './game/screenLayout'
 import { Sounds } from './game/sound'
@@ -219,6 +220,8 @@ const worldline = ref(game.divergenceValue)
 const journeySeconds = ref(0)
 const spatialHud = ref<InstanceType<typeof SpatialHud>>()
 const titleRef = ref<InstanceType<typeof TitleCalligraphy>>()
+const vitalsRef = ref<InstanceType<typeof VitalsToast>>()
+let stickThumbEl: HTMLElement | null = null
 const worldReady = ref(false)
 const ready = worldReady
 const failed = ref(false)
@@ -438,6 +441,12 @@ const theatreContext = computed<TheatreContext>(() => ({
 const meadow = computed(() => phase.value === 'meadow')
 const inHome = computed(() => phase.value === 'home')
 const openWorld = computed(() => meadow.value || inHome.value)
+const theatreScriptProgress = computed<JourneyScriptProgress>(() => ({
+  furthestX: furthest.value,
+  completed: openWorld.value || hasCompleted.value,
+  seaFound: seaFound.value,
+  birthSeen: birthSeen.value,
+}))
 const turning = computed(() => phase.value === 'turn')
 const theatreVisible = computed(() => theatreOpen.value && !paused.value && !hidden.value && !turning.value)
 const todoVisible = computed(() => todoOpen.value && !paused.value && !hidden.value && !turning.value)
@@ -515,7 +524,10 @@ const showWish = computed(() =>
   wishActive.value && Boolean(wishText.value) && !turning.value && !bareCapture && !bagOpen.value && !ticketOpen.value,
 )
 function handleFrameAnchors(anchors: FrameAnchors) {
-  spatialHud.value?.updateAnchors(anchors)
+  const wishP = game.wishTimer > 0 && game.wishDuration > 0
+    ? Math.min(1, Math.max(0, 1 - game.wishTimer / game.wishDuration))
+    : 0
+  spatialHud.value?.updateAnchors(anchors, wishP)
 }
 const showDecision = computed(() =>
   !meadow.value
@@ -590,7 +602,17 @@ const { read, reset, down, move, up, stick } = useInput(game, {
   cyclePin,
   interact,
   toggleRide,
+  onStick: (x, y) => {
+    if (stickThumbEl)
+      stickThumbEl.style.transform = `translate3d(${x * 80}%,${y * 80}%,0)`
+  },
 })
+
+function bindStickThumb(el: Element | ComponentPublicInstance | null) {
+  stickThumbEl = el instanceof HTMLElement ? el : null
+  if (stickThumbEl)
+    stickThumbEl.style.transform = `translate3d(${stick.x * 80}%,${stick.y * 80}%,0)`
+}
 
 function takeOver() {
   playback.value = undefined
@@ -600,18 +622,20 @@ function takeOver() {
 function syncTrailVital() {
   if (game.vital && game.vital.id !== 'home') {
     const changed = trailVital.value !== game.vital
-    if (changed)
-      trailVital.value = game.vital
-    const duration = vitalDuration(game.vital)
     const quantized = Math.round(game.vitalTimer * 30) / 30
-    if (changed || (trailVitalTimer.value !== quantized && (trailVitalTimer.value <= duration + 0.05 || quantized < trailVitalTimer.value)))
+    if (changed) {
+      trailVital.value = game.vital
       trailVitalTimer.value = quantized
+    }
+    else if (!meadow.value) {
+      vitalsRef.value?.setElapsed(quantized)
+    }
   }
   else if (trailVital.value) {
     if (game.phase !== 'trail' || memories[game.chapter].x !== trailVital.value.x || game.time === 0)
       trailVital.value = null
     else
-      trailVitalTimer.value = vitalDuration(trailVital.value)
+      vitalsRef.value?.setElapsed(vitalDuration(trailVital.value))
   }
 }
 
@@ -632,13 +656,12 @@ function syncEgg() {
     || next?.text !== prev?.text
     || next?.href !== prev?.href
     || next?.hrefLabel !== prev?.hrefLabel
+    || next?.links !== prev?.links
     || next?.couplet?.ink !== prev?.couplet?.ink
   ) {
     egg.value = next
   }
-  const quantized = Math.round(game.eggProgress * 60) / 60
-  if (eggProgress.value !== quantized)
-    eggProgress.value = quantized
+  spatialHud.value?.setEggProgress(game.eggProgress)
 }
 
 function watch(fromStart: boolean) {
@@ -650,6 +673,7 @@ function watch(fromStart: boolean) {
     trailVital.value = null
     game.restart()
     furthest.value = game.furthest
+    titleVisibility.value = titleVisibilityAt(game.x, game.phase)
     step(0)
     titleSnap.value = false
     titleResetSeq.value++
@@ -1144,6 +1168,7 @@ function openTicket() {
   reset()
   unlock()
   sounds.play('page')
+  journeySeconds.value = Math.floor(game.time)
   ticketOpen.value = true
 }
 
@@ -1340,8 +1365,11 @@ function step(dt: number) {
   syncLyrics()
   if (guide?.finished)
     takeOver()
-  if (phase.value !== game.phase)
+  if (phase.value !== game.phase) {
     reset()
+    furthest.value = game.furthest
+    titleVisibility.value = titleVisibilityAt(game.x, game.phase)
+  }
   phase.value = game.phase
   const floor = game.floor
   if (game.grounded && Number.isFinite(floor))
@@ -1365,16 +1393,8 @@ function step(dt: number) {
   seaNotice.value = game.seaNotice > 0
   activeCity.value = cityIndexAt(game.phase, game.x)
   reachedCity.value = cityIndexAt(game.phase, game.furthest)
-  if (
-    Math.abs(game.furthest - furthest.value) >= 0.01
-    || game.furthest === start
-    || game.furthest === stations.yearbook
-  ) {
-    furthest.value = game.furthest
-  }
   const nextTitleVis = titleVisibilityAt(game.x, game.phase)
-  if (Math.abs(nextTitleVis - titleVisibility.value) >= 0.005 || nextTitleVis === 0 || nextTitleVis === 1)
-    titleVisibility.value = nextTitleVis
+  titleRef.value?.syncLive(game.furthest, game.phase, nextTitleVis)
   if (entered.value) {
     if (game.x > -95 || game.phase !== 'trail')
       ensureDeferredArt()
@@ -1437,15 +1457,15 @@ function step(dt: number) {
   if (!game.eggId && (eggHovered || eggFocused || eggPaused.value))
     clearEggPause()
   boundaryNotice.value = game.boundaryNotice
-  if (vital.value !== game.vital)
+  if (vital.value !== game.vital) {
     vital.value = game.vital
-  if (game.vital) {
-    const quantizedVital = Math.round(game.vitalTimer * 30) / 30
-    const duration = vitalDuration(game.vital)
-    if (vitalTimer.value !== quantizedVital && (vitalTimer.value <= duration + 0.05 || quantizedVital < vitalTimer.value))
-      vitalTimer.value = quantizedVital
+    vitalTimer.value = game.vital ? Math.round(game.vitalTimer * 30) / 30 : 0
   }
-  else if (vitalTimer.value !== 0) {
+  else if (game.vital && meadow.value) {
+    const quantizedVital = Math.round(game.vitalTimer * 30) / 30
+    vitalsRef.value?.setElapsed(quantizedVital)
+  }
+  else if (!game.vital && vitalTimer.value !== 0) {
     vitalTimer.value = 0
   }
   syncTrailVital()
@@ -1470,21 +1490,16 @@ function step(dt: number) {
   const nextWorldline = game.divergenceValue
   if (worldline.value !== nextWorldline)
     worldline.value = nextWorldline
-  const roundedSeconds = Math.floor(game.time)
-  if (journeySeconds.value !== roundedSeconds)
-    journeySeconds.value = roundedSeconds
+  if (ticketOpen.value) {
+    const roundedSeconds = Math.floor(game.time)
+    if (journeySeconds.value !== roundedSeconds)
+      journeySeconds.value = roundedSeconds
+  }
   const nextWishActive = game.wishTimer > 0 && Boolean(game.wishText)
   if (wishActive.value !== nextWishActive)
     wishActive.value = nextWishActive
-  if (nextWishActive) {
+  if (nextWishActive && wishText.value !== game.wishText)
     wishText.value = game.wishText
-    const nextWishProgress = Math.min(1, Math.max(0, 1 - game.wishTimer / game.wishDuration))
-    if (Math.abs(wishProgress.value - nextWishProgress) >= 0.005 || nextWishProgress === 0 || nextWishProgress === 1)
-      wishProgress.value = nextWishProgress
-  }
-  else if (wishProgress.value !== 0) {
-    wishProgress.value = 0
-  }
   if (!hasCompleted.value && !usedShortcut && game.phase === 'meadow') {
     hasCompleted.value = true
     markCompleted()
@@ -1493,10 +1508,8 @@ function step(dt: number) {
 }
 
 function unlock() {
-  if (!paused.value && !hidden.value) {
-    sounds.unlock()
-    sounds.sync(game)
-  }
+  if (!paused.value && !hidden.value)
+    sounds.unlockGesture(game)
 }
 
 function toggleNight() {
@@ -1647,6 +1660,7 @@ function travelTo(x: number) {
   titleSnap.value = true
   game.visit(x)
   furthest.value = game.furthest
+  titleVisibility.value = titleVisibilityAt(game.x, game.phase)
   lastCityIndex = cityIndexAt(game.phase, game.x)
   cityBanner.value = null
   cityBannerTimer = 0
@@ -1694,6 +1708,7 @@ function replay(preview: boolean) {
   }
   lastCityIndex = cityIndexAt(game.phase, game.x)
   furthest.value = game.furthest
+  titleVisibility.value = titleVisibilityAt(game.x, game.phase)
   cityBanner.value = null
   cityBannerTimer = 0
   step(0)
@@ -1721,6 +1736,7 @@ function skipToMeadow(closePause = false) {
   titleSnap.value = true
   game.toMeadow(true)
   furthest.value = game.furthest
+  titleVisibility.value = titleVisibilityAt(game.x, game.phase)
   lastCityIndex = cityIndexAt(game.phase, game.x)
   cityBanner.value = null
   cityBannerTimer = 0
@@ -1890,6 +1906,14 @@ onUnmounted(() => {
               </template>
             </h2>
             <p>{{ memory.text }}</p>
+            <div v-if="memory.links?.length" class="memory-links">
+              <a
+                v-for="link in memory.links" :key="link.href" :href="link.href" target="_blank" rel="noopener noreferrer"
+                class="memory-chip-link" @pointerdown.stop
+              >
+                {{ link.label }}
+              </a>
+            </div>
             <div v-if="showDecision" class="decision-choices" role="group" aria-label="2015 年的选择">
               <button
                 type="button" class="decision-btn locked" :class="{ shake: refusedTick > 0 }"
@@ -1916,6 +1940,7 @@ onUnmounted(() => {
       </div>
       <VitalsToast
         v-if="activeVital && !turning && !bagOpen && !bareCapture"
+        ref="vitalsRef"
         :moment="activeVital" :elapsed="activeVitalTimer" :reduced="reduced" :meadow="meadow"
       />
       <PrizePop
@@ -2125,7 +2150,7 @@ onUnmounted(() => {
             拖动环顾四周
           </div>
           <div class="joystick" role="group" aria-label="摇杆" @pointerdown.prevent="down($event, 'stick')">
-            <span :style="{ transform: `translate(${stick.x * 80}%,${stick.y * 80}%)` }" />
+            <span :ref="bindStickThumb" />
           </div>
           <button v-if="inHome" type="button" class="watch backtrack" title="走出小家，回到旷野" @mousedown.prevent @click="exitHome">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 10l6 6M4 10h10a6 6 0 0 1 0 12" /></svg>
@@ -2145,7 +2170,7 @@ onUnmounted(() => {
         :is="theatreComponent"
         v-if="theatreOpen && theatreComponent && theatreStatus === 'ready'"
         v-show="theatreVisible"
-        :context="theatreContext" :active="theatreVisible"
+        :context="theatreContext" :script-progress="theatreScriptProgress" :active="theatreVisible"
         @cue="handleTheatreCue" @reconcile="reconcileTheatre" @sound="handleTheatreSound" @close="closeTheatre()"
       />
       <section

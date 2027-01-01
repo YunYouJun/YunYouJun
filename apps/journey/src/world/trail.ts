@@ -26,6 +26,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { birthIsland, clamp, floorAt, gradHollow, platforms, propsX, seaEdge, smooth, stars, start, stations } from '../game/level'
 import { Garden, pickup } from './art'
 import { getTrailCullMargin, inTrailRange } from './cull'
+import { freezeStaticSubtree } from './matrixUpdate'
 import { group, randomSource } from './models'
 import { acBody, electricFanUnit, roundedArrow } from './parts'
 import { makeProjects } from './projects'
@@ -271,6 +272,7 @@ function buildZonedDecor(m: Models, root: Group, art: Art) {
     const batched = m.batch(bucket)
     if (batched)
       batched.castShadow = false
+    bucket.userData.staticChunk = true
     chunks.push({ group: bucket, centerX: (key + 0.5) * chunkSize, halfSpan: chunkSize / 2 })
   }
 
@@ -469,6 +471,7 @@ function makePlatforms(m: Models, root: Group, art: Art, quality: QualityProfile
     const platBatch = m.batch(platStones)
     if (platBatch)
       platBatch.castShadow = false
+    platStones.userData.staticChunk = true
     platformChunks.push({ group: platStones, centerX: x, halfSpan: span / 2 })
     // Never overlap wind-blown cards at identical depth. Repeat a lane only
     // after walking farther than the widest tuft, including across seams.
@@ -535,7 +538,9 @@ function makePlatforms(m: Models, root: Group, art: Art, quality: QualityProfile
   const stonesBatch = m.batch(stones)
   if (stonesBatch)
     stonesBatch.castShadow = false
+  stones.userData.staticChunk = true
   const rails = group(root)
+  rails.userData.staticChunk = true
   const fences: [number, number, number, number?, [number, number]?][] = [
     [seaEdge + 0.45, 0, 7.0],
     [stations.launch + 4.56, 0.88, 2.35],
@@ -567,6 +572,7 @@ function makePlatforms(m: Models, root: Group, art: Art, quality: QualityProfile
     fenceEntries.push({ section, centerX: x + span / 2, halfSpan: span / 2 })
   }
   directionSign(m, root, start + 2.72)
+  root.children.at(-1)!.userData.staticChunk = true
   patch.place(5, seaEdge + 1.05, -0.64, -1.85, 4.25)
   patch.place(5, stations.cooling + 0.15, 0.07, -2.45, 3.35)
   patch.place(4, stations.element + 0.5, 0, -2.13, 3.31)
@@ -582,6 +588,7 @@ function makePlatforms(m: Models, root: Group, art: Art, quality: QualityProfile
       m.box(highlights, '#b2f9ff', [x + (rng() - 0.5) * length, -1.118, rng() * 4 - 2], [rng() * 0.35, 0.024, 0.074])
   }
   m.batch(highlights)!.castShadow = false
+  highlights.userData.staticChunk = true
   const breeze = patch.build(root, art, quality.alphaToCoverage)
   return (gameX: number, t: number) => {
     const margin = getTrailCullMargin()
@@ -782,6 +789,7 @@ export function makeTrail(m: Models, root: Group, art: Art, quality: QualityProf
     shade.setMatrixAt(i, decal.matrix)
   })
   root.add(shade)
+  shade.userData.staticChunk = true
   const blow = fan(m, root)
   const grow = bridge(m, root)
   const sapling = new Garden()
@@ -870,6 +878,11 @@ export function makeTrail(m: Models, root: Group, art: Art, quality: QualityProf
     })
     return { item, glow, flecks, x, y, kind, since: 0 }
   })
+  root.updateMatrixWorld(true)
+  for (const child of root.children) {
+    if (child.userData.staticChunk || (child instanceof Mesh && !child.userData.dynamic))
+      freezeStaticSubtree(child)
+  }
   return (game: Journey, t: number, dt: number) => {
     garden(game.x, t)
     updateDecor(game, t, dt)

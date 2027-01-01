@@ -13,6 +13,7 @@ import {
   SRGBColorSpace,
 } from 'three'
 import { divergenceMeterSpot, ground, smooth } from '../game/level'
+import { mergeStaticMeshesByMaterial } from './batch'
 import { group } from './models'
 
 const tubeCount = 8
@@ -202,6 +203,11 @@ export function makeDivergenceMeter(m: Models, root: Group) {
     core.renderOrder = 2
     tubes.add(core)
   }
+  mergeStaticMeshesByMaterial(tubes)
+  glassGeo.dispose()
+  domeGeo.dispose()
+  pipGeo.dispose()
+  coreGeo.dispose()
 
   // Dynamic CanvasTexture digit plane inside the 8 tubes.
   let canvasCtx: CanvasRenderingContext2D | null = null

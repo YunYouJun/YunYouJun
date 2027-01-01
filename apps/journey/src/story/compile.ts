@@ -36,3 +36,25 @@ export async function compileJourneyTheatre(content: string): Promise<RuntimePro
     throw new Error(errors.map(item => `${item.code}: ${item.message}`).join('\n') || 'Failed to compile theatre.adv.md')
   return program
 }
+
+export function journeyFullScriptSource(content: string): MarkdownProgramSource {
+  return {
+    id: 'journey-full-script',
+    chapters: [{ id: 'journey', content, sourcePath: 'journey.adv.md' }],
+    staticAnalysis: {
+      variables: {
+        form: 'traveller',
+        routeChoice: '',
+        seaFound: false,
+        cooked: false,
+        posted: false,
+      },
+    },
+  }
+}
+
+export async function compileJourneyScriptDiagnostics(
+  content: string,
+): Promise<{ program?: RuntimeProgram, diagnostics: CompileDiagnostic[] }> {
+  return compileMarkdownProgram(journeyFullScriptSource(content))
+}

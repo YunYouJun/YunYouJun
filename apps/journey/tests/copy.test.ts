@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert'
 import { readFile } from 'node:fs/promises'
 // eslint-disable-next-line test/no-import-node-test -- Match the journey test runner.
 import { test } from 'node:test'
-import { birthMemories, decisionStayedText, easterEggs, landmarks, memories, narrativeCopy, resolveMemory, seaMemories } from '../src/game/copy'
+import { birthMemories, decisionStayedText, easterEggs, landmarks, memories, narrativeCopy, resolveEggLinks, resolveMemory, seaMemories } from '../src/game/copy'
 import { landmarkSpots, propsX, stations } from '../src/game/layout'
 
 const indexFor = (x: number) => memories.findIndex(entry => entry.x === x)
@@ -75,4 +75,25 @@ test('Cook stall precedes the press newspaper without duplicating interview copy
   assert.ok(propsX.newspaper < stations.thesis)
   assert.equal(memories[cook].text.includes('人民日报'), false)
   assert.equal(Boolean(easterEggs.newspaper?.text.includes('人民日报')), true)
+})
+
+test('resolveEggLinks and mirai memory expose separate mirai-ts and el-bot links', () => {
+  assert.deepEqual(resolveEggLinks(undefined), [])
+  assert.deepEqual(resolveEggLinks(easterEggs.yunTodo), [
+    { href: 'https://todo.yunle.fun', label: '打开云待办 ↗' },
+  ])
+  assert.deepEqual(resolveEggLinks(easterEggs.bot), [
+    { href: 'https://github.com/YunYouJun/mirai-ts', label: '查看 mirai-ts ↗' },
+    { href: 'https://github.com/YunYouJun/el-bot', label: '查看 el-bot ↗' },
+  ])
+
+  const mirai = indexFor(stations.mirai)
+  for (const isYun of [false, true]) {
+    const resolved = resolveMemory({ ...baseState, chapter: mirai, isYun })
+    assert.equal(resolved.href, undefined)
+    assert.deepEqual(resolved.links, [
+      { href: 'https://github.com/YunYouJun/mirai-ts', label: 'mirai-ts ↗' },
+      { href: 'https://github.com/YunYouJun/el-bot', label: 'el-bot ↗' },
+    ])
+  }
 })

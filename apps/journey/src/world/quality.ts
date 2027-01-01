@@ -52,7 +52,7 @@ export const desktopQuality: QualityProfile = {
 
 export const mobileQuality: QualityProfile = {
   mobile: true,
-  maxPixelRatio: 1.45,
+  maxPixelRatio: 1.25,
   minAdaptivePixelRatio: 0.9,
   shadowSize: 512,
   shadowFrustum: 6.5,
@@ -67,8 +67,8 @@ export const mobileQuality: QualityProfile = {
   skyCloudLayers: 3,
   skyNightDetail: 'mobile',
   terrainSegments: [160, 120],
-  meadowGrass: [2200, 9000, 1100],
-  meadowGrassScale: 1.12,
+  meadowGrass: [1600, 6200, 850],
+  meadowGrassScale: 1.18,
   worldlineMotes: 48,
   worldlineClockworkDetail: 'mobile',
   flightPetals: 20,

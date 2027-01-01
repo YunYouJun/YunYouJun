@@ -1,5 +1,5 @@
 import type { Journey, Movement } from './journey'
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted } from 'vue'
 
 const bindings = {
   ArrowLeft: 'left',
@@ -29,22 +29,31 @@ interface Controls {
   cyclePin: () => void
   interact: () => void
   toggleRide: () => void
+  onStick?: (x: number, y: number) => void
 }
 
-export function useInput(game: Journey, { active, pause, toggleBag, pickBag, unlock, transform, toggleCloudForm, takeOver, cyclePin, interact, toggleRide }: Controls) {
+export function useInput(game: Journey, { active, pause, toggleBag, pickBag, unlock, transform, toggleCloudForm, takeOver, cyclePin, interact, toggleRide, onStick }: Controls) {
   const held = new Map<string | number, Action>()
-  const stick = ref({ x: 0, y: 0 })
+  const stick = { x: 0, y: 0 }
   let tap: { action: Action, until: number } | undefined
   let centre: { x: number, y: number, radius: number, id: number } | undefined
   let press: PointerEvent | undefined
   let drag: { x: number, y: number, id: number } | undefined
+
+  function setStick(x: number, y: number) {
+    if (stick.x === x && stick.y === y)
+      return
+    stick.x = x
+    stick.y = y
+    onStick?.(x, y)
+  }
 
   function reset() {
     held.clear()
     tap = undefined
     press = undefined
     centre = drag = undefined
-    stick.value = { x: 0, y: 0 }
+    setStick(0, 0)
   }
 
   function read(): Movement {
@@ -74,8 +83,8 @@ export function useInput(game: Journey, { active, pause, toggleBag, pickBag, unl
     if (tap && game.time < tap.until)
       add(tap.action)
     return {
-      right: right - left + stick.value.x,
-      forward: up - down - stick.value.y,
+      right: right - left + stick.x,
+      forward: up - down - stick.y,
       orbit: orbitRight - orbitLeft,
     }
   }
@@ -191,7 +200,7 @@ export function useInput(game: Journey, { active, pause, toggleBag, pickBag, unl
       const x = e.clientX - centre.x
       const y = e.clientY - centre.y
       const scale = Math.max(centre.radius, Math.hypot(x, y))
-      stick.value = { x: x / scale, y: y / scale }
+      setStick(x / scale, y / scale)
     }
     if (drag?.id === e.pointerId) {
       game.look((e.clientX - drag.x) * 0.0058, (e.clientY - drag.y) * 0.0038)
@@ -211,7 +220,7 @@ export function useInput(game: Journey, { active, pause, toggleBag, pickBag, unl
     held.delete(e.pointerId)
     if (centre?.id === e.pointerId) {
       centre = undefined
-      stick.value = { x: 0, y: 0 }
+      setStick(0, 0)
     }
     if (drag?.id === e.pointerId)
       drag = undefined

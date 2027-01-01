@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import type { JourneyScriptProgress } from '../story/journeyScript'
 import type { TheatreContext, TheatreController, TheatreCue, TheatreFrame, TheatreStageState } from '../story/theatre'
-import { nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { buildJourneyScript } from '../story/journeyScript'
 import { createTheatreController } from '../story/theatre'
 import theatreProgram from '../story/theatre.adv.md'
 import rawSource from '../story/theatre.adv.md?raw'
@@ -8,8 +10,15 @@ import rawSource from '../story/theatre.adv.md?raw'
 const props = withDefaults(defineProps<{
   context: TheatreContext
   active?: boolean
+  scriptProgress?: JourneyScriptProgress
 }>(), {
   active: true,
+  scriptProgress: () => ({
+    furthestX: Number.NEGATIVE_INFINITY,
+    completed: false,
+    seaFound: false,
+    birthSeen: false,
+  }),
 })
 const emit = defineEmits<{
   cue: [cue: TheatreCue]
@@ -24,12 +33,37 @@ const canBack = ref(false)
 const canRestore = ref(false)
 const hasManualSave = ref(false)
 const showSource = ref(false)
+const sourceTab = ref<'journey' | 'theatre'>('journey')
+const showSpoilers = ref(false)
 const notice = ref('')
 const error = ref('')
 const dialogRef = ref<HTMLElement>()
 const bodyRef = ref<HTMLElement>()
 let noticeTimer: number | undefined
 let cueFired = false
+
+const journeyScript = computed(() => buildJourneyScript({
+  ...props.scriptProgress,
+  includeSpoilers: showSpoilers.value,
+}))
+const activeSource = computed(() =>
+  sourceTab.value === 'journey' ? journeyScript.value.source : rawSource,
+)
+const activeSourceLabel = computed(() =>
+  sourceTab.value === 'journey' ? 'journey.adv.md 源码' : 'theatre.adv.md 源码',
+)
+
+async function copySource() {
+  try {
+    if (!navigator.clipboard?.writeText)
+      throw new Error('Clipboard unavailable')
+    await navigator.clipboard.writeText(activeSource.value)
+    flash('已复制剧本')
+  }
+  catch {
+    flash('复制失败，请手动选中复制')
+  }
+}
 
 function flash(text: string) {
   notice.value = text
@@ -188,7 +222,7 @@ onUnmounted(() => {
 
 <template>
   <section
-    ref="dialogRef" class="adv-theatre" role="dialog" aria-modal="false"
+    ref="dialogRef" class="adv-theatre" :class="{ 'has-source': showSource }" role="dialog" aria-modal="false"
     aria-label="ADV.JS 剧场" tabindex="-1" @pointerdown.stop
   >
     <header class="adv-theatre__bar">
@@ -219,7 +253,43 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <pre v-if="showSource" class="adv-theatre__source" aria-label="theatre.adv.md 源码"><code>{{ rawSource }}</code></pre>
+    <div v-if="showSource" class="adv-theatre__source-panel">
+      <div class="adv-theatre__source-bar">
+        <div class="adv-theatre__source-tabs" role="tablist" aria-label="剧本文件">
+          <button
+            type="button" role="tab" :aria-selected="sourceTab === 'journey'"
+            @click="sourceTab = 'journey'"
+          >
+            整部云游记 (journey.adv.md)
+          </button>
+          <button
+            type="button" role="tab" :aria-selected="sourceTab === 'theatre'"
+            @click="sourceTab = 'theatre'"
+          >
+            本幕剧场 (theatre.adv.md)
+          </button>
+        </div>
+        <div class="adv-theatre__source-actions">
+          <template v-if="sourceTab === 'journey'">
+            <button
+              v-if="!scriptProgress.completed" type="button" :aria-pressed="showSpoilers"
+              @click="showSpoilers = !showSpoilers"
+            >
+              {{ showSpoilers
+                ? '已展开全篇 · 仅看已走过'
+                : `已抵达 ${journeyScript.stats.reachedChapters}/${journeyScript.stats.totalChapters} 章 · 展开全剧透` }}
+            </button>
+            <span v-else class="adv-theatre__source-meta">
+              全篇 {{ journeyScript.stats.totalChapters }} 章
+            </span>
+          </template>
+          <button type="button" @click="copySource">
+            复制
+          </button>
+        </div>
+      </div>
+      <pre class="adv-theatre__source" :aria-label="activeSourceLabel"><code>{{ activeSource }}</code></pre>
+    </div>
 
     <div v-if="error" class="adv-theatre__body" role="alert">
       <p class="adv-theatre__text">
@@ -386,6 +456,66 @@ onUnmounted(() => {
   color: var(--ink);
 }
 
+.adv-theatre.has-source {
+  max-height: min(76dvh, 600px);
+}
+
+.adv-theatre__source-panel {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.adv-theatre__source-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.adv-theatre__source-tabs,
+.adv-theatre__source-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.adv-theatre__source-bar button {
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  background: #fffdf8;
+  border: 1px solid #243a4c28;
+  color: #2d4252;
+  transition:
+    background-color 0.16s,
+    border-color 0.16s,
+    color 0.16s;
+}
+
+.adv-theatre__source-bar button:hover {
+  background: #f1efe7;
+  border-color: #243a4c44;
+  color: var(--ink);
+}
+
+.adv-theatre__source-bar button[aria-selected='true'],
+.adv-theatre__source-bar button[aria-pressed='true'] {
+  background: #2c6fb314;
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
+.adv-theatre__source-meta {
+  color: var(--ink-mute);
+  font-size: 11.5px;
+  padding: 0 4px;
+}
+
 .adv-theatre__source {
   flex: 0 1 auto;
   margin: 0;
@@ -407,6 +537,10 @@ onUnmounted(() => {
   user-select: text;
   -webkit-user-select: text;
   touch-action: pan-y;
+}
+
+.adv-theatre.has-source .adv-theatre__source {
+  max-height: min(44dvh, 340px);
 }
 
 .adv-theatre__body {

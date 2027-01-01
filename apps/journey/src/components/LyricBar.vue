@@ -17,6 +17,8 @@ const emit = defineEmits<{
   disable: []
 }>()
 
+const coarsePointer = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+const stepQuant = coarsePointer ? 30 : 200
 let lastTime = -1
 const wordEls: (HTMLElement | null)[] = []
 const lastProgress: number[] = []
@@ -36,7 +38,7 @@ function applyTime(time: number) {
       continue
     const word = words[i]
     const raw = computeWordProgress(word.start, word.duration, time)
-    const q = raw <= 0 ? 0 : raw >= 1 ? 1 : Math.round(raw * 200) / 200
+    const q = raw <= 0 ? 0 : raw >= 1 ? 1 : Math.round(raw * stepQuant) / stepQuant
     if (lastProgress[i] !== q) {
       lastProgress[i] = q
       el.style.setProperty('--p', String(q))
@@ -138,6 +140,7 @@ defineExpose({ syncTime })
   max-width: min(68vw, 34em);
   opacity: 0;
   pointer-events: none;
+  contain: layout style;
   transition:
     opacity 0.32s ease,
     transform 0.25s ease;
@@ -342,6 +345,12 @@ defineExpose({ syncTime })
 
   .lyric-close {
     display: none;
+  }
+
+  .lyric-word__fill {
+    -webkit-mask-image: none;
+    mask-image: none;
+    clip-path: inset(0 calc((1 - var(--p, 0)) * 100%) 0 0);
   }
 }
 

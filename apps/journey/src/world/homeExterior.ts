@@ -13,6 +13,7 @@ import {
   SRGBColorSpace,
 } from 'three'
 import { cottageBounds } from '../game/level'
+import { mergeStaticMeshesByMaterial } from './batch'
 import { group } from './models'
 import { acBody, halo } from './parts'
 
@@ -559,6 +560,8 @@ export function buildMyHomeExterior(m: Models, root: Group): { house: Group, roo
   m.batch(deck)
   m.batch(roof)
   m.batch(house)
+  mergeStaticMeshesByMaterial(glassGroup)
+  mergeStaticMeshesByMaterial(roofGlassGroup)
 
   let nightBlend = 0
   let lastTime = 0

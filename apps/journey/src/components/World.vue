@@ -11,6 +11,7 @@ import {
   Fog,
   Group,
   HemisphereLight,
+  Line,
   MathUtils,
   Matrix4,
   Mesh,
@@ -20,8 +21,10 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   PointLight,
+  Points,
   Raycaster,
   Scene,
+  Sprite,
   Texture,
   Vector3,
   WebGLRenderer,
@@ -34,6 +37,7 @@ import { clearCloudModelCache, whenCloudModelLoaded } from '../world/cloudModel'
 import { setTrailCullMargin, TRAIL_CULL_MARGIN } from '../world/cull'
 import { cloudUrl, makeFlight } from '../world/flight'
 import { makeHomeInterior } from '../world/homeInterior'
+import { updateVisibleWorldMatrices } from '../world/matrixUpdate'
 import { makeMeadow } from '../world/meadow'
 import { group, Models } from '../world/models'
 import { makePalette } from '../world/palette'
@@ -62,9 +66,13 @@ const { game, art, quality } = props
 setTrailCullMargin(quality.trailCullMargin)
 const canvas = ref<HTMLCanvasElement>()
 const scene = new Scene()
+scene.matrixWorldAutoUpdate = false
+scene.matrixAutoUpdate = false
 const cam = new PerspectiveCamera(44, 1, 0.05, 175)
 const root = new Group()
+root.matrixAutoUpdate = false
 scene.add(root)
+scene.updateMatrixWorld(true)
 const rig = new FollowCamera()
 const models = new Models(quality)
 const trail = group(root)
@@ -175,6 +183,7 @@ let opening = false
 let contextLost = false
 let initializedTextures = new WeakSet<Texture>()
 let compiledSubtrees = new WeakMap<Object3D, Promise<void>>()
+let compileGeneration = 0
 let unmounted = false
 let textureBatchHandle = 0
 let textureBatchIsIdle = false
@@ -243,12 +252,13 @@ function clearUploadBatch() {
 function scheduleUploadBatch() {
   if (uploadBatchHandle || unmounted || !renderer || contextLost || props.paused || pendingTextureUploads.length === 0)
     return
+  const limit = quality.mobile ? 1 : 4
   const flush = () => {
     uploadBatchHandle = 0
     if (unmounted || !renderer || contextLost || props.paused)
       return
     let uploaded = 0
-    while (uploaded < 4 && pendingTextureUploads.length > 0) {
+    while (uploaded < limit && pendingTextureUploads.length > 0) {
       const tex = pendingTextureUploads.shift()!
       queuedTextureUploads.delete(tex)
       if (!tex.image || tex.userData?.deferredPending || initializedTextures.has(tex))
@@ -263,7 +273,7 @@ function scheduleUploadBatch() {
   }
   if (typeof requestIdleCallback === 'function') {
     uploadBatchIsIdle = true
-    uploadBatchHandle = requestIdleCallback(flush, { timeout: 500 })
+    uploadBatchHandle = requestIdleCallback(flush, { timeout: 250 })
   }
   else {
     uploadBatchIsIdle = false
@@ -279,20 +289,92 @@ function uploadTexture(tex: Texture) {
   scheduleUploadBatch()
 }
 
-function initSubtreeTextures(target: Object3D) {
+function initObjectTextures(obj: Object3D) {
+  const matField = (obj as { material?: Material | Material[] }).material
+  if (!matField)
+    return
+  const materials: Material[] = Array.isArray(matField) ? matField : [matField]
+  for (const mat of materials) {
+    const record = mat as unknown as Record<string, unknown>
+    for (const key of textureMapKeys) {
+      const tex = record[key]
+      if (tex instanceof Texture)
+        initTextureOnce(tex)
+    }
+  }
+}
+
+function shaderVariantKey(obj: Object3D, mat: Material): string {
+  const rec = mat as unknown as Record<string, unknown>
+  const geo = (obj as { geometry?: { attributes?: Record<string, unknown>, morphAttributes?: { position?: unknown[] } } }).geometry
+  const attrs = geo?.attributes
+  return [
+    mat.type,
+    typeof mat.customProgramCacheKey === 'function' ? mat.customProgramCacheKey() : '',
+    obj.type,
+    Number(Boolean(geo?.morphAttributes?.position?.length)),
+    Number(Boolean(attrs?.color)),
+    Number(Boolean(attrs?.uv)),
+    Number(Boolean(attrs?.normal)),
+    Number(Boolean(rec.map)),
+    Number(Boolean(rec.alphaMap)),
+    Number(Boolean(rec.emissiveMap)),
+    Number(Boolean(rec.vertexColors)),
+    Number(Boolean(rec.transparent)),
+    Number(Boolean(rec.alphaHash)),
+    Number((rec.alphaTest as number | undefined) ? (rec.alphaTest as number) > 0 : false),
+    Number(Boolean(rec.fog)),
+    String(rec.side ?? ''),
+    Number(Boolean(obj.receiveShadow)),
+    Number(Boolean(rec.flatShading)),
+    Number(Boolean(rec.alphaToCoverage)),
+  ].join('|')
+}
+
+function collectCompileTargets(target: Object3D): Object3D[] {
+  const seen = new Set<string>()
+  const targets: Object3D[] = []
   target.traverse((obj) => {
-    if (!(obj instanceof Mesh))
+    const isRenderable = obj instanceof Mesh || obj instanceof Sprite || obj instanceof Points || obj instanceof Line
+    if (!isRenderable)
       return
-    const materials: Material[] = Array.isArray(obj.material) ? obj.material : [obj.material]
-    for (const mat of materials) {
-      const record = mat as unknown as Record<string, unknown>
-      for (const key of textureMapKeys) {
-        const tex = record[key]
-        if (tex instanceof Texture)
-          initTextureOnce(tex)
+    const matField = (obj as { material?: Material | Material[] }).material
+    if (!matField)
+      return
+    const mats = Array.isArray(matField) ? matField : [matField]
+    let added = false
+    for (const mat of mats) {
+      const key = shaderVariantKey(obj, mat)
+      if (!seen.has(key)) {
+        seen.add(key)
+        if (!added) {
+          targets.push(obj)
+          added = true
+        }
+      }
+    }
+    const extras = obj.userData.extraMaterials as Material[] | undefined
+    if (extras && obj instanceof Mesh) {
+      for (const extra of extras) {
+        const probe = new Mesh(obj.geometry, extra)
+        probe.receiveShadow = obj.receiveShadow
+        probe.castShadow = obj.castShadow
+        const key = shaderVariantKey(probe, extra)
+        if (!seen.has(key)) {
+          seen.add(key)
+          targets.push(probe)
+        }
       }
     }
   })
+  return targets
+}
+
+function scheduleIdleSlice(fn: () => void) {
+  if (typeof requestIdleCallback === 'function')
+    requestIdleCallback(fn, { timeout: 250 })
+  else
+    window.setTimeout(fn, 16)
 }
 
 function precompileSubtree(target: Object3D): Promise<void> {
@@ -301,8 +383,37 @@ function precompileSubtree(target: Object3D): Promise<void> {
   const existing = compiledSubtrees.get(target)
   if (existing)
     return existing
-  initSubtreeTextures(target)
-  const pending = renderer.compileAsync(target, cam, scene).then(() => undefined, () => undefined)
+  const activeGen = compileGeneration
+  const activeRenderer = renderer
+  const targets = collectCompileTargets(target)
+  let index = 0
+  const pending = new Promise<void>((resolve) => {
+    const stepCompile = () => {
+      if (unmounted || contextLost || activeGen !== compileGeneration || activeRenderer !== renderer) {
+        resolve()
+        return
+      }
+      if (props.paused) {
+        window.setTimeout(stepCompile, 500)
+        return
+      }
+      const end = Math.min(targets.length, index + 2)
+      const batch: Promise<unknown>[] = []
+      for (; index < end; index++) {
+        const obj = targets[index]
+        initObjectTextures(obj)
+        batch.push(activeRenderer.compileAsync(obj, cam, scene).then(() => undefined, () => undefined))
+      }
+      void Promise.all(batch).then(() => {
+        if (unmounted || contextLost || activeGen !== compileGeneration || activeRenderer !== renderer || index >= targets.length) {
+          resolve()
+          return
+        }
+        scheduleIdleSlice(stepCompile)
+      })
+    }
+    scheduleIdleSlice(stepCompile)
+  })
   compiledSubtrees.set(target, pending)
   return pending
 }
@@ -360,7 +471,8 @@ function warmArtTextures(): Promise<void> {
         textureBatchResume = stepBatch
         return
       }
-      const end = Math.min(textures.length, index + 4)
+      const batchLimit = quality.mobile ? 1 : 4
+      const end = Math.min(textures.length, index + batchLimit)
       for (; index < end; index++)
         initTextureOnce(textures[index])
       if (index >= textures.length) {
@@ -369,7 +481,7 @@ function warmArtTextures(): Promise<void> {
       }
       if (typeof requestIdleCallback === 'function') {
         textureBatchIsIdle = true
-        textureBatchHandle = requestIdleCallback(stepBatch, { timeout: 500 })
+        textureBatchHandle = requestIdleCallback(stepBatch, { timeout: 250 })
       }
       else {
         textureBatchIsIdle = false
@@ -417,6 +529,12 @@ const worldPreloader = new IdlePreloader([
     eager: true,
     delayMs: quality.mobile ? 700 : 450,
     run: () => warmArtTextures(),
+  },
+  {
+    id: 'trail-shaders',
+    eager: true,
+    delayMs: quality.mobile ? 350 : 250,
+    run: () => precompileSubtree(trail),
   },
   {
     id: 'puppy',
@@ -599,9 +717,9 @@ function render(now: number) {
     }
     shade.material.opacity = 0.76 / Math.max(1, game.y - floor + 1)
   }
+  updateVisibleWorldMatrices(scene)
   renderer.render(scene, cam)
   if (props.onAnchors) {
-    cam.updateMatrixWorld()
     frameAnchors.width = lastWidth
     frameAnchors.height = lastHeight
     const activeInteract = game.interactable
@@ -646,6 +764,7 @@ function render(now: number) {
 function onContextLost(event: Event) {
   event.preventDefault()
   contextLost = true
+  compileGeneration++
   pendingCloudWarmup = false
   clearUploadBatch()
   abortTextureBatch()
@@ -667,6 +786,7 @@ function onContextRestored() {
   last = 0
   if (props.xiaoyun)
     void precompileSubtree(props.xiaoyun.root)
+  void precompileSubtree(trail)
   if (updatePuppy)
     void precompileSubtree(puppyGroup)
   if (explore)
@@ -701,7 +821,8 @@ onMounted(() => {
   if (!el)
     return
   try {
-    renderer = new WebGLRenderer({ canvas: el, antialias: true, stencil: false, powerPreference: 'high-performance' })
+    renderer = new WebGLRenderer({ canvas: el, antialias: !quality.mobile, stencil: false, powerPreference: 'high-performance' })
+    renderer.debug.checkShaderErrors = import.meta.env.DEV
     renderer.toneMapping = NoToneMapping
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = PCFShadowMap
@@ -721,6 +842,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   unmounted = true
+  compileGeneration++
   pendingCloudWarmup = false
   clearUploadBatch()
   pendingTextureUploads.length = 0

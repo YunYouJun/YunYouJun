@@ -1,10 +1,11 @@
+import type { Art } from '../src/world/textures'
 import { strict as assert } from 'node:assert'
 // eslint-disable-next-line test/no-import-node-test -- Keep simulation tests on the built-in runner.
 import { test } from 'node:test'
 import { defaultTrailBgmUrl, defaultTurnClimaxUrl, resolveTrailBgmUrl, resolveTurnClimaxStart, resolveTurnClimaxUrl, turnClimaxConfig } from '../src/game/audioConfig'
 import { Autoplay } from '../src/game/autoplay'
 import { Journey } from '../src/game/journey'
-import { aiCouplets, birthIsland, cities, cityIndexAt, floorAt, gradHollow, interactables, jumps, landmarks, memories, memoryForForm, propsX, seaEdge, seaLevel, seaStart, start, stations, vitalDuration, vitalsEvents, yearbook } from '../src/game/level'
+import { aiCouplets, birthIsland, cities, cityIndexAt, floorAt, gradHollow, interactables, jumps, landmarks, memories, memoryForForm, propsX, resolveEggLinks, seaEdge, seaLevel, seaStart, start, stations, vitalDuration, vitalsEvents, yearbook } from '../src/game/level'
 
 for (const fps of [7, 12, 30, 60, 120]) {
   test(`hands-free playback reaches each scene and the meadow at ${fps} fps`, () => {
@@ -329,7 +330,7 @@ test('interactables respond to poke, decay smoothly, auto-stay at 2015, and rese
     [propsX.yunlefun, 'yunlefun', /云乐坊/, /https:\/\/yunle\.fun/],
     [propsX.sponsors, 'sponsors', /冰镇西瓜/, /sponsors\.yunyoujun\.cn/],
     [propsX.fishing, 'fishing', /give-me-money/, undefined],
-    [stations.mirai + 2.38, 'bot', /el-bot/, /YunYouJun\/el-bot/],
+    [stations.mirai + 2.38, 'bot', /el-bot/, [/YunYouJun\/mirai-ts/, /YunYouJun\/el-bot/]],
     [propsX.augma, 'augma', /Augma/, /YunYouJun\/augma/],
     [propsX.nnrm, 'nnrm', /nnrm/, /YunYouJun\/nnrm/],
     [propsX.home01, 'home01', /折叠燕子窝/, undefined],
@@ -359,8 +360,12 @@ test('interactables respond to poke, decay smoothly, auto-stay at 2015, and rese
     assert.equal(current()?.id, id)
     assert.equal(game.interact(), id)
     assert.match(game.egg?.title ?? '', match)
-    if (hrefMatch)
-      assert.match(game.egg?.href ?? '', hrefMatch)
+    if (hrefMatch) {
+      const hrefs = resolveEggLinks(game.egg).map(link => link.href)
+      const patterns = Array.isArray(hrefMatch) ? hrefMatch : [hrefMatch]
+      for (const pattern of patterns)
+        assert.ok(hrefs.some(href => pattern.test(href)), `expected ${id} links (${hrefs.join(', ')}) to match ${pattern}`)
+    }
   }
   for (let i = 0; i < 55; i++)
     game.advance(0.1, { right: 0, forward: 0, orbit: 0 })
@@ -477,6 +482,69 @@ test('mini-home dioramas sit on solid platforms without overlapping adjacent int
         Math.abs(home.x - other.x) >= Math.min(home.radius, other.radius) + 0.5,
         `${home.id} too close to ${other.id}`,
       )
+    }
+  }
+})
+
+test('mini-home dioramas stay ordered and clear of nearby 3D stage props', async () => {
+  const { Box3, Group, Vector3 } = await import('three')
+  const { desktopQuality } = await import('../src/world/quality')
+  const { Models } = await import('../src/world/models')
+  const { makeProjects } = await import('../src/world/projects')
+  const { makeWorkshop } = await import('../src/world/workshop')
+  const { makeManor } = await import('../src/world/manor')
+  const { makeKeepsakes } = await import('../src/world/keepsakes')
+
+  assert.ok(propsX.home01 < propsX.home02 && propsX.home02 < propsX.home03 && propsX.home03 < propsX.home04)
+
+  const root = new Group()
+  const m = new Models(desktopQuality)
+  const art = new Proxy({}, { get: () => null }) as unknown as Art
+  const updProjects = makeProjects(m, root, art)
+  const updWorkshop = makeWorkshop(m, root)
+  const updManor = makeManor(m, root)
+  const updKeepsakes = makeKeepsakes(m, root, art)
+
+  const homes = [
+    ['home01', propsX.home01],
+    ['home02', propsX.home02],
+    ['home03', propsX.home03],
+    ['home04', propsX.home04],
+  ] as const
+
+  for (const [id, hx] of homes) {
+    const game = new Journey()
+    game.visit(hx)
+    updProjects(game, 1)
+    updWorkshop(game)
+    updManor(game, 1)
+    updKeepsakes(game, 1)
+    root.updateMatrixWorld(true)
+
+    const y = floorAt(hx, 1)
+    const homeBox = new Box3(new Vector3(hx - 0.5, y, -1.55), new Vector3(hx + 0.5, y + 2.65, -0.75))
+    for (const child of root.children) {
+      if (!child.visible)
+        continue
+      const targets = child.children.length > 0 && child.position.lengthSq() === 0 ? child.children : [child]
+      for (const target of targets) {
+        if (!target.visible)
+          continue
+        const box = new Box3().setFromObject(target)
+        if (box.isEmpty())
+          continue
+        const centerX = (box.min.x + box.max.x) / 2
+        const centerZ = (box.min.z + box.max.z) / 2
+        if (Math.abs(centerX - hx) < 0.05 && Math.abs(centerZ - (-1.16)) < 0.15)
+          continue
+        if (box.max.z >= -1.6 && box.min.z <= 0.2 && box.max.y > homeBox.min.y && box.min.y < homeBox.max.y) {
+          assert.equal(
+            box.max.x > homeBox.min.x && box.min.x < homeBox.max.x,
+            false,
+            `${id} at x=${hx} overlaps prop box [${box.min.x.toFixed(2)}, ${box.max.x.toFixed(2)}]`,
+          )
+        }
+      }
     }
   }
 })

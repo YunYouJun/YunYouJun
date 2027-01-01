@@ -215,6 +215,12 @@ test('resolveEggDisplay routes short quips to bubble and links, couplets, achiev
     { mode: 'card', category: 'story', stamp: '云游明信片' },
   )
 
+  // Multi-link array -> postcard.
+  assert.deepEqual(
+    resolveEggDisplay(easterEggs.bot, 'bot'),
+    { mode: 'card', category: 'story', stamp: '云游明信片' },
+  )
+
   // Long non-link copy -> story note card.
   assert.ok([...easterEggs.birth1997!.text].length > 46)
   assert.deepEqual(

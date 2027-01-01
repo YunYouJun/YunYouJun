@@ -952,6 +952,7 @@ export function makeWorldlineClockwork(m: Models, root: Group, quality: QualityP
 
   const staticFrame = group(clockwork)
   const dynamicGroup = group(clockwork)
+  dynamicGroup.userData.dynamicSubtree = true
   const glowLayer = group(clockwork)
   glowLayer.userData.keepColor = true
 
@@ -1473,6 +1474,7 @@ export function makeWorldlineClockwork(m: Models, root: Group, quality: QualityP
   applyDynamicPose(0, 1, true)
   let reducedPoseApplied = true
   let lastT = 0
+  let lastPoseT = 0
   let extraPhase = 0
   let nightBlend = 0
 
@@ -1488,6 +1490,7 @@ export function makeWorldlineClockwork(m: Models, root: Group, quality: QualityP
     if (reduced) {
       nightBlend = nightTarget
       lastT = t
+      lastPoseT = t
       extraPhase = 0
       if (!reducedPoseApplied) {
         applyDynamicPose(0, 1, true)
@@ -1497,6 +1500,7 @@ export function makeWorldlineClockwork(m: Models, root: Group, quality: QualityP
     else {
       if (t === 0 || t < lastT) {
         lastT = t
+        lastPoseT = t
         extraPhase = 0
         nightBlend = nightTarget
       }
@@ -1517,7 +1521,13 @@ export function makeWorldlineClockwork(m: Models, root: Group, quality: QualityP
         nightBlend += (nightTarget - nightBlend) * Math.min(1, dt * 3.0)
       }
       reducedPoseApplied = false
-      applyDynamicPose(t + extraPhase, vis, false)
+      const interval = isMobile && vis >= 0.99 && surge <= 0.001
+        ? (game.x > 74 ? 0.048 : game.x > 58 ? 0.032 : 0)
+        : 0
+      if (interval === 0 || t === 0 || t < lastPoseT || t - lastPoseT >= interval) {
+        lastPoseT = t
+        applyDynamicPose(t + extraPhase, vis, false)
+      }
     }
 
     tmpWorld.set(game.x, game.y, game.z)

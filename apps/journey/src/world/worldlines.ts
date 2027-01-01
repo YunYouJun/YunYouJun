@@ -9,6 +9,7 @@ import {
   Color,
   CylinderGeometry,
   DoubleSide,
+  Float32BufferAttribute,
   InstancedMesh,
   Mesh,
   Object3D,
@@ -28,6 +29,7 @@ import {
   worldlineEmblems,
   worldlineNodes,
 } from '../game/level'
+import { mergeStaticMeshesByMaterial } from './batch'
 import { group, randomSource } from './models'
 import { desktopQuality } from './quality'
 
@@ -181,6 +183,7 @@ function makeBranchMaterial(baseAlpha: number, tier: 1 | 2 | 3) {
       UniformsLib.fog,
       {
         uTime: { value: 0 },
+        uMeadowTime: { value: 0 },
         uReveal: { value: 0 },
         uGrow: { value: 1 },
         uPlayer: { value: new Vector3() },
@@ -195,10 +198,13 @@ function makeBranchMaterial(baseAlpha: number, tier: 1 | 2 | 3) {
     ]),
     vertexShader: `
       #include <fog_pars_vertex>
+      attribute vec2 aBranchMeta;
       varying vec2 vUv;
       varying vec3 vWorldPos;
+      varying vec2 vBranchMeta;
       void main() {
         vUv = uv;
+        vBranchMeta = aBranchMeta;
         vec4 worldPos = modelMatrix * vec4(position, 1.0);
         vWorldPos = worldPos.xyz;
         vec4 mvPosition = viewMatrix * worldPos;
@@ -209,6 +215,7 @@ function makeBranchMaterial(baseAlpha: number, tier: 1 | 2 | 3) {
     fragmentShader: `
       #include <fog_pars_fragment>
       uniform float uTime;
+      uniform float uMeadowTime;
       uniform float uReveal;
       uniform float uGrow;
       uniform vec3 uPlayer;
@@ -221,6 +228,7 @@ function makeBranchMaterial(baseAlpha: number, tier: 1 | 2 | 3) {
       uniform vec3 uColorTip;
       varying vec2 vUv;
       varying vec3 vWorldPos;
+      varying vec2 vBranchMeta;
       void main() {
         float across = abs(vUv.y - 0.5) * 2.0;
         float core = 1.0 - smoothstep(0.0, 0.24, across);
@@ -231,15 +239,20 @@ function makeBranchMaterial(baseAlpha: number, tier: 1 | 2 | 3) {
         float motion = 1.0 - step(0.5, uReduced);
         float u = vUv.x;
 
-        // Drawn road body up to uGrow, plus dotted blueprint preview extending ahead.
-        float drawn = 1.0 - smoothstep(uGrow - 0.04, uGrow + 0.01, u);
-        float aheadMask = smoothstep(uGrow - 0.01, uGrow + 0.02, u) * (1.0 - smoothstep(uGrow + 0.06, uGrow + 0.18, u));
+        float growWindow = uTier < 1.5 ? 1.8 : (uTier < 2.5 ? 2.1 : 2.4);
+        float unfold = smoothstep(0.0, 1.0, clamp((uMeadowTime - vBranchMeta.x * 2.6 + 0.12) / growWindow, 0.0, 1.0));
+        float cycle = uTier < 1.5 ? 1.0 : (0.87 + 0.13 * sin(uTime * (0.48 + uTier * 0.08) + vBranchMeta.y));
+        float branchGrow = uReduced > 0.5 ? 1.0 : min(1.0, unfold * cycle);
+
+        // Drawn road body up to branchGrow, plus dotted blueprint preview extending ahead.
+        float drawn = 1.0 - smoothstep(branchGrow - 0.04, branchGrow + 0.01, u);
+        float aheadMask = smoothstep(branchGrow - 0.01, branchGrow + 0.02, u) * (1.0 - smoothstep(branchGrow + 0.06, branchGrow + 0.18, u));
         float previewDash = smoothstep(0.35, 0.55, fract(u * 26.0 - uTime * 0.45 * motion));
-        float preview = aheadMask * previewDash * (1.0 - step(0.995, uGrow)) * 0.65;
+        float preview = aheadMask * previewDash * (1.0 - step(0.995, branchGrow)) * 0.65;
 
         // Bright comet flare traveling at the active tip while extending.
-        float tipDist = (u - uGrow) * 18.0;
-        float comet = exp(-(tipDist * tipDist)) * (1.0 - smoothstep(0.97, 1.0, uGrow)) * (1.0 - step(0.5, uReduced));
+        float tipDist = (u - branchGrow) * 18.0;
+        float comet = exp(-(tipDist * tipDist)) * (1.0 - smoothstep(0.97, 1.0, branchGrow)) * (1.0 - step(0.5, uReduced));
 
         // Outward-streaming energy packets along the rails.
         float speed = uTier < 1.5 ? 0.24 : 0.18;
@@ -429,7 +442,7 @@ function makeCurtainMaterial(isHorizon: boolean) {
   })
 }
 
-function makeAccentMaterial(baseAlpha: number, tint = '#ffe382', gossamer = false) {
+function makeAccentMaterial(baseAlpha: number, tint = '#ffe382', gossamer = false, spin = false) {
   return new ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -450,7 +463,28 @@ function makeAccentMaterial(baseAlpha: number, tint = '#ffe382', gossamer = fals
         uColorGold: { value: new Color(tint) },
       },
     ]),
-    vertexShader: `
+    vertexShader: spin
+      ? `
+      #include <fog_pars_vertex>
+      attribute vec3 aPivot;
+      attribute vec3 aSpin;
+      uniform float uTime;
+      uniform float uReduced;
+      varying vec3 vWorldPos;
+      void main() {
+        vec3 local = position - aPivot;
+        float angle = uReduced > 0.5 ? aSpin.z : (uTime * aSpin.x + aSpin.y);
+        float c = cos(angle);
+        float s = sin(angle);
+        vec3 spun = vec3(local.x * c + local.z * s, local.y, -local.x * s + local.z * c) + aPivot;
+        vec4 worldPos = modelMatrix * vec4(spun, 1.0);
+        vWorldPos = worldPos.xyz;
+        vec4 mvPosition = viewMatrix * worldPos;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }
+    `
+      : `
       #include <fog_pars_vertex>
       varying vec3 vWorldPos;
       void main() {
@@ -625,38 +659,66 @@ export function makeWorldlines(_m: Models, root: Group, quality: QualityProfile 
   const westCurtainMat = makeCurtainMaterial(false)
   const horizonCurtainMat = makeCurtainMaterial(true)
   const accentMat = makeAccentMaterial(0.72, '#ffe382')
-  const gateMat = makeAccentMaterial(0.28, '#ffe382', true)
-  const haloMat = makeAccentMaterial(0.24, '#72caff', true)
+  const gateMat = makeAccentMaterial(0.28, '#ffe382', true, true)
+  const haloMat = makeAccentMaterial(0.24, '#72caff', true, true)
   const stemMat = makeAccentMaterial(0.22, '#9ad6ff', true)
   const moteMat = makeMoteMaterial()
   const sharedMaterials = [arcMat, contrailMat, westCurtainMat, horizonCurtainMat, accentMat, gateMat, haloMat, stemMat, moteMat]
   let nightBlend = 0
   let lastTime: number | undefined
 
-  // 3-tier, 16-branch soaring world tree with inherited parent elevations & per-branch extension progress.
+  // 3-tier, 16-branch soaring world tree merged per tier (3 draw calls total).
   const branches: { mat: ShaderMaterial, tier: 1 | 2 | 3, delay: number, phase: number }[] = []
   const placed: { id: 'pilot' | 'choice', curve: CatmullRomCurve3, baseLift: number, liftEnd: number }[] = []
+  const tierGroups = new Map<1 | 2 | 3, { holder: Group, mat: ShaderMaterial, delay: number, phase: number }>()
+  for (const tier of [1, 2, 3] as const) {
+    const baseAlpha = tier === 1 ? 0.78 : tier === 2 ? 0.64 : 0.52
+    const mat = makeBranchMaterial(baseAlpha, tier)
+    const holder = group(layer)
+    tierGroups.set(tier, { holder, mat, delay: -1, phase: 0 })
+    branches.push({ mat, tier, delay: 0, phase: 0 })
+  }
   for (let i = 0; i < worldlineBranches.length; i++) {
     const branch = worldlineBranches[i]
     const curve = new CatmullRomCurve3(branch.points.map(([x, z]) => new Vector3(x, 0, z)))
     const baseLift = resolveBranchBaseLift(branch.points[0], placed)
-    const baseAlpha = branch.tier === 1 ? 0.78 : branch.tier === 2 ? 0.64 : 0.52
-    const mat = makeBranchMaterial(baseAlpha, branch.tier)
-    const mesh = new Mesh(
-      buildRibbonGeometry(
-        branch.points,
-        branch.width,
-        (x, z, u) => branchElevation(x, z, u, baseLift, branch.liftEnd),
-        branch.tier === 1 ? 60 : branch.tier === 2 ? 44 : 32,
-      ),
-      mat,
+    const entry = tierGroups.get(branch.tier)!
+    if (entry.delay < 0) {
+      entry.delay = branch.delay
+      entry.phase = i * 1.37
+      const record = branches[branch.tier - 1]
+      record.delay = branch.delay
+      record.phase = i * 1.37
+    }
+    const geo = buildRibbonGeometry(
+      branch.points,
+      branch.width,
+      (x, z, u) => branchElevation(x, z, u, baseLift, branch.liftEnd),
+      branch.tier === 1 ? 60 : branch.tier === 2 ? 44 : 32,
     )
+    const vertexCount = geo.attributes.position.count
+    const meta = new Float32Array(vertexCount * 2)
+    for (let v = 0; v < vertexCount; v++) {
+      meta[v * 2] = branch.delay
+      meta[v * 2 + 1] = i * 1.37
+    }
+    geo.setAttribute('aBranchMeta', new Float32BufferAttribute(meta, 2))
+    const mesh = new Mesh(geo, entry.mat)
     mesh.renderOrder = 2
-    mesh.userData.baseLift = baseLift
-    mesh.userData.liftEnd = branch.liftEnd
-    layer.add(mesh)
-    branches.push({ mat, tier: branch.tier, delay: branch.delay, phase: i * 1.37 })
+    mesh.userData.ownedGeo = true
+    entry.holder.add(mesh)
     placed.push({ id: branch.id, curve, baseLift, liftEnd: branch.liftEnd })
+  }
+  for (const { holder, mat } of tierGroups.values()) {
+    mergeStaticMeshesByMaterial(holder)
+    const merged = holder.children[0]
+    if (merged instanceof Mesh) {
+      merged.removeFromParent()
+      merged.renderOrder = 2
+      layer.add(merged)
+    }
+    holder.removeFromParent()
+    mat.uniforms.uGrow.value = 1
   }
 
   // Drifting worldline starlight motes floating along the exact elevated 16 branches.
@@ -692,10 +754,12 @@ export function makeWorldlines(_m: Models, root: Group, quality: QualityProfile 
       arcMat,
     )
     arc.renderOrder = 2
+    arc.userData.ownedGeo = true
     layer.add(arc)
 
     const curtain = new Mesh(buildCurtainGeometry(arcPoints, 3.2, 0.05, 64), westCurtainMat)
     curtain.renderOrder = 2
+    curtain.userData.ownedGeo = true
     layer.add(curtain)
   }
 
@@ -711,11 +775,28 @@ export function makeWorldlines(_m: Models, root: Group, quality: QualityProfile 
   for (const points of horizonSpecs) {
     const mist = new Mesh(buildCurtainGeometry(points, 3.8, 0.05, 48), horizonCurtainMat)
     mist.renderOrder = 2
+    mist.userData.ownedGeo = true
     layer.add(mist)
   }
 
   // Double-halo waypoint gates at fork junctions (outer halos stay strictly clear of |z| <= 2.25).
-  const gates: { inner: Mesh, outer: Mesh, phase: number }[] = []
+  function tagRingSpin(geo: BufferGeometry, px: number, py: number, pz: number, speed: number, phase: number, reducedAngle: number) {
+    const count = geo.attributes.position.count
+    const pivots = new Float32Array(count * 3)
+    const spins = new Float32Array(count * 3)
+    for (let v = 0; v < count; v++) {
+      pivots[v * 3] = px
+      pivots[v * 3 + 1] = py
+      pivots[v * 3 + 2] = pz
+      spins[v * 3] = speed
+      spins[v * 3 + 1] = phase
+      spins[v * 3 + 2] = reducedAngle
+    }
+    geo.setAttribute('aPivot', new Float32BufferAttribute(pivots, 3))
+    geo.setAttribute('aSpin', new Float32BufferAttribute(spins, 3))
+  }
+  const innerGroup = group(layer)
+  const outerGroup = group(layer)
   for (let i = 0; i < worldlineNodes.length; i++) {
     const [x, rawZ] = worldlineNodes[i]
     const z = Math.sign(rawZ) * Math.max(Math.abs(rawZ), 3.25)
@@ -726,20 +807,38 @@ export function makeWorldlines(_m: Models, root: Group, quality: QualityProfile 
     const stem = new Mesh(new CylinderGeometry(0.018, 0.03, height, 8), stemMat)
     stem.position.set(x, baseY + height / 2, z)
     stem.renderOrder = 2
+    stem.userData.ownedGeo = true
     layer.add(stem)
 
-    const inner = new Mesh(new RingGeometry(0.4, 0.455, 24), gateMat)
+    const phase = i * 1.1
+    const innerGeo = new RingGeometry(0.4, 0.455, 24)
+    tagRingSpin(innerGeo, x, topY, z, 0.35, phase, 0)
+    const inner = new Mesh(innerGeo, gateMat)
     inner.rotation.set(-Math.PI / 2 + 0.28, 0, z < 0 ? -0.18 : 0.18)
     inner.position.set(x, topY, z)
     inner.renderOrder = 3
-    layer.add(inner)
+    inner.userData.ownedGeo = true
+    innerGroup.add(inner)
 
-    const outer = new Mesh(new RingGeometry(0.73, 0.775, 28), haloMat)
-    outer.rotation.set(-Math.PI / 2 + 0.22, 0.25, z < 0 ? 0.18 : -0.18)
+    const outerGeo = new RingGeometry(0.73, 0.775, 28)
+    tagRingSpin(outerGeo, x, topY + 0.04, z, -0.24, phase, 0.25)
+    const outer = new Mesh(outerGeo, haloMat)
+    outer.rotation.set(-Math.PI / 2 + 0.22, 0, z < 0 ? 0.18 : -0.18)
     outer.position.set(x, topY + 0.04, z)
     outer.renderOrder = 3
-    layer.add(outer)
-    gates.push({ inner, outer, phase: i * 1.1 })
+    outer.userData.ownedGeo = true
+    outerGroup.add(outer)
+  }
+  mergeStaticMeshesByMaterial(layer)
+  mergeStaticMeshesByMaterial(innerGroup)
+  mergeStaticMeshesByMaterial(outerGroup)
+  for (const holder of [innerGroup, outerGroup]) {
+    const merged = holder.children[0]
+    if (merged instanceof Mesh) {
+      merged.removeFromParent()
+      layer.add(merged)
+    }
+    holder.removeFromParent()
   }
 
   // Larger, unmistakable floating branch emblems above north (pilot) and south (choice) forks.
@@ -748,6 +847,7 @@ export function makeWorldlines(_m: Models, root: Group, quality: QualityProfile 
     const spot = worldlineEmblems[i]
     const baseY = worldlineY(spot.x, spot.z) + 2.35
     const node = group(layer, spot.x, baseY, spot.z)
+    node.userData.dynamic = true
     node.scale.setScalar(1.85)
     let baseYaw = 0
     if (spot.id === 'pilot') {
@@ -810,6 +910,7 @@ export function makeWorldlines(_m: Models, root: Group, quality: QualityProfile 
 
     for (const b of branches) {
       b.mat.uniforms.uTime.value = t
+      b.mat.uniforms.uMeadowTime.value = game.meadowTime
       b.mat.uniforms.uReveal.value = vis
       b.mat.uniforms.uPlayer.value.set(game.x, game.y, game.z)
       b.mat.uniforms.uPressure.value = game.boundaryIntensity
@@ -823,17 +924,6 @@ export function makeWorldlines(_m: Models, root: Group, quality: QualityProfile 
         // Outer forks gently breathe between 0.74 and 1.0, sketching into the unknown.
         const cycle = b.tier === 1 ? 1 : 0.87 + 0.13 * Math.sin(t * (0.48 + b.tier * 0.08) + b.phase)
         b.mat.uniforms.uGrow.value = Math.min(1, unfold * cycle)
-      }
-    }
-
-    for (const gate of gates) {
-      if (reduced) {
-        gate.inner.rotation.y = 0
-        gate.outer.rotation.y = 0.25
-      }
-      else {
-        gate.inner.rotation.y = t * 0.35 + gate.phase
-        gate.outer.rotation.y = -t * 0.24 + gate.phase
       }
     }
 

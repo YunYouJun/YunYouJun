@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { BrushTip, TitleCharId, TitleProgress } from '../game/calligraphy'
-import { computed, onUnmounted, ref, watch } from 'vue'
+import type { Phase } from '../game/journey'
+import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { titleGlyphs } from '../art/titleGlyphs'
-import { buildBrushRibbonPath, charProgressFromOverall, evaluateCharacterPlayback } from '../game/calligraphy'
+import { buildBrushRibbonPath, charProgressFromOverall, evaluateCharacterPlayback, titleProgressAt } from '../game/calligraphy'
 import UnfinishedSeal from './UnfinishedSeal.vue'
 
 type CharStatus = 'empty' | 'writing' | 'done'
@@ -30,8 +31,10 @@ const props = withDefaults(defineProps<{
   visibility: 1,
 })
 
-const faded = computed(() => props.visibility <= 0.02)
-const interactive = computed(() => props.progress.started && !faded.value)
+const liveProgress = shallowRef(props.progress)
+const liveVisibility = ref(props.visibility)
+const faded = computed(() => liveVisibility.value <= 0.02)
+const interactive = computed(() => liveProgress.value.started && !faded.value)
 
 const contrailEl = ref<SVGSVGElement>()
 const displayProgress = ref(props.progress.overall)
@@ -77,10 +80,10 @@ function tick(now: number) {
     return
 
   if (isReplaying.value) {
-    const target = Math.max(replayTarget, props.progress.overall)
+    const target = Math.max(replayTarget, liveProgress.value.overall)
     const f = replayDurationMs > 0 ? Math.min(1, Math.max(0, (now - replayStartAt) / replayDurationMs)) : 1
     if (f >= 1) {
-      displayProgress.value = props.progress.overall
+      displayProgress.value = liveProgress.value.overall
       isReplaying.value = false
       isDrawing.value = false
       lastTick = 0
@@ -88,7 +91,7 @@ function tick(now: number) {
       return
     }
     isDrawing.value = true
-    if (!coarsePointer || !lastEmit || now - lastEmit >= 40) {
+    if (!coarsePointer || !lastEmit || now - lastEmit >= 66) {
       displayProgress.value = target * f
       lastEmit = now
     }
@@ -96,7 +99,14 @@ function tick(now: number) {
     return
   }
 
-  const target = props.progress.overall
+  if (faded.value) {
+    isDrawing.value = false
+    lastTick = 0
+    lastEmit = 0
+    return
+  }
+
+  const target = liveProgress.value.overall
   const dt = lastTick ? Math.min(0.1, Math.max(0, (now - lastTick) / 1000)) : 1 / 60
   lastTick = now
   const diff = target - displayProgress.value
@@ -109,7 +119,7 @@ function tick(now: number) {
   }
   const alpha = 1 - Math.exp(-8 * dt)
   const nextValue = displayProgress.value + diff * alpha
-  if (!coarsePointer || !lastEmit || now - lastEmit >= 40 || Math.abs(target - nextValue) < 0.00035) {
+  if (!coarsePointer || !lastEmit || now - lastEmit >= 66 || Math.abs(target - nextValue) < 0.00035) {
     displayProgress.value = nextValue
     lastEmit = now
   }
@@ -121,11 +131,11 @@ function replayWritten() {
   if (!interactive.value)
     return
   if (props.reduced) {
-    snapTo(props.progress.overall)
+    snapTo(liveProgress.value.overall)
     return
   }
   stopLoop()
-  replayTarget = props.progress.overall
+  replayTarget = liveProgress.value.overall
   replayDurationMs = Math.max(950, replayTarget * 4200)
   replayStartAt = performance.now()
   displayProgress.value = 0
@@ -134,7 +144,7 @@ function replayWritten() {
   ensureLoop()
 }
 
-watch(() => props.progress.overall, (next) => {
+function applyTarget(next: number) {
   if (props.snap || props.reduced) {
     snapTo(next)
     return
@@ -145,15 +155,28 @@ watch(() => props.progress.overall, (next) => {
     snapTo(next)
     return
   }
-  if (next - displayProgress.value >= 0.00035) {
+  if (next - displayProgress.value >= 0.00035 && !faded.value) {
     isDrawing.value = true
     ensureLoop()
   }
+}
+
+watch(() => props.progress, (next) => {
+  liveProgress.value = next
+  applyTarget(next.overall)
+})
+
+watch(() => props.visibility, (next) => {
+  liveVisibility.value = next
+  if (next <= 0.02)
+    stopLoop()
+  else if (!isReplaying.value && liveProgress.value.overall - displayProgress.value >= 0.00035)
+    ensureLoop()
 })
 
 watch(() => props.reduced, (value) => {
   if (value)
-    snapTo(props.progress.overall)
+    snapTo(liveProgress.value.overall)
 })
 
 watch(() => props.replaySeq, () => {
@@ -162,8 +185,33 @@ watch(() => props.replaySeq, () => {
 })
 
 watch(() => props.resetSeq, () => {
-  snapTo(props.progress.overall)
+  snapTo(liveProgress.value.overall)
 })
+
+function syncLive(furthest: number, phase: Phase, visibility: number) {
+  const prevVis = liveVisibility.value
+  if (Math.abs(visibility - prevVis) >= 0.005 || visibility === 0 || visibility === 1)
+    liveVisibility.value = visibility
+  if (visibility <= 0.02) {
+    stopLoop()
+    return
+  }
+  const prev = liveProgress.value
+  const next = titleProgressAt(furthest, phase)
+  const changed = Math.abs(next.overall - prev.overall) >= 0.0005
+    || next.started !== prev.started
+    || next.complete !== prev.complete
+    || next.plane !== prev.plane
+    || next.seal !== prev.seal
+    || next.writtenCount !== prev.writtenCount
+  if (changed) {
+    liveProgress.value = next
+    applyTarget(next.overall)
+  }
+  else if (prevVis <= 0.02 && !isReplaying.value && next.overall - displayProgress.value >= 0.00035) {
+    ensureLoop()
+  }
+}
 
 const charViews = computed<CharView[]>(() => {
   const localChars = charProgressFromOverall(displayProgress.value)
@@ -193,9 +241,9 @@ const charViews = computed<CharView[]>(() => {
 })
 
 const triggerLabel = computed(() => {
-  if (!props.progress.started)
+  if (!liveProgress.value.started)
     return '云游记题字（随脚步落墨）'
-  const written = titleGlyphs.filter(glyph => props.progress.chars[glyph.id] > 0.01).map(glyph => glyph.char).join('')
+  const written = titleGlyphs.filter(glyph => liveProgress.value.chars[glyph.id] > 0.01).map(glyph => glyph.char).join('')
   return `${written || '云游记'} · 点击重看毛笔书写`
 })
 
@@ -208,7 +256,7 @@ function getPlaneTargetRect() {
   return { left: r.left, top: r.top, width: r.width, height: r.height }
 }
 
-defineExpose({ getPlaneTargetRect })
+defineExpose({ getPlaneTargetRect, syncLive })
 
 onUnmounted(() => {
   unmounted = true
@@ -219,8 +267,8 @@ onUnmounted(() => {
 <template>
   <span
     class="title-calligraphy"
-    :class="{ 'is-complete': progress.complete, 'is-faded': faded }"
-    :style="{ opacity: visibility }"
+    :class="{ 'is-complete': liveProgress.complete, 'is-faded': faded }"
+    :style="{ opacity: liveVisibility }"
     :aria-hidden="faded ? 'true' : undefined"
   >
     <button
@@ -302,8 +350,8 @@ onUnmounted(() => {
       </span>
     </button>
 
-    <span class="seal-slot" :class="{ 'is-stamped': progress.seal }">
-      <span v-if="!progress.seal" class="seal-placeholder" aria-hidden="true" />
+    <span class="seal-slot" :class="{ 'is-stamped': liveProgress.seal }">
+      <span v-if="!liveProgress.seal" class="seal-placeholder" aria-hidden="true" />
       <UnfinishedSeal
         v-else
         variant="sky"
@@ -316,7 +364,7 @@ onUnmounted(() => {
     <svg
       ref="contrailEl"
       class="title-contrail"
-      :class="{ 'is-drawn': progress.plane, 'is-instant': snap || reduced }"
+      :class="{ 'is-drawn': liveProgress.plane, 'is-instant': snap || reduced }"
       viewBox="0 0 216 91"
       aria-hidden="true"
     >
@@ -398,6 +446,7 @@ onUnmounted(() => {
   width: var(--cell);
   height: var(--cell);
   flex: none;
+  contain: layout style;
 }
 
 .char-cell svg {

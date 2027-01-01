@@ -11,7 +11,7 @@ const blue = '#398de4'
 const ink = '#244462'
 const pearl = '#fffcf3'
 
-export function emblem(m: Models, stage: Group, map: Texture, y: number, z: number, size: number, alphaToCoverage = true) {
+export function emblem(m: Models, stage: Group, map: Texture, y: number, z: number, size: number, alphaToCoverage = m.quality.alphaToCoverage) {
   const material = new MeshBasicMaterial({ map, alphaTest: 0.36, alphaToCoverage })
   const sign = m.mesh(stage, new PlaneGeometry(size, size), material, [0, y, z])
   sign.castShadow = false

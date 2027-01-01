@@ -3,6 +3,7 @@ import type { Journey } from '../game/journey'
 import type { Models } from './models'
 import { Color, CylinderGeometry, ExtrudeGeometry, MeshBasicMaterial, Shape } from 'three'
 import { smooth } from '../game/level'
+import { mergeStaticMeshesByMaterial } from './batch'
 import { colorGeometryGradient, shinyMaterial, trim, eggTurn as turn } from './eggMaterial'
 import { group } from './models'
 import { panel, starGeometry } from './parts'
@@ -79,6 +80,7 @@ function buildCodexEmblem(m: Models, parent: Group) {
   m.beam(mark, promptMat, [-0.068, 0.046, 0.05], [-0.016, 0.004, 0.05], 0.011)
   m.beam(mark, promptMat, [-0.068, -0.038, 0.05], [-0.016, 0.004, 0.05], 0.011)
   m.box(mark, promptMat, [0.038, -0.038, 0.05], [0.072, 0.02, 0.01], 0.004)
+  mergeStaticMeshesByMaterial(mark)
   trim(mark, true)
   return {
     node: mark,
@@ -98,7 +100,9 @@ function buildClaudeEmblem(m: Models, parent: Group) {
     roughness: 0.38,
     metalness: 0.06,
   }, m.mobile)
-  m.mesh(mark, new CylinderGeometry(0.068, 0.068, 0.052, 20), burstMat, [0, 0, 0]).rotation.x = Math.PI / 2
+  const center = m.mesh(mark, new CylinderGeometry(0.068, 0.068, 0.052, 20), burstMat, [0, 0, 0])
+  center.rotation.x = Math.PI / 2
+  center.userData.ownedGeo = true
   m.ball(mark, '#f0a384', [0, 0, 0.024], [0.036, 0.036, 0.016])
   const rayOffsets = [0.02, -0.05, 0.06, -0.03, 0.04, -0.06, 0.01, -0.04, 0.05, -0.02, 0.04, -0.05]
   for (let i = 0; i < 12; i++) {
@@ -112,7 +116,9 @@ function buildClaudeEmblem(m: Models, parent: Group) {
       [0, 0, -0.022],
     )
     ray.rotation.z = a
+    ray.userData.ownedGeo = true
   }
+  mergeStaticMeshesByMaterial(mark)
   trim(mark, true)
   return {
     node: mark,

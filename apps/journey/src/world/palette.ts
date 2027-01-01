@@ -97,6 +97,11 @@ export const paintShader = `
 
   float paintMask(vec3 p) {
     if (uBurst >= 1.0) return 1.0;
+    if (uBurst <= 0.0 && uPlaneWake <= 0.0) {
+      float reach = min(uRight - p.x, p.x - uLeft) + 0.38 * uBeat;
+      if (reach > 2.0 && abs(p.z) < 4.0) return 1.0;
+      if (reach < -2.0 || abs(p.z) > 8.0) return 0.0;
+    }
     float brush = 0.29 * sin(p.y * 2.1 + p.z * 0.8 + uTime * 0.65)
                 + 0.15 * cos(p.x * 1.8 - p.y * 4.7 + p.z * 2.4 - uTime * 0.41)
                 + 0.065 * sin(p.y * 12.0 + p.z * 6.0 + p.x * 3.0);
@@ -149,7 +154,7 @@ const fragment = `
         float luma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
         float tooth = sin(dot(vBloomWorld.xy * 18.0, vec2(12.9898, 78.233)));
         vec3 ink = vec3(0.088, 0.094, 0.105) + 0.87 * luma + 0.014 * tooth;
-        gl_FragColor.rgb = wetPaint(ink, gl_FragColor.rgb, colorMask);
+        gl_FragColor.rgb = colorMask <= 0.001 ? ink : wetPaint(ink, gl_FragColor.rgb, colorMask);
       }
     }
   }
@@ -230,6 +235,19 @@ function createSceneryPatcher(root: Group, trail: Group, meadow: Group, uniforms
           restore.push(() => {
             object.material = original
           })
+        }
+        const extras = object.userData.extraMaterials as Material[] | undefined
+        if (extras) {
+          for (let i = 0; i < extras.length; i++) {
+            const origExtra = extras[i]
+            const patchedExtra = patch(origExtra)
+            if (patchedExtra !== origExtra) {
+              extras[i] = patchedExtra
+              restore.push(() => {
+                extras[i] = origExtra
+              })
+            }
+          }
         }
         patchedMeshes.add(object)
       }

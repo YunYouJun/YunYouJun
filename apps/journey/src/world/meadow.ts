@@ -9,6 +9,7 @@ import { Garden } from './art'
 import { makeWorldlineClockwork } from './clockwork'
 import { makeDivergenceMeter } from './divergenceMeter'
 import { buildMyHomeExterior } from './homeExterior'
+import { freezeStaticSubtree } from './matrixUpdate'
 import { makeMeadowAtmosphere } from './meadowAtmosphere'
 import { makeMeadowDecor, meadowDecorSpots } from './meadowDecor'
 import { makeMeadowRelief } from './meadowRelief'
@@ -286,7 +287,9 @@ function clearance(x: number, z: number, dx: number, dz: number, w: number, d: n
 }
 
 function fadeSurface(building: Group, exclude?: Object3D) {
-  const surface = new MeshLambertMaterial({ vertexColors: true, alphaHash: true })
+  const opaque = new MeshLambertMaterial({ vertexColors: true })
+  const fade = new MeshLambertMaterial({ vertexColors: true, alphaHash: true })
+  const solidMeshes: Mesh[] = []
   const preserved = new Map<Material, number>()
   const walk = (node: Object3D) => {
     if (node === exclude)
@@ -298,15 +301,27 @@ function fadeSurface(building: Group, exclude?: Object3D) {
           preserved.set(node.material, node.material.opacity)
       }
       else {
-        node.material = surface
+        node.material = opaque
+        solidMeshes.push(node)
       }
     }
     for (const child of node.children)
       walk(child)
   }
   walk(building)
+  if (solidMeshes.length > 0)
+    solidMeshes[0].userData.extraMaterials = [fade]
+  let isFading = false
   return (alpha: number) => {
-    surface.opacity = alpha
+    const shouldFade = alpha < 0.99
+    if (shouldFade !== isFading) {
+      const nextMat = shouldFade ? fade : opaque
+      for (const mesh of solidMeshes)
+        mesh.material = nextMat
+      isFading = shouldFade
+    }
+    if (shouldFade)
+      fade.opacity = alpha
     for (const [material, baseOpacity] of preserved)
       material.opacity = baseOpacity * alpha
   }
@@ -343,11 +358,18 @@ function cottageOccluder(building: Group, eaves: Group) {
 }
 
 function occluder(building: Group, radius: number) {
-  const surface = new MeshLambertMaterial({ vertexColors: true, alphaHash: true })
+  const opaque = new MeshLambertMaterial({ vertexColors: true })
+  const fade = new MeshLambertMaterial({ vertexColors: true, alphaHash: true })
+  const meshes: Mesh[] = []
   building.traverse((part) => {
-    if (part instanceof Mesh)
-      part.material = surface
+    if (part instanceof Mesh) {
+      part.material = opaque
+      meshes.push(part)
+    }
   })
+  if (meshes.length > 0)
+    meshes[0].userData.extraMaterials = [fade]
+  let isFading = false
   return (game: Journey, eye: Vector3) => {
     const dx = eye.x - game.x
     const dz = eye.z - game.z
@@ -355,8 +377,17 @@ function occluder(building: Group, radius: number) {
     const z = building.position.z - game.z
     const t = clamp((x * dx + z * dz) / (dx * dx + dz * dz))
     const distance = Math.hypot(x - dx * t, z - dz * t)
-    surface.opacity = 1 - smooth(t * 6) * (1 - smooth((distance - radius) / 1.12))
-    building.visible = surface.opacity > 0.01
+    const alpha = 1 - smooth(t * 6) * (1 - smooth((distance - radius) / 1.12))
+    const shouldFade = alpha < 0.99
+    if (shouldFade !== isFading) {
+      const nextMat = shouldFade ? fade : opaque
+      for (const mesh of meshes)
+        mesh.material = nextMat
+      isFading = shouldFade
+    }
+    if (shouldFade)
+      fade.opacity = alpha
+    building.visible = alpha > 0.01
   }
 }
 
@@ -373,6 +404,12 @@ export function makeMeadow(m: Models, root: Group, art: Art, quality: QualityPro
   padRoot.rotation.y = cottageBounds.yaw
   padRoot.scale.setScalar(1.12)
   const animateYardPad = buildYunPadDiorama(m, padRoot)
+  if (quality.mobile) {
+    padRoot.traverse((child) => {
+      if (child instanceof Mesh)
+        child.castShadow = false
+    })
+  }
   const yardAiCharms = (
     [
       ['codex', 66.5, 7.7, 0.25],
@@ -382,11 +419,19 @@ export function makeMeadow(m: Models, root: Group, art: Art, quality: QualityPro
   ).map(([kind, x, z, yaw]) => {
     const holder = group(root, x, ground(x, z), z)
     holder.rotation.y = yaw
-    return buildAiGrassCharm(m, holder, kind, 0.68)
+    const animate = buildAiGrassCharm(m, holder, kind, 0.68)
+    if (quality.mobile) {
+      holder.traverse((child) => {
+        if (child instanceof Mesh)
+          child.castShadow = false
+      })
+    }
+    return animate
   })
   const tower = group(root, mill.x, ground(mill.x, mill.z), mill.z)
   tower.scale.setScalar(0.74)
   const sails = windmill(m, tower)
+  sails.userData.dynamic = true
   const showHome = cottageOccluder(farm, roof)
   const showMill = occluder(tower, 1.88)
 
@@ -511,7 +556,33 @@ export function makeMeadow(m: Models, root: Group, art: Art, quality: QualityPro
   const animateMeadowTodo = buildYunTodoStand(m, todoTop)
   m.batch(todoTop)
   const todoCharm = group(meadowTodoGroup, 0, 1.82, 0.05)
+  todoCharm.userData.dynamic = true
   const todoIcon = buildYunTodoGlassIcon(m, todoCharm, 0.28)
+  if (quality.mobile) {
+    meadowTodoGroup.traverse((child) => {
+      if (child instanceof Mesh)
+        child.castShadow = false
+    })
+  }
+  const nightHalos = farm.getObjectByName('MyHomeNightHalos')
+  if (nightHalos) {
+    nightHalos.traverse((child) => {
+      child.userData.dynamic = true
+    })
+  }
+  root.updateMatrixWorld(true)
+  for (const name of ['MeadowRelief', 'MeadowAtmosphere', 'MeadowDecor', 'Worldlines', 'WorldlineClockwork', 'DivergenceMeter']) {
+    const node = root.getObjectByName(name)
+    if (node)
+      freezeStaticSubtree(node)
+  }
+  freezeStaticSubtree(farm)
+  freezeStaticSubtree(tower)
+  freezeStaticSubtree(rocks)
+  for (const child of root.children) {
+    if (child instanceof Mesh)
+      child.matrixAutoUpdate = false
+  }
   return (t: number, game: Journey, eye: Vector3, reveal = smooth(game.turn / 0.69), reduced = false) => {
     animateYardPad(0, t, game)
     for (const animateCharm of yardAiCharms)

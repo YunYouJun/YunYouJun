@@ -195,6 +195,39 @@ svg {
   transform: translate(0.12em, -0.18em);
 }
 
+.memory-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45em;
+  margin-top: 0.48em;
+}
+
+.memory-chip-link {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2em 0.68em;
+  border-radius: 999px;
+  font-size: clamp(12px, 0.96 * var(--u), 15px);
+  font-weight: 600;
+  color: #ffe99e;
+  background: #ffffff18;
+  border: 1px solid #ffe99e48;
+  text-decoration: none;
+  transition:
+    background-color 0.16s,
+    border-color 0.16s,
+    color 0.16s,
+    transform 0.16s;
+}
+
+.memory-chip-link:hover {
+  background: #ffffff2b;
+  border-color: #ffe99e99;
+  color: #fff6d1;
+  transform: translateY(-1px);
+}
+
 .memory p,
 .postcard p {
   font-size: clamp(15px, 1.39 * var(--u), 36px);
@@ -589,10 +622,12 @@ svg {
   position: fixed;
   left: 0;
   top: 0;
-  transform: translate3d(var(--ax, -999px), var(--ay, -999px), 0) translate(-50%, -100%);
+  transform: translate3d(-999px, -999px, 0) translate(-50%, -100%);
   opacity: 0;
   pointer-events: none;
   z-index: 4;
+  contain: layout style;
+  will-change: transform;
   transition: opacity 0.16s ease;
 }
 
@@ -890,10 +925,12 @@ dialog::backdrop {
   position: fixed;
   left: 0;
   top: 0;
-  transform: translate3d(var(--ax, -999px), var(--ay, -999px), 0) translate(-50%, -100%);
+  transform: translate3d(-999px, -999px, 0) translate(-50%, -100%);
   opacity: 0;
   pointer-events: none;
   z-index: 4;
+  contain: layout style;
+  will-change: transform;
   display: inline-flex;
   align-items: center;
   gap: 0.42em;
@@ -927,10 +964,12 @@ dialog::backdrop {
   position: fixed;
   left: 0;
   top: 0;
-  transform: translate3d(var(--ax, -999px), var(--ay, -999px), 0) translate(-50%, -100%);
+  transform: translate3d(-999px, -999px, 0) translate(-50%, -100%);
   opacity: 0;
   pointer-events: none;
   z-index: 4;
+  contain: layout style;
+  will-change: transform;
   transition: opacity 0.18s ease;
 }
 
@@ -1015,16 +1054,53 @@ dialog::backdrop {
     0 0 0 2px #ffe38f44;
 }
 
-[data-night='1'] .speech-cloud__body {
+[data-night='1'] .speech-cloud .speech-cloud__body {
   background: #0e2748eb;
   border-color: #8cc9ff4d;
   color: #eef7ff;
   box-shadow: 0 12px 28px #020b186b;
 }
 
-[data-night='1'] .speech-cloud__body::after {
+[data-night='1'] .speech-cloud .speech-cloud__body::after {
   border-right-color: #8cc9ff4d;
   border-bottom-color: #8cc9ff4d;
+}
+
+[data-night='1'] .speech-cloud.form-xiaoyun .speech-cloud__body {
+  background: #0f2c4feb;
+  border-color: #6bc4ff7a;
+  color: #eef7ff;
+}
+
+[data-night='1'] .speech-cloud.form-xiaoyun .speech-cloud__body::after {
+  border-right-color: #6bc4ff7a;
+  border-bottom-color: #6bc4ff7a;
+}
+
+[data-night='1'] .speech-cloud.form-cloud .speech-cloud__body {
+  background: #123154f0;
+  border-color: #9be0ff8f;
+  color: #f2f9ff;
+  box-shadow:
+    0 12px 28px #020b1870,
+    0 0 0 3px #6bc4ff2e;
+}
+
+[data-night='1'] .speech-cloud.form-cloud .speech-cloud__body::after {
+  border-right-color: #9be0ff8f;
+  border-bottom-color: #9be0ff8f;
+}
+
+[data-night='1'] .speech-cloud.is-worldline .speech-cloud__body {
+  background: linear-gradient(135deg, #102a4aeb, #1b4670e0);
+  border-color: #ffe38f70;
+  color: #eef7ff;
+}
+
+[data-night='1'] .speech-cloud.is-worldline .speech-cloud__body::after {
+  background: #173c61e8;
+  border-right-color: #ffe38f70;
+  border-bottom-color: #ffe38f70;
 }
 
 .speech-cloud__head {
@@ -1628,6 +1704,17 @@ dialog.pause-dialog {
   background: #ffecb2;
 }
 
+.card-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45em;
+  margin-top: 0.55em;
+}
+
+.card-links .video-link {
+  margin-top: 0;
+}
+
 .city-banner {
   position: absolute;
   top: max(18px, var(--top));
@@ -1920,6 +2007,7 @@ dialog.pause-dialog {
     aspect-ratio: 1;
     border-radius: 50%;
     background: #fffe;
+    will-change: transform;
   }
 
   .touch-hint {

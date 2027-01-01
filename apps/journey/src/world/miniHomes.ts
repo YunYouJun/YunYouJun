@@ -4,6 +4,7 @@ import type { InteractableId } from '../game/level'
 import type { Models } from './models'
 import { MeshBasicMaterial, TorusGeometry } from 'three'
 import { floorAt, propsX } from '../game/level'
+import { mergeStaticMeshesByMaterial } from './batch'
 import { inTrailRange } from './cull'
 import { group } from './models'
 
@@ -83,10 +84,13 @@ export function makeMiniHomes(m: Models, scene: Group) {
     // Floating golden house key hovering over the diorama.
     const key = group(root, 0, 1.8, 0)
     const goldMat = new MeshBasicMaterial({ color: '#ffd55a' })
-    m.mesh(key, new TorusGeometry(0.065, 0.018, 6, 16), goldMat, [-0.06, 0, 0]).castShadow = false
+    const keyRing = m.mesh(key, new TorusGeometry(0.065, 0.018, 6, 16), goldMat, [-0.06, 0, 0])
+    keyRing.castShadow = false
+    keyRing.userData.ownedGeo = true
     m.box(key, goldMat, [0.06, 0, 0], [0.14, 0.026, 0.024]).castShadow = false
     m.box(key, goldMat, [0.11, -0.025, 0], [0.022, 0.04, 0.022]).castShadow = false
     m.box(key, goldMat, [0.075, -0.02, 0], [0.02, 0.03, 0.022]).castShadow = false
+    mergeStaticMeshesByMaterial(key)
 
     return { root, spec, room, key, glassMat, baseColor: spec.windowColor }
   })

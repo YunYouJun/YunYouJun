@@ -36,7 +36,7 @@ export function resolveEggDisplay(
     return { mode: 'card', category: 'divergence', stamp: '世界线观测' }
   if (eggId === 'arctic' || eggId === 'pullShark' || eggId === 'starstruck')
     return { mode: 'card', category: 'achievement', stamp: 'GitHub 成就' }
-  if (egg.href)
+  if (egg.href || egg.links?.length)
     return { mode: 'card', category: 'story', stamp: '云游明信片' }
   if ([...egg.text].length > 46)
     return { mode: 'card', category: 'story', stamp: '旅途手记' }

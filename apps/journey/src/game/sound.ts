@@ -143,7 +143,54 @@ export class Sounds {
   private suspendTimer?: TimerHandle
   private paused = false
   private silent = false
+  private lastTrailBgmDesired = false
   musicMuted = false
+
+  get ready(): boolean {
+    if (this.silent || this.paused || this.suspendTimer !== undefined)
+      return false
+    if (!this.context || !this.master || this.context.state !== 'running')
+      return false
+    if (this.musicMuted)
+      return true
+    if (!this.music)
+      return false
+    if (this.trailBgm?.active && this.lastTrailBgmDesired && !this.trailBgm.playback.playing)
+      return false
+    return true
+  }
+
+  unlockGesture(game: Journey) {
+    if (this.ready)
+      return
+    this.unlock()
+    const ctx = this.context
+    if (!ctx || !this.master || this.paused || this.silent || this.musicMuted)
+      return
+    const wantTrailBgm = game.phase === 'trail' || (game.phase === 'turn' && game.returning && game.turn < 0.45)
+    if (!wantTrailBgm || !this.canUseTrailBgm(ctx))
+      return
+    if (!this.trailBgm) {
+      const url = resolveTrailBgmUrl()
+      if (url) {
+        this.trailBgm = new TrailBgm(ctx, this.master, url)
+        this.trailBgmUrl = url
+      }
+    }
+    if (!this.trailBgm?.active)
+      return
+    this.lastTrailBgmDesired = true
+    const edgeProximity = game.phase === 'trail'
+      ? (game.atEdge ? 1 : Math.max(0, Math.min(1, (6 - (stations.threshold - game.x)) / 6)))
+      : 0
+    this.trailBgm.sync({
+      active: true,
+      muted: this.musicMuted,
+      edgeProximity,
+      reading: this.readingMode,
+      voice: this.voiceDuck,
+    })
+  }
 
   get muted() {
     return this.silent
@@ -305,6 +352,7 @@ export class Sounds {
     }
     const useTrailBgm = Boolean(this.trailBgm?.active)
       && (game.phase === 'trail' || (game.phase === 'turn' && game.returning && game.turn < 0.45))
+    this.lastTrailBgmDesired = useTrailBgm
     if (this.trailBgm) {
       const edgeProximity = game.phase === 'trail'
         ? (game.atEdge ? 1 : Math.max(0, Math.min(1, (6 - (stations.threshold - game.x)) / 6)))
@@ -387,8 +435,13 @@ export class Sounds {
     if (!this.noise) {
       this.noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate)
       const data = this.noise.getChannelData(0)
-      for (let i = 0; i < data.length; i++)
-        data[i] = Math.random() * 2 - 1
+      let seed = 0x12345678
+      for (let i = 0; i < data.length; i++) {
+        seed ^= seed << 13
+        seed ^= seed >>> 17
+        seed ^= seed << 5
+        data[i] = ((seed >>> 0) / 0x80000000) - 1
+      }
     }
     return this.noise
   }

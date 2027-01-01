@@ -302,7 +302,7 @@ class FakeAudioContext {
   mediaSources: FakeNode[] = []
   filters: FakeFilterNode[] = []
   compressors: FakeCompressorNode[] = []
-  buffers: { length: number }[] = []
+  buffers: { length: number, getChannelData: (channel?: number) => Float32Array }[] = []
   suspendCount = 0
   resumeCount = 0
   closed = false
@@ -966,4 +966,60 @@ test('Sounds.getLyricPlayback tracks trail, erhu fade, turn climax, mute/pause, 
   finally {
     globalThis.fetch = prevFetch
   }
+})
+
+test('Sounds.ready and unlockGesture handle deferred Music init, pending suspend cancellation, rejected play retry, unmute, and fast PRNG noise', async () => {
+  await withFakeAudioContext(getCtx => withFakeAudio(async (getAudios) => {
+    const sounds = new Sounds()
+    const game = new Journey()
+    assert.equal(sounds.ready, false)
+
+    // First gesture creates context and triggers TrailBgm play without allocating Music/noiseBuffer synchronously.
+    sounds.unlockGesture(game)
+    const ctx = getCtx()
+    assert.equal(ctx.buffers.length, 0)
+    const audio = getAudios()[0]
+    assert.ok(audio)
+    assert.equal(audio.paused, false)
+    assert.equal(sounds.ready, false)
+
+    // Next sync lazily initializes Music and the 3s noise buffer with finite values in [-1, 1].
+    sounds.sync(game)
+    assert.equal(ctx.buffers.length, 1)
+    assert.equal(ctx.buffers[0].length, ctx.sampleRate * 3)
+    const sampleData = ctx.buffers[0].getChannelData(0)
+    let minVal = Infinity
+    let maxVal = -Infinity
+    for (let i = 0; i < 1024; i++) {
+      const v = sampleData[i]
+      assert.ok(Number.isFinite(v) && v >= -1 && v <= 1)
+      minVal = Math.min(minVal, v)
+      maxVal = Math.max(maxVal, v)
+    }
+    assert.ok(maxVal - minVal > 1.5, 'expected non-constant pseudo-random noise')
+    assert.equal(sounds.ready, true)
+
+    // Rapid pause -> unlockGesture within the 120ms suspend window cancels suspension and restores gain.
+    sounds.pause()
+    assert.equal(sounds.ready, false)
+    sounds.unlockGesture(game)
+    assert.equal(sounds.ready, true)
+    assert.equal(ctx.state, 'running')
+
+    // Rejected TrailBgm play keeps ready false until a subsequent gesture retries playback.
+    audio.pause()
+    assert.equal(sounds.ready, false)
+    sounds.unlockGesture(game)
+    assert.equal(audio.paused, false)
+    assert.equal(sounds.ready, true)
+
+    // Mute -> unmute -> unlockGesture restores readiness cleanly.
+    sounds.muted = true
+    assert.equal(sounds.ready, false)
+    sounds.muted = false
+    sounds.unlockGesture(game)
+    assert.equal(sounds.ready, true)
+
+    sounds.dispose()
+  }))
 })

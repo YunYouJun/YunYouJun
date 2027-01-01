@@ -38,6 +38,11 @@ export function disposeWorld(root: Group, art: Art) {
         object.skeleton.dispose()
       for (const material of [object.material].flat())
         materials.add(material)
+      const extras = object.userData.extraMaterials as Material[] | undefined
+      if (extras) {
+        for (const extra of extras)
+          materials.add(extra)
+      }
     }
   })
   materials.forEach(m => m.dispose())

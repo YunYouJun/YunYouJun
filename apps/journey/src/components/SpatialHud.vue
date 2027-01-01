@@ -2,7 +2,8 @@
 import type { ComponentPublicInstance } from 'vue'
 import type { Form, Journey } from '../game/journey'
 import type { FrameAnchors, resolveEggDisplay } from '../game/screenLayout'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { resolveEggLinks } from '../game/level'
 import { layoutScreenPrompts, layoutWishRibbon } from '../game/screenLayout'
 
 const props = defineProps<{
@@ -18,11 +19,11 @@ const props = defineProps<{
   egg?: Journey['egg']
   eggDisplay: ReturnType<typeof resolveEggDisplay>
   eggPaused: boolean
-  eggProgress: number
+  eggProgress?: number
   showWish: boolean
   wishSeq: number
   wishText: string
-  wishProgress: number
+  wishProgress?: number
 }>()
 
 const emit = defineEmits<{
@@ -38,10 +39,13 @@ const emit = defineEmits<{
 
 const eggRingCircumference = 2 * Math.PI * 15
 const interactBtn = ref<HTMLButtonElement>()
+const eggLinks = computed(() => resolveEggLinks(props.egg))
 
 let interactAnchorEl: HTMLElement | null = null
 let speechAnchorEl: HTMLElement | null = null
 let wishAnchorEl: HTMLElement | null = null
+let eggRingEl: SVGCircleElement | null = null
+let lastEggProgress = -1
 const lastAnchors = {
   ix: -999,
   iy: -999,
@@ -54,16 +58,16 @@ const lastAnchors = {
   wReady: false,
 }
 
+function writeTransform(el: HTMLElement, x: number, y: number) {
+  el.style.transform = `translate3d(${Math.round(x * 10) / 10}px,${Math.round(y * 10) / 10}px,0) translate(-50%,-100%)`
+}
+
 function applyAnchorEl(el: HTMLElement | null, x: number, y: number, ready: boolean, prevX: number, prevY: number, prevReady: boolean) {
   if (!el)
     return false
   let wrote = false
-  if (!prevReady || Math.abs(x - prevX) >= 0.3) {
-    el.style.setProperty('--ax', `${Math.round(x * 10) / 10}px`)
-    wrote = true
-  }
-  if (!prevReady || Math.abs(y - prevY) >= 0.3) {
-    el.style.setProperty('--ay', `${Math.round(y * 10) / 10}px`)
+  if (!prevReady || Math.abs(x - prevX) >= 0.3 || Math.abs(y - prevY) >= 0.3) {
+    writeTransform(el, x, y)
     wrote = true
   }
   if (ready !== prevReady) {
@@ -75,11 +79,28 @@ function applyAnchorEl(el: HTMLElement | null, x: number, y: number, ready: bool
   return wrote
 }
 
+function bindEggRing(el: Element | ComponentPublicInstance | null) {
+  eggRingEl = el instanceof SVGCircleElement ? el : null
+  if (eggRingEl) {
+    const q = lastEggProgress >= 0 ? lastEggProgress : Math.round((props.eggProgress ?? 0) * 60) / 60
+    eggRingEl.style.strokeDashoffset = String(eggRingCircumference * (1 - q))
+  }
+}
+
+function setEggProgress(progress: number) {
+  const clamped = progress <= 0 ? 0 : progress >= 1 ? 1 : progress
+  const q = Math.round(clamped * 60) / 60
+  if (q === lastEggProgress)
+    return
+  lastEggProgress = q
+  if (eggRingEl)
+    eggRingEl.style.strokeDashoffset = String(eggRingCircumference * (1 - q))
+}
+
 function bindInteractAnchor(el: Element | ComponentPublicInstance | null) {
   interactAnchorEl = el instanceof HTMLElement ? el : null
   if (interactAnchorEl && lastAnchors.iReady) {
-    interactAnchorEl.style.setProperty('--ax', `${Math.round(lastAnchors.ix * 10) / 10}px`)
-    interactAnchorEl.style.setProperty('--ay', `${Math.round(lastAnchors.iy * 10) / 10}px`)
+    writeTransform(interactAnchorEl, lastAnchors.ix, lastAnchors.iy)
     interactAnchorEl.dataset.ready = '1'
   }
 }
@@ -87,8 +108,7 @@ function bindInteractAnchor(el: Element | ComponentPublicInstance | null) {
 function bindSpeechAnchor(el: Element | ComponentPublicInstance | null) {
   speechAnchorEl = el instanceof HTMLElement ? el : null
   if (speechAnchorEl && lastAnchors.hReady) {
-    speechAnchorEl.style.setProperty('--ax', `${Math.round(lastAnchors.hx * 10) / 10}px`)
-    speechAnchorEl.style.setProperty('--ay', `${Math.round(lastAnchors.hy * 10) / 10}px`)
+    writeTransform(speechAnchorEl, lastAnchors.hx, lastAnchors.hy)
     speechAnchorEl.dataset.ready = '1'
   }
 }
@@ -96,18 +116,17 @@ function bindSpeechAnchor(el: Element | ComponentPublicInstance | null) {
 function bindWishAnchor(el: Element | ComponentPublicInstance | null) {
   wishAnchorEl = el instanceof HTMLElement ? el : null
   if (wishAnchorEl && lastAnchors.wReady) {
-    wishAnchorEl.style.setProperty('--ax', `${Math.round(lastAnchors.wx * 10) / 10}px`)
-    wishAnchorEl.style.setProperty('--ay', `${Math.round(lastAnchors.wy * 10) / 10}px`)
+    writeTransform(wishAnchorEl, lastAnchors.wx, lastAnchors.wy)
     wishAnchorEl.dataset.ready = '1'
   }
 }
 
-function updateAnchors(anchors: FrameAnchors) {
+function updateAnchors(anchors: FrameAnchors, wishProgress = props.wishProgress ?? 0) {
   const hasInteract = props.showWorldInteract
   const hasBubble = props.showSpeechCloud
   const hasWish = props.showWish
   if (hasWish) {
-    const pos = layoutWishRibbon(anchors.wish, anchors.width, anchors.height, props.wishProgress)
+    const pos = layoutWishRibbon(anchors.wish, anchors.width, anchors.height, wishProgress)
     applyAnchorEl(wishAnchorEl, pos.x, pos.y, true, lastAnchors.wx, lastAnchors.wy, lastAnchors.wReady)
     lastAnchors.wx = pos.x
     lastAnchors.wy = pos.y
@@ -164,7 +183,7 @@ function focusInteract() {
   interactBtn.value?.focus({ preventScroll: true })
 }
 
-defineExpose({ updateAnchors, focusInteract })
+defineExpose({ updateAnchors, setEggProgress, focusInteract })
 </script>
 
 <template>
@@ -269,13 +288,14 @@ defineExpose({ updateAnchors, focusInteract })
           <svg viewBox="0 0 36 36" aria-hidden="true">
             <circle class="egg-close-track" cx="18" cy="18" r="15" />
             <circle
+              :ref="bindEggRing"
               class="egg-close-progress"
               cx="18"
               cy="18"
               r="15"
               transform="rotate(-90 18 18)"
               :stroke-dasharray="eggRingCircumference"
-              :stroke-dashoffset="eggRingCircumference * (1 - eggProgress)"
+              :stroke-dashoffset="eggRingCircumference * (1 - (eggProgress ?? 0))"
             />
             <path class="egg-close-cross" d="M13.5 13.5 22.5 22.5M22.5 13.5 13.5 22.5" />
             <path class="egg-close-plane" d="M11 16.75 25 12.75 19.5 23.25 16.5 20.25 14.5 22.25v-3.5Zm3.5 2 10.5-6-8.5 7.5" />
@@ -284,12 +304,14 @@ defineExpose({ updateAnchors, focusInteract })
       </div>
       <h3>{{ egg.title }}</h3>
       <p>{{ egg.text }}</p>
-      <a
-        v-if="egg.href" :href="egg.href" target="_blank" rel="noopener noreferrer"
-        class="video-link" @pointerdown.stop
-      >
-        {{ egg.hrefLabel ?? '查看详情 ↗' }}
-      </a>
+      <div v-if="eggLinks.length" class="card-links">
+        <a
+          v-for="link in eggLinks" :key="link.href" :href="link.href" target="_blank" rel="noopener noreferrer"
+          class="video-link" @pointerdown.stop
+        >
+          {{ link.label }}
+        </a>
+      </div>
     </div>
   </aside>
 </template>
