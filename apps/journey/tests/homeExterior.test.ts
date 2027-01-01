@@ -91,3 +91,40 @@ test('makeMeadow integrates my-home exterior with palette patching and camera oc
 
   palette.dispose()
 })
+
+test('my-home exterior links warm window glow, monitors, lamps, and lantern halos to night mode', () => {
+  const root = new Group()
+  const { house, update } = buildMyHomeExterior(new Models(), root)
+  const nightHalos = house.getObjectByName('MyHomeNightHalos')
+  assert.ok(nightHalos instanceof Group)
+
+  const emissiveMaterials = new Set<any>()
+  house.traverse((node) => {
+    if (
+      node instanceof Mesh
+      && node.userData.preserveMaterial
+      && node.material.emissive
+      && (node.material.emissive.r + node.material.emissive.g + node.material.emissive.b) > 0
+    ) {
+      emissiveMaterials.add(node.material)
+    }
+  })
+  assert.ok(emissiveMaterials.size >= 4, `expected 4 emissive material groups, got ${emissiveMaterials.size}`)
+
+  const game = new Journey()
+  update(1, game, true)
+  assert.equal(nightHalos.visible, false)
+  const dayLevels = [...emissiveMaterials].map(mat => mat.emissiveIntensity)
+
+  game.toggleNight(true)
+  update(1, game, true)
+  assert.equal(nightHalos.visible, true)
+  const nightLevels = [...emissiveMaterials].map(mat => mat.emissiveIntensity)
+  nightLevels.forEach((level, i) => assert.ok(level > dayLevels[i] + 0.4, `expected emissive boost at night, day=${dayLevels[i]} night=${level}`))
+
+  game.toggleNight(false)
+  update(2, game, true)
+  assert.equal(nightHalos.visible, false)
+  const resetLevels = [...emissiveMaterials].map(mat => mat.emissiveIntensity)
+  resetLevels.forEach((level, i) => assert.ok(Math.abs(level - dayLevels[i]) < 1e-6))
+})

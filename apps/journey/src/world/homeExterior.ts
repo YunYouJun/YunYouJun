@@ -1,10 +1,12 @@
 import type { Group } from 'three'
+import type { Journey } from '../game/journey'
 import type { Models } from './models'
 import {
   CanvasTexture,
   CylinderGeometry,
   DoubleSide,
   ExtrudeGeometry,
+  MathUtils,
   MeshLambertMaterial,
   PlaneGeometry,
   Shape,
@@ -12,7 +14,7 @@ import {
 } from 'three'
 import { cottageBounds } from '../game/level'
 import { group } from './models'
-import { acBody } from './parts'
+import { acBody, halo } from './parts'
 
 const plaster = '#f8efe0'
 const plasterDim = '#ede2cf'
@@ -29,7 +31,6 @@ const brass = '#dfa657'
 const sage = '#8fc4b2'
 const skyGlow = '#8ac4f5'
 const peachGlow = '#f7c9a8'
-const warmGlow = '#fff3b8'
 
 interface RailingOptions {
   xLeft: number
@@ -201,7 +202,7 @@ function addBalconyRailing(
   }
 }
 
-export function buildMyHomeExterior(m: Models, root: Group): { house: Group, roof: Group } {
+export function buildMyHomeExterior(m: Models, root: Group): { house: Group, roof: Group, update: (t: number, game: Journey, reduced?: boolean) => void } {
   const house = group(root)
   house.name = 'MyHomeExterior'
   house.rotation.y = cottageBounds.yaw
@@ -215,6 +216,10 @@ export function buildMyHomeExterior(m: Models, root: Group): { house: Group, roo
   const doorGlass = new MeshLambertMaterial({ color: '#c4ecff', transparent: true, opacity: 0.3, depthWrite: false })
   const bayGlass = new MeshLambertMaterial({ color: '#cceeff', transparent: true, opacity: 0.34, depthWrite: false })
   const windowGlass = new MeshLambertMaterial({ color: '#d8f1ff', transparent: true, opacity: 0.36, depthWrite: false, side: DoubleSide })
+  const warmWindowMat = new MeshLambertMaterial({ color: '#ffebb8', emissive: '#ffbe55', emissiveIntensity: 0.08, transparent: true, opacity: 1 })
+  const clerestoryMat = new MeshLambertMaterial({ color: '#fff3b8', emissive: '#ffc45e', emissiveIntensity: 0.12, transparent: true, opacity: 1 })
+  const monitorMat = new MeshLambertMaterial({ color: '#a8e4ff', emissive: '#58c4ff', emissiveIntensity: 0.16, transparent: true, opacity: 1 })
+  const lampMat = new MeshLambertMaterial({ color: '#ffeca8', emissive: '#ffb845', emissiveIntensity: 0.18, transparent: true, opacity: 1 })
 
   // 1. Stepped foundation plinth & 1F curved balcony slab
   makeSlab(m, house, makeFootprintShape(0), 0.46, stone, -0.24)
@@ -246,7 +251,7 @@ export function buildMyHomeExterior(m: Models, root: Group): { house: Group, roo
     m.box(house, oakTrim, [cx, 1.35, cz], [0.11, 2.22, 0.11], 0.02)
 
   // 1F living-room alcove interior: sage sofa, coffee table, chilled watermelon platter, warm pendant
-  m.box(house, '#fff5dc', [-0.01, 1.25, 0.78], [1.84, 1.94, 0.05])
+  preserveMesh(m.box(glassGroup, warmWindowMat, [-0.01, 1.25, 0.78], [1.84, 1.94, 0.05]))
   m.box(house, '#e8cfa6', [-0.01, 0.29, 1.02], [1.84, 0.04, 0.48])
   m.box(house, sage, [-0.32, 0.56, 0.92], [0.84, 0.38, 0.26], 0.06)
   m.box(house, '#fff6e6', [-0.52, 0.78, 0.87], [0.22, 0.22, 0.09], 0.03)
@@ -257,7 +262,7 @@ export function buildMyHomeExterior(m: Models, root: Group): { house: Group, roo
   m.ball(house, '#e85a4f', [0.18, 0.51, 1.06], [0.065, 0.036, 0.05])
   m.ball(house, '#5d9e59', [0.23, 0.5, 1.07], [0.05, 0.028, 0.04])
   m.beam(house, iron, [-0.04, 1.88, 1.02], [-0.04, 2.22, 1.02], 0.014)
-  m.ball(house, '#ffeca8', [-0.04, 1.8, 1.02], [0.135, 0.095, 0.135])
+  preserveMesh(m.ball(glassGroup, lampMat, [-0.04, 1.8, 1.02], [0.135, 0.095, 0.135]))
 
   // 1F walnut entry door, Fu diamond, mat & brass porch sconce
   m.box(house, walnut, [-1.72, 1.18, 1.25], [0.94, 1.88, 0.12], 0.03)
@@ -272,7 +277,7 @@ export function buildMyHomeExterior(m: Models, root: Group): { house: Group, roo
     m.box(house, '#efc48b', [-1.72 + i * 0.15, 0.28, 1.62], [0.05, 0.004, 0.28])
   m.beam(house, iron, [-2.22, 1.76, 1.23], [-2.22, 1.76, 1.4], 0.02)
   m.mesh(house, new CylinderGeometry(0.05, 0.095, 0.08, 12), iron, [-2.22, 1.7, 1.4])
-  m.ball(house, '#ffe28a', [-2.22, 1.6, 1.4], [0.075, 0.105, 0.075])
+  preserveMesh(m.ball(glassGroup, lampMat, [-2.22, 1.6, 1.4], [0.075, 0.105, 0.075]))
 
   // 1F sliding glass doors & curved balcony railing
   for (const mx of [-0.94, -0.32, 0.3, 0.92])
@@ -315,7 +320,7 @@ export function buildMyHomeExterior(m: Models, root: Group): { house: Group, roo
   m.box(house, slate, [1.72, 2.26, 1.47], [1.02, 0.06, 0.52], 0.02)
   for (const sx of [1.28, 2.16])
     m.box(house, plasterDim, [sx, 1.4, 1.46], [0.1, 1.46, 0.44], 0.02)
-  m.box(house, '#ffe5a2', [1.72, 1.4, 1.28], [0.78, 1.34, 0.06])
+  preserveMesh(m.box(glassGroup, warmWindowMat, [1.72, 1.4, 1.28], [0.78, 1.34, 0.06]))
   m.box(house, skyGlow, [1.72, 0.77, 1.47], [0.76, 0.15, 0.34], 0.04)
   m.box(house, iron, [1.72, 1.4, 1.67], [0.045, 1.46, 0.05])
   m.box(house, iron, [1.72, 0.69, 1.67], [0.84, 0.05, 0.06])
@@ -324,7 +329,7 @@ export function buildMyHomeExterior(m: Models, root: Group): { house: Group, roo
 
   // 1F East garden casement window & AC outdoor unit #1
   m.box(house, iron, [2.23, 1.42, -0.78], [0.045, 1.1, 0.88], 0.02)
-  m.box(house, '#ffe7a8', [2.255, 1.42, -0.78], [0.02, 0.96, 0.74])
+  preserveMesh(m.box(glassGroup, warmWindowMat, [2.255, 1.42, -0.78], [0.02, 0.96, 0.74]))
   m.box(house, oakTrim, [2.27, 0.85, -0.78], [0.12, 0.06, 0.96], 0.015)
   const ac1 = group(house, 2.34, 1.84, 0.62)
   ac1.rotation.y = Math.PI / 2
@@ -333,18 +338,18 @@ export function buildMyHomeExterior(m: Models, root: Group): { house: Group, roo
 
   // 1F West kitchen/bathroom windows & continuous downspout to 2F eaves
   m.box(house, iron, [-2.63, 1.38, 0.42], [0.045, 0.88, 0.78], 0.02)
-  m.box(house, '#ffe6a3', [-2.655, 1.38, 0.42], [0.02, 0.76, 0.66])
+  preserveMesh(m.box(glassGroup, warmWindowMat, [-2.655, 1.38, 0.42], [0.02, 0.76, 0.66]))
   m.box(house, sage, [-2.66, 0.92, 0.42], [0.1, 0.07, 0.86], 0.02)
   m.box(house, iron, [-2.63, 1.84, -0.52], [0.045, 0.5, 0.54], 0.02)
-  m.box(house, '#d6f0ff', [-2.655, 1.84, -0.52], [0.02, 0.38, 0.42])
+  preserveMesh(m.box(glassGroup, warmWindowMat, [-2.655, 1.84, -0.52], [0.02, 0.38, 0.42]))
   m.beam(house, iron, [-2.66, 0.24, 1.2], [-2.66, 2.48, 1.2], 0.036)
   m.beam(house, iron, [-2.4, 2.66, 1.08], [-2.4, 4.52, 1.08], 0.032)
 
   // 1F North rear garden window & tall stairwell vertical slit window linking 1F -> 2F
   m.box(house, iron, [0.15, 1.47, -1.69], [1.46, 1.02, 0.045], 0.02)
-  m.box(house, '#ffe8b0', [0.15, 1.47, -1.715], [1.34, 0.88, 0.02])
+  preserveMesh(m.box(glassGroup, warmWindowMat, [0.15, 1.47, -1.715], [1.34, 0.88, 0.02]))
   m.box(house, iron, [1.58, 2.5, -1.69], [0.46, 2.5, 0.045], 0.02)
-  m.box(house, '#ffe8b5', [1.58, 2.5, -1.715], [0.34, 2.36, 0.02])
+  preserveMesh(m.box(glassGroup, warmWindowMat, [1.58, 2.5, -1.715], [0.34, 2.36, 0.02]))
 
   // 3. Inter-floor slab, 2F cedar sun-terrace deck & "05 · 自己的小家" signboard
   makeSlab(m, house, makeCanopyShape(), 0.1, oak, 2.46)
@@ -361,7 +366,7 @@ export function buildMyHomeExterior(m: Models, root: Group): { house: Group, roo
 
   // Hanging globe lantern beneath the 1F balcony soffit
   m.beam(house, iron, [-0.08, 2.28, 1.66], [-0.08, 2.46, 1.66], 0.014)
-  m.ball(house, '#ffe694', [-0.08, 2.22, 1.66], [0.095, 0.09, 0.095])
+  preserveMesh(m.ball(glassGroup, lampMat, [-0.08, 2.22, 1.66], [0.095, 0.09, 0.095]))
 
   // Nameplate mounted cleanly on the inter-floor terrace front fascia
   m.box(house, walnut, [-1.72, 2.58, 2.19], [0.82, 0.26, 0.042], 0.015)
@@ -389,21 +394,21 @@ export function buildMyHomeExterior(m: Models, root: Group): { house: Group, roo
     m.box(house, cedar, [-2.26 + i * 0.165, 3.59, 1.14], [0.068, 1.74, 0.055], 0.012)
 
   // 2F recessed studio interior shadow-box: oak desk, glowing dual monitors, brass lamp & calligraphy bar
-  m.box(house, '#fff6de', [-0.14, 3.52, 0.7], [2.1, 1.56, 0.05])
+  preserveMesh(m.box(glassGroup, warmWindowMat, [-0.14, 3.52, 0.7], [2.1, 1.56, 0.05]))
   m.box(house, '#e8cfa6', [-0.14, 2.74, 0.9], [2.1, 0.04, 0.42])
   m.box(house, oak, [-0.12, 3.16, 0.88], [1.46, 0.07, 0.24], 0.018)
   for (const lx of [-0.76, 0.52])
     m.box(house, walnut, [lx, 2.95, 0.88], [0.06, 0.4, 0.2])
   // Dual glowing sky-blue monitors in the 2F studio
   m.box(house, iron, [-0.36, 3.44, 0.84], [0.46, 0.28, 0.04], 0.012)
-  m.box(house, '#a8e4ff', [-0.36, 3.44, 0.865], [0.4, 0.22, 0.02])
+  preserveMesh(m.box(glassGroup, monitorMat, [-0.36, 3.44, 0.865], [0.4, 0.22, 0.02]))
   m.box(house, iron, [0.18, 3.44, 0.84], [0.42, 0.28, 0.04], 0.012)
-  m.box(house, '#a8e4ff', [0.18, 3.44, 0.865], [0.36, 0.22, 0.02])
+  preserveMesh(m.box(glassGroup, monitorMat, [0.18, 3.44, 0.865], [0.36, 0.22, 0.02]))
   // Miniature calligraphy plaque above monitors & warm desk lamp
   m.box(house, walnut, [-0.1, 3.86, 0.74], [0.96, 0.24, 0.03], 0.01)
   m.box(house, '#fff8ea', [-0.1, 3.86, 0.758], [0.88, 0.18, 0.015])
   m.beam(house, brass, [-0.72, 3.2, 0.9], [-0.72, 3.46, 0.9], 0.014)
-  m.ball(house, '#ffeca8', [-0.72, 3.49, 0.9], [0.08, 0.065, 0.08])
+  preserveMesh(m.ball(glassGroup, lampMat, [-0.72, 3.49, 0.9], [0.08, 0.065, 0.08]))
 
   // 2F panoramic 3-panel sliding glass doors
   for (const mx of [-1.2, -0.49, 0.21, 0.92])
@@ -414,7 +419,7 @@ export function buildMyHomeExterior(m: Models, root: Group): { house: Group, roo
 
   // 2F right front window above 1F master bay window (warm glow seated cleanly in front of dark frame backing)
   m.box(house, iron, [1.64, 3.63, 1.115], [0.78, 1.22, 0.045], 0.02)
-  m.box(house, '#ffe8b5', [1.64, 3.63, 1.14], [0.68, 1.1, 0.02])
+  preserveMesh(m.box(glassGroup, warmWindowMat, [1.64, 3.63, 1.14], [0.68, 1.1, 0.02]))
   m.box(house, peachGlow, [1.64, 3.16, 1.15], [0.68, 0.12, 0.03])
   m.box(house, iron, [1.64, 3.63, 1.158], [0.036, 1.18, 0.024])
   preserveMesh(m.box(glassGroup, bayGlass, [1.64, 3.63, 1.152], [0.68, 1.1, 0.018]))
@@ -426,7 +431,7 @@ export function buildMyHomeExterior(m: Models, root: Group): { house: Group, roo
   m.box(house, slate, [2.41, 4.42, -0.76], [0.54, 0.055, 1.02], 0.02)
   for (const sz of [-1.2, -0.32])
     m.box(house, plasterDim, [2.4, 3.64, sz], [0.46, 1.28, 0.1], 0.02)
-  m.box(house, '#ffe4a6', [2.2, 3.64, -0.76], [0.06, 1.24, 0.78])
+  preserveMesh(m.box(glassGroup, warmWindowMat, [2.2, 3.64, -0.76], [0.06, 1.24, 0.78]))
   m.box(house, peachGlow, [2.41, 3.09, -0.76], [0.34, 0.15, 0.76], 0.04)
   m.box(house, iron, [2.63, 3.64, -0.76], [0.05, 1.28, 0.042])
   m.box(house, iron, [2.63, 3.02, -0.76], [0.06, 0.05, 0.84])
@@ -475,14 +480,14 @@ export function buildMyHomeExterior(m: Models, root: Group): { house: Group, roo
   // 2F warm brass sconce lantern
   m.beam(house, iron, [-1.32, 3.74, 1.12], [-1.32, 3.74, 1.28], 0.018)
   m.mesh(house, new CylinderGeometry(0.045, 0.085, 0.075, 12), iron, [-1.32, 3.68, 1.28])
-  m.ball(house, '#ffe28a', [-1.32, 3.59, 1.28], [0.068, 0.095, 0.068])
+  preserveMesh(m.ball(glassGroup, lampMat, [-1.32, 3.59, 1.28], [0.068, 0.095, 0.068]))
 
   // 2F West & North windows
   m.box(house, iron, [-2.37, 3.62, -0.18], [0.045, 1.0, 0.84], 0.02)
-  m.box(house, '#ffe8b5', [-2.395, 3.62, -0.18], [0.02, 0.88, 0.72])
+  preserveMesh(m.box(glassGroup, warmWindowMat, [-2.395, 3.62, -0.18], [0.02, 0.88, 0.72]))
   m.box(house, sage, [-2.4, 3.1, -0.18], [0.1, 0.07, 0.92], 0.02)
   m.box(house, iron, [0.0, 3.77, -1.63], [1.76, 0.78, 0.045], 0.02)
-  m.box(house, '#a7dcff', [0.0, 3.77, -1.655], [1.64, 0.64, 0.02])
+  preserveMesh(m.box(glassGroup, monitorMat, [0.0, 3.77, -1.655], [1.64, 0.64, 0.02]))
 
   // 5. Crowning modern Ghibli sheltering roof (y = 4.52 .. 5.96)
   const run = 3.54
@@ -505,7 +510,7 @@ export function buildMyHomeExterior(m: Models, root: Group): { house: Group, roo
 
   // Golden glowing front clerestory ribbon window beneath the high eaves
   m.box(roof, walnut, [-0.1, 4.9, 1.14], [3.96, 0.42, 0.08], 0.02)
-  m.box(roof, warmGlow, [-0.1, 4.9, 1.17], [3.76, 0.3, 0.035])
+  preserveMesh(m.box(roofGlassGroup, clerestoryMat, [-0.1, 4.9, 1.17], [3.76, 0.3, 0.035]))
   for (let i = -3; i <= 3; i++)
     m.box(roof, iron, [-0.1 + i * 0.54, 4.9, 1.185], [0.034, 0.32, 0.035])
 
@@ -523,7 +528,7 @@ export function buildMyHomeExterior(m: Models, root: Group): { house: Group, roo
 
   // Flush rooftop glass skylight above the studio loft
   m.box(deck, iron, [-0.22, 0.17, -0.04], [1.04, 0.1, 0.8], 0.02)
-  m.box(deck, '#a9dcff', [-0.22, 0.185, -0.04], [0.88, 0.05, 0.64])
+  preserveMesh(m.box(roofGlassGroup, monitorMat, [-0.32, 5.34, -0.23], [0.88, 0.03, 0.64])).rotation.x = -pitch
   preserveMesh(m.box(roofGlassGroup, windowGlass, [-0.32, 5.36, -0.23], [0.92, 0.03, 0.68])).rotation.x = -pitch
 
   // Tiny YunYouJun cloud weathervane perched cleanly on the upper right roof ridge
@@ -534,8 +539,50 @@ export function buildMyHomeExterior(m: Models, root: Group): { house: Group, roo
   m.ball(roof, '#fffdf8', [1.84, 5.88, 1.22], [0.072, 0.058, 0.058])
   m.box(roof, '#55b6ff', [1.95, 5.89, 1.22], [0.16, 0.032, 0.024], 0.01)
 
+  // Warm night lantern halos (visibility driven by nightBlend; opacity scaled cleanly by fadeSurface).
+  const nightHalos = group(glassGroup)
+  nightHalos.name = 'MyHomeNightHalos'
+  nightHalos.visible = false
+  const haloSpecs = [
+    [-2.22, 1.6, 1.44, 0.42],
+    [-0.08, 2.22, 1.7, 0.52],
+    [-1.32, 3.59, 1.32, 0.4],
+  ] as const
+  const haloDiscs = haloSpecs.map(([x, y, z, radius]) => {
+    const disc = halo(m, nightHalos, x, y, radius, '#ffc860')
+    disc.position.set(x, y, z)
+    disc.material.opacity = 0.44
+    disc.userData.keepColor = true
+    return preserveMesh(disc)
+  })
+
   m.batch(deck)
   m.batch(roof)
   m.batch(house)
-  return { house, roof }
+
+  let nightBlend = 0
+  let lastTime = 0
+  const update = (t: number, game: Journey, reduced = false) => {
+    const target = game.nightMode ? 1 : 0
+    if (reduced || game.time === 0 || t <= lastTime) {
+      nightBlend = target
+    }
+    else {
+      const dt = Math.min(0.1, t - lastTime)
+      nightBlend = MathUtils.damp(nightBlend, target, 4.2, dt)
+    }
+    lastTime = t
+    const breathe = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(t * 1.7)
+    warmWindowMat.emissiveIntensity = 0.08 + nightBlend * (0.64 + 0.1 * breathe)
+    clerestoryMat.emissiveIntensity = 0.12 + nightBlend * (0.72 + 0.1 * breathe)
+    monitorMat.emissiveIntensity = 0.16 + nightBlend * (0.72 + 0.12 * breathe)
+    lampMat.emissiveIntensity = 0.18 + nightBlend * (0.85 + 0.14 * breathe)
+    nightHalos.visible = nightBlend > 0.01
+    if (nightHalos.visible) {
+      const s = 0.35 + 0.65 * nightBlend * (0.94 + 0.06 * breathe)
+      for (const disc of haloDiscs)
+        disc.scale.setScalar(s)
+    }
+  }
+  return { house, roof, update }
 }

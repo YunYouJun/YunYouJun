@@ -325,7 +325,7 @@ export function makeMeadow(m: Models, root: Group, art: Art, quality: QualityPro
   const [home, mill, peach] = landmarks
   const farm = group(root, home.x, ground(home.x, home.z), home.z)
   farm.scale.setScalar(cottageBounds.scale)
-  const { roof } = buildMyHomeExterior(m, farm)
+  const { roof, update: updateHome } = buildMyHomeExterior(m, farm)
   const padRoot = group(root, 68.2, ground(68.2, 8.2), 8.2)
   padRoot.rotation.y = cottageBounds.yaw
   padRoot.scale.setScalar(1.12)
@@ -470,6 +470,7 @@ export function makeMeadow(m: Models, root: Group, art: Art, quality: QualityPro
     for (const animateCharm of yardAiCharms)
       animateCharm(0, t, game)
     showHome(game, eye)
+    updateHome(t, game, reduced)
     showMill(game, eye)
     breeze(t)
     updateClouds(reduced ? 0 : t, game, reveal, reduced)
