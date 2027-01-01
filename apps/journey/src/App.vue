@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Texture } from 'three'
-import type { Component, ComponentPublicInstance } from 'vue'
+import type { Component } from 'vue'
 import type { HairpinChoice } from './game/hairpins'
 import type { IntroPhase } from './game/intro'
 import type { Form, Phase } from './game/journey'
@@ -22,6 +22,7 @@ import JourneyTicket from './components/JourneyTicket.vue'
 import LyricBar from './components/LyricBar.vue'
 import PauseMenu from './components/PauseMenu.vue'
 import PrizePop from './components/PrizePop.vue'
+import SpatialHud from './components/SpatialHud.vue'
 import TitleCalligraphy from './components/TitleCalligraphy.vue'
 import UnfinishedSeal from './components/UnfinishedSeal.vue'
 import VitalsToast from './components/VitalsToast.vue'
@@ -35,7 +36,7 @@ import { compute3dOrigamiFold, computeFoldProgress, computeIntroHoldDelayMs, INT
 import { Journey } from './game/journey'
 import { cities, cityIndexAt, essay, fieldStart, gradHollow, ground, homeInteractSpots, homeVideoUrl, landmarks, meadowTodoSpot, memories, narrativeCopy, propsX, resolveMemory, stars, start, stations, storyStops, vitalDuration, worldlineCopy } from './game/level'
 import { lyricTracks, resolveLyricAt } from './game/lyrics'
-import { layoutScreenPrompts, layoutWishRibbon, resolveEggDisplay } from './game/screenLayout'
+import { resolveEggDisplay } from './game/screenLayout'
 import { Sounds } from './game/sound'
 import { buildJourneyTicket } from './game/ticket'
 import { CRITICAL_ART_KEYS, DEFERRED_ART_KEYS, TOTAL_ART_KEYS } from './world/artKeys'
@@ -216,7 +217,7 @@ const birthSeen = ref(false)
 const pokedCount = ref(0)
 const worldline = ref(game.divergenceValue)
 const journeySeconds = ref(0)
-const interactBtn = ref<HTMLButtonElement>()
+const spatialHud = ref<InstanceType<typeof SpatialHud>>()
 const titleRef = ref<InstanceType<typeof TitleCalligraphy>>()
 const worldReady = ref(false)
 const ready = worldReady
@@ -364,75 +365,12 @@ const badgeAssets = [
 ] as const
 const earnedBadges = ref<boolean[]>(stars.map(() => false))
 const location = shallowRef(game.landmark)
-const eggRingCircumference = 2 * Math.PI * 15
 const egg = shallowRef(game.egg)
 const eggId = ref<Journey['eggId']>(game.eggId)
 const eggProgress = shallowRef(game.eggProgress)
 const eggPaused = shallowRef(false)
 let eggHovered = false
 let eggFocused = false
-let interactAnchorEl: HTMLElement | null = null
-let speechAnchorEl: HTMLElement | null = null
-let wishAnchorEl: HTMLElement | null = null
-const lastAnchors = {
-  ix: -999,
-  iy: -999,
-  iReady: false,
-  hx: -999,
-  hy: -999,
-  hReady: false,
-  wx: -999,
-  wy: -999,
-  wReady: false,
-}
-
-function applyAnchorEl(el: HTMLElement | null, x: number, y: number, ready: boolean, prevX: number, prevY: number, prevReady: boolean) {
-  if (!el)
-    return false
-  let wrote = false
-  if (!prevReady || Math.abs(x - prevX) >= 0.3) {
-    el.style.setProperty('--ax', `${Math.round(x * 10) / 10}px`)
-    wrote = true
-  }
-  if (!prevReady || Math.abs(y - prevY) >= 0.3) {
-    el.style.setProperty('--ay', `${Math.round(y * 10) / 10}px`)
-    wrote = true
-  }
-  if (ready !== prevReady) {
-    if (ready)
-      el.dataset.ready = '1'
-    else
-      delete el.dataset.ready
-  }
-  return wrote
-}
-
-function bindInteractAnchor(el: Element | ComponentPublicInstance | null) {
-  interactAnchorEl = el instanceof HTMLElement ? el : null
-  if (interactAnchorEl && lastAnchors.iReady) {
-    interactAnchorEl.style.setProperty('--ax', `${Math.round(lastAnchors.ix * 10) / 10}px`)
-    interactAnchorEl.style.setProperty('--ay', `${Math.round(lastAnchors.iy * 10) / 10}px`)
-    interactAnchorEl.dataset.ready = '1'
-  }
-}
-
-function bindSpeechAnchor(el: Element | ComponentPublicInstance | null) {
-  speechAnchorEl = el instanceof HTMLElement ? el : null
-  if (speechAnchorEl && lastAnchors.hReady) {
-    speechAnchorEl.style.setProperty('--ax', `${Math.round(lastAnchors.hx * 10) / 10}px`)
-    speechAnchorEl.style.setProperty('--ay', `${Math.round(lastAnchors.hy * 10) / 10}px`)
-    speechAnchorEl.dataset.ready = '1'
-  }
-}
-
-function bindWishAnchor(el: Element | ComponentPublicInstance | null) {
-  wishAnchorEl = el instanceof HTMLElement ? el : null
-  if (wishAnchorEl && lastAnchors.wReady) {
-    wishAnchorEl.style.setProperty('--ax', `${Math.round(lastAnchors.wx * 10) / 10}px`)
-    wishAnchorEl.style.setProperty('--ay', `${Math.round(lastAnchors.wy * 10) / 10}px`)
-    wishAnchorEl.dataset.ready = '1'
-  }
-}
 
 function syncEggPause() {
   const pausedNow = Boolean(game.eggId) && (eggHovered || eggFocused)
@@ -573,62 +511,11 @@ const interactSubdued = computed(() =>
   && interactable.value?.id !== 'electricFan',
 )
 
+const showWish = computed(() =>
+  wishActive.value && Boolean(wishText.value) && !turning.value && !bareCapture && !bagOpen.value && !ticketOpen.value,
+)
 function handleFrameAnchors(anchors: FrameAnchors) {
-  const hasInteract = showWorldInteract.value
-  const hasBubble = showSpeechCloud.value
-  const hasWish = wishActive.value && Boolean(wishText.value) && !turning.value && !bareCapture && !bagOpen.value && !ticketOpen.value
-  if (hasWish) {
-    const pos = layoutWishRibbon(anchors.wish, anchors.width, anchors.height, wishProgress.value)
-    applyAnchorEl(wishAnchorEl, pos.x, pos.y, true, lastAnchors.wx, lastAnchors.wy, lastAnchors.wReady)
-    lastAnchors.wx = pos.x
-    lastAnchors.wy = pos.y
-    lastAnchors.wReady = true
-  }
-  else {
-    lastAnchors.wReady = false
-    if (wishAnchorEl)
-      delete wishAnchorEl.dataset.ready
-  }
-  if (!hasInteract && !hasBubble) {
-    if (lastAnchors.iReady) {
-      lastAnchors.iReady = false
-      if (interactAnchorEl)
-        delete interactAnchorEl.dataset.ready
-    }
-    if (lastAnchors.hReady) {
-      lastAnchors.hReady = false
-      if (speechAnchorEl)
-        delete speechAnchorEl.dataset.ready
-    }
-    return
-  }
-  const laid = layoutScreenPrompts(anchors, {
-    hasInteract,
-    hasBubble,
-    compact: anchors.width <= 720,
-  })
-  if (hasInteract) {
-    applyAnchorEl(interactAnchorEl, laid.interactX, laid.interactY, true, lastAnchors.ix, lastAnchors.iy, lastAnchors.iReady)
-    lastAnchors.ix = laid.interactX
-    lastAnchors.iy = laid.interactY
-    lastAnchors.iReady = true
-  }
-  else {
-    lastAnchors.iReady = false
-    if (interactAnchorEl)
-      delete interactAnchorEl.dataset.ready
-  }
-  if (hasBubble) {
-    applyAnchorEl(speechAnchorEl, laid.heroX, laid.heroY, true, lastAnchors.hx, lastAnchors.hy, lastAnchors.hReady)
-    lastAnchors.hx = laid.heroX
-    lastAnchors.hy = laid.heroY
-    lastAnchors.hReady = true
-  }
-  else {
-    lastAnchors.hReady = false
-    if (speechAnchorEl)
-      delete speechAnchorEl.dataset.ready
-  }
+  spatialHud.value?.updateAnchors(anchors)
 }
 const showDecision = computed(() =>
   !meadow.value
@@ -1200,7 +1087,7 @@ function closeTheatre(restoreFocus = true) {
   theatreStatus.value = 'idle'
   if (restoreFocus) {
     nextTick(() => {
-      interactBtn.value?.focus({ preventScroll: true })
+      spatialHud.value?.focusInteract()
     })
   }
 }
@@ -1236,7 +1123,7 @@ function closeTodo(restoreFocus = true) {
   todoStatus.value = 'idle'
   if (restoreFocus) {
     nextTick(() => {
-      interactBtn.value?.focus({ preventScroll: true })
+      spatialHud.value?.focusInteract()
     })
   }
 }
@@ -1268,7 +1155,7 @@ function closeTicket(restoreFocus = true) {
   ticketOpen.value = false
   if (restoreFocus) {
     nextTick(() => {
-      interactBtn.value?.focus({ preventScroll: true })
+      spatialHud.value?.focusInteract()
     })
   }
 }
@@ -2144,130 +2031,34 @@ onUnmounted(() => {
       <div v-if="fanAhVisible && !turning && !meadow && !bareCapture" class="fan-ah-bubble" role="status">
         啊—啊—啊—啊——
       </div>
-      <div
-        v-if="wishActive && wishText && !turning && !bareCapture && !bagOpen && !ticketOpen"
-        :ref="bindWishAnchor"
-        :key="wishSeq"
-        class="wish-ribbon"
-        role="status"
-      >
-        <span aria-hidden="true">✈</span>
-        <span>{{ wishText }}</span>
-      </div>
-      <div
-        v-if="showWorldInteract && interactable"
-        :ref="bindInteractAnchor"
-        class="world-interact"
-        :class="{ subdued: interactSubdued }"
-      >
-        <div class="world-interact__bob">
-          <button
-            ref="interactBtn" type="button" class="interact world-interact__btn" aria-keyshortcuts="E"
-            @pointerdown.stop @mousedown.prevent @click="interact"
-          >
-            <span aria-hidden="true" class="key">E</span>
-            <span aria-hidden="true" class="touch-spark">✦</span>
-            <span>{{ interactable.label }}</span>
-          </button>
-          <button
-            v-if="interactable.id === 'electricFan' && fanActive"
-            type="button" class="interact fan-talk" :class="{ talking: fanTalking }"
-            @pointerdown.stop.prevent="startFanTalk"
-            @pointerup.stop="stopFanTalk"
-            @pointercancel.stop="stopFanTalk"
-            @pointerleave="fanTalking && stopFanTalk()"
-          >
-            <span>{{ fanTalking ? '松手听回放…' : '按住对风扇说「啊——」' }}</span>
-          </button>
-        </div>
-      </div>
-      <div
-        v-if="showSpeechCloud && speechContent"
-        :ref="bindSpeechAnchor"
-        class="speech-cloud"
-        :class="[`form-${form}`, { 'is-worldline': speechContent.kind === 'worldline', 'paused': speechContent.kind === 'egg' && eggPaused }]"
-      >
-        <div
-          :key="speechContent.text"
-          class="speech-cloud__body"
-          role="status"
-          @pointerenter="speechContent.kind === 'egg' && onEggPointerEnter($event)"
-          @pointerleave="speechContent.kind === 'egg' && onEggPointerLeave($event)"
-          @focusin="speechContent.kind === 'egg' && onEggFocusIn()"
-          @focusout="speechContent.kind === 'egg' && onEggFocusOut($event)"
-        >
-          <div class="speech-cloud__head">
-            <h3>{{ speechContent.title }}</h3>
-            <button
-              v-if="speechContent.kind === 'egg'"
-              type="button"
-              class="speech-cloud__close"
-              aria-label="收起气泡"
-              title="收起气泡"
-              @pointerdown.stop
-              @mousedown.prevent
-              @click="dismissEgg"
-            >
-              ×
-            </button>
-          </div>
-          <p>{{ speechContent.text }}</p>
-        </div>
-      </div>
-      <aside
-        v-if="showStoryCard && egg && eggDisplay"
-        class="story-card"
-        :class="[`kind-${eggDisplay.category}`, { 'paused': eggPaused, 'couplet-toast': Boolean(egg.couplet) }]"
-        :style="egg.couplet ? {
-          '--couplet-ink': egg.couplet.ink,
-          '--couplet-accent': egg.couplet.accent,
-          '--couplet-paper': egg.couplet.paper,
-          '--couplet-paper-deep': egg.couplet.paperDeep,
-        } : undefined"
-        role="status"
-        @pointerenter="onEggPointerEnter"
-        @pointerleave="onEggPointerLeave"
-        @focusin="onEggFocusIn"
-        @focusout="onEggFocusOut"
-      >
-        <div :key="egg.text" class="story-card__inner">
-          <div class="story-card__meta">
-            <span class="story-card__stamp">{{ eggDisplay.stamp }}</span>
-            <button
-              type="button"
-              class="egg-close"
-              aria-label="收起提示"
-              :title="eggPaused ? '放飞收起（悬停已暂停倒计时）' : '放飞收起'"
-              @pointerdown.stop
-              @mousedown.prevent
-              @click="dismissEgg"
-            >
-              <svg viewBox="0 0 36 36" aria-hidden="true">
-                <circle class="egg-close-track" cx="18" cy="18" r="15" />
-                <circle
-                  class="egg-close-progress"
-                  cx="18"
-                  cy="18"
-                  r="15"
-                  transform="rotate(-90 18 18)"
-                  :stroke-dasharray="eggRingCircumference"
-                  :stroke-dashoffset="eggRingCircumference * (1 - eggProgress)"
-                />
-                <path class="egg-close-cross" d="M13.5 13.5 22.5 22.5M22.5 13.5 13.5 22.5" />
-                <path class="egg-close-plane" d="M11 16.75 25 12.75 19.5 23.25 16.5 20.25 14.5 22.25v-3.5Zm3.5 2 10.5-6-8.5 7.5" />
-              </svg>
-            </button>
-          </div>
-          <h3>{{ egg.title }}</h3>
-          <p>{{ egg.text }}</p>
-          <a
-            v-if="egg.href" :href="egg.href" target="_blank" rel="noopener noreferrer"
-            class="video-link" @pointerdown.stop
-          >
-            {{ egg.hrefLabel ?? '查看详情 ↗' }}
-          </a>
-        </div>
-      </aside>
+      <SpatialHud
+        ref="spatialHud"
+        :form="form"
+        :show-world-interact="showWorldInteract"
+        :interactable="interactable"
+        :interact-subdued="interactSubdued"
+        :fan-active="fanActive"
+        :fan-talking="fanTalking"
+        :show-speech-cloud="showSpeechCloud"
+        :speech-content="speechContent"
+        :show-story-card="showStoryCard"
+        :egg="egg"
+        :egg-display="eggDisplay"
+        :egg-paused="eggPaused"
+        :egg-progress="eggProgress"
+        :show-wish="showWish"
+        :wish-seq="wishSeq"
+        :wish-text="wishText"
+        :wish-progress="wishProgress"
+        @interact="interact"
+        @start-fan-talk="startFanTalk"
+        @stop-fan-talk="stopFanTalk"
+        @dismiss-egg="dismissEgg"
+        @egg-pointer-enter="onEggPointerEnter"
+        @egg-pointer-leave="onEggPointerLeave"
+        @egg-focus-in="onEggFocusIn"
+        @egg-focus-out="onEggFocusOut"
+      />
       <LyricBar
         ref="lyricBarRef"
         :lyric="activeLyric"
