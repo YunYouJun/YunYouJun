@@ -44,12 +44,15 @@ const artUrls = {
 } as const
 
 type UrlArtKey = keyof typeof artUrls
-
+type CriticalArtKey = typeof CRITICAL_ART_KEYS[number]
 type DeferredArtKey = typeof DEFERRED_ART_KEYS[number]
 
-// Compile-time check ensuring artKeys.ts stays in sync with artUrls.
-const _assertArtKeys: readonly UrlArtKey[] = [...CRITICAL_ART_KEYS, ...DEFERRED_ART_KEYS]
-void _assertArtKeys
+// Strict compile-time check: union equals keyof artUrls and stages are disjoint.
+type AssertNever<T extends never> = T
+type _AssertNoMissingKeys = AssertNever<Exclude<UrlArtKey, CriticalArtKey | DeferredArtKey>>
+type _AssertNoUnknownKeys = AssertNever<Exclude<CriticalArtKey | DeferredArtKey, UrlArtKey>>
+type _AssertDisjointStages = AssertNever<Extract<CriticalArtKey, DeferredArtKey>>
+void (0 as unknown as [_AssertNoMissingKeys, _AssertNoUnknownKeys, _AssertDisjointStages])
 
 function createSoftTexture() {
   const pixels = new Uint8Array(64 * 64 * 4)

@@ -562,6 +562,7 @@ test('every Effect plays cleanly with positive exponential ramps and cleans up o
     'turnBack',
     'return',
     'discover',
+    'divergence',
     'change',
     'poke',
     'check',

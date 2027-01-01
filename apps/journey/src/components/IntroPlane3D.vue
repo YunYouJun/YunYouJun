@@ -33,6 +33,7 @@ let startTime = 0
 let boopAt = -Infinity
 let disposed = false
 let failed = false
+let emittedReady = false
 
 const BOOP_DURATION_MS = 680
 
@@ -102,6 +103,10 @@ function tick(now: number) {
     return
   try {
     renderFrame(now)
+    if (!emittedReady) {
+      emittedReady = true
+      emit('ready')
+    }
   }
   catch {
     triggerFallback()
@@ -164,14 +169,11 @@ onMounted(() => {
 
     if (typeof ResizeObserver === 'function') {
       resizeObserver = new ResizeObserver(() => {
-        resize()
-        if (!disposed && !failed && document.hidden) {
-          try {
-            renderFrame(performance.now())
-          }
-          catch {
-            triggerFallback()
-          }
+        try {
+          resize()
+        }
+        catch {
+          triggerFallback()
         }
       })
       resizeObserver.observe(host)
@@ -179,10 +181,12 @@ onMounted(() => {
 
     resize()
     startTime = performance.now()
-    renderFrame(startTime)
-    emit('ready')
-    if (!document.hidden)
+    if (!document.hidden) {
+      renderFrame(startTime)
+      emittedReady = true
+      emit('ready')
       raf = requestAnimationFrame(tick)
+    }
   }
   catch {
     triggerFallback()

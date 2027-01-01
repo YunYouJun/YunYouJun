@@ -31,7 +31,7 @@ import { titleProgressAt, titleVisibilityAt } from './game/calligraphy'
 import { disposeFanVoice, finishMicRecording, playSynthAh, setFanVoiceSpeed, startMicRecording } from './game/fanVoice'
 import { choices } from './game/hairpins'
 import { useInput } from './game/input'
-import { compute3dOrigamiFold, computeFoldProgress, computeIntroHoldDelayMs, introLeaveDurationMs, resolveIntroMode } from './game/intro'
+import { compute3dOrigamiFold, computeFoldProgress, computeIntroHoldDelayMs, INTRO_3D_MAX_TOTAL_HOLD_MS, introLeaveDurationMs, resolveIntroMode } from './game/intro'
 import { Journey } from './game/journey'
 import { cities, cityIndexAt, essay, fieldStart, gradHollow, ground, homeInteractSpots, homeVideoUrl, landmarks, meadowTodoSpot, memories, narrativeCopy, propsX, resolveMemory, stars, start, stations, storyStops, vitalDuration, worldlineCopy } from './game/level'
 import { lyricTracks, resolveLyricAt } from './game/lyrics'
@@ -222,7 +222,8 @@ const worldReady = ref(false)
 const ready = worldReady
 const failed = ref(false)
 const offline = window.location.protocol === 'file:'
-const reduced = ref(matchMedia('(prefers-reduced-motion: reduce)').matches)
+const motionQuery = matchMedia('(prefers-reduced-motion: reduce)')
+const reduced = ref(motionQuery.matches)
 const introPreview = preview === 'intro'
 const rawFoldParam = introPreview && query.has('fold') ? Number(query.get('fold')) : Number.NaN
 const fixedIntroFold = Number.isFinite(rawFoldParam) ? Math.min(1, Math.max(0, rawFoldParam)) : null
@@ -231,14 +232,16 @@ const introMode = resolveIntroMode({
   autoplay: Boolean(playback.value),
   reduced: reduced.value,
 })
+const effectiveIntroMode = computed(() => reduced.value ? 'reduced' : introMode)
 const introPhase = ref<IntroPhase>(fixedIntroFold !== null ? (fixedIntroFold >= 1 ? 'ready' : 'folding') : 'paper')
 const entered = computed(() => introPhase.value === 'entered')
 const textureLoaded = ref(0)
 const textureTotal = ref(preview && !introPreview ? TOTAL_ART_KEYS : CRITICAL_ART_KEYS.length)
 const elapsedMs = ref(0)
 const fold = ref(fixedIntroFold ?? 0)
-const origamiFold = ref(fixedIntroFold ?? 0)
+const origamiFold = ref(fixedIntroFold ?? 0.14)
 const plane3dReadyAt = ref<number | null>(null)
+let plane3dSeedFold = fixedIntroFold ?? 0.14
 const targetRect = shallowRef<{ left: number, top: number, width: number, height: number } | null>(null)
 const introStartAt = performance.now()
 const artAbort = new AbortController()
@@ -287,6 +290,7 @@ function saveLyricsEnabled(enabled: boolean) {
 }
 const lyricsEnabled = ref(readLyricsEnabled())
 watchEffect(() => saveLyricsEnabled(lyricsEnabled.value))
+const lyricBarRef = ref<InstanceType<typeof LyricBar> | null>(null)
 const activeLyric = shallowRef<ActiveLyric | null>(null)
 const lyricDucked = ref(false)
 const nowPlayingTrackId = ref<LyricTrackId | null>(null)
@@ -796,12 +800,17 @@ function tickIntro(now: number) {
     introPhase.value = fixedIntroFold >= 1 ? 'ready' : 'folding'
     return
   }
+  const activeMode = effectiveIntroMode.value
   const ratio = textureTotal.value > 0 ? textureLoaded.value / textureTotal.value : 0
-  const loadFold = computeFoldProgress(ratio, elapsed, worldReady.value, introMode)
+  const loadFold = computeFoldProgress(ratio, elapsed, worldReady.value, activeMode)
   fold.value = loadFold
-  origamiFold.value = plane3dReadyAt.value !== null
-    ? compute3dOrigamiFold(now - plane3dReadyAt.value, loadFold, worldReady.value, introMode)
-    : loadFold
+  if (plane3dReadyAt.value !== null && !reduced.value) {
+    const next3d = compute3dOrigamiFold(now - plane3dReadyAt.value, loadFold, worldReady.value, activeMode)
+    origamiFold.value = Math.max(plane3dSeedFold, origamiFold.value, next3d)
+  }
+  else {
+    origamiFold.value = activeMode === 'reduced' ? Math.max(origamiFold.value, loadFold) : Math.max(0.14, origamiFold.value)
+  }
   if (!worldReady.value && textureLoaded.value > 0 && introPhase.value === 'paper')
     introPhase.value = 'folding'
   if (introPhase.value !== 'leaving')
@@ -819,7 +828,7 @@ function scheduleLeaveHold() {
   const delay = computeIntroHoldDelayMs({
     elapsedMs: now - introStartAt,
     plane3dReadyElapsedMs: plane3dReadyAt.value !== null ? now - plane3dReadyAt.value : null,
-    mode: introMode,
+    mode: effectiveIntroMode.value,
   })
   if (delay <= 0)
     void beginLeave()
@@ -830,7 +839,19 @@ function scheduleLeaveHold() {
 function onPlane3dReady() {
   if (unmounted || failed.value || reduced.value || introPhase.value === 'leaving' || introPhase.value === 'entered')
     return
-  plane3dReadyAt.value = performance.now()
+  const now = performance.now()
+  if (fixedIntroFold === null && !introPreview && now - introStartAt >= INTRO_3D_MAX_TOTAL_HOLD_MS) {
+    onPlane3dFallback()
+    return
+  }
+  plane3dReadyAt.value = now
+  if (fixedIntroFold === null) {
+    plane3dSeedFold = Math.max(plane3dSeedFold, origamiFold.value)
+    origamiFold.value = Math.max(
+      plane3dSeedFold,
+      compute3dOrigamiFold(0, fold.value, worldReady.value, effectiveIntroMode.value),
+    )
+  }
   if (worldReady.value && !introPreview && introPhase.value === 'ready')
     scheduleLeaveHold()
 }
@@ -1004,7 +1025,7 @@ async function beginLeave() {
     return
   fold.value = 1
   origamiFold.value = 1
-  const duration = introLeaveDurationMs(introMode)
+  const duration = introLeaveDurationMs(effectiveIntroMode.value)
   if (duration <= 0) {
     finishEnter()
     return
@@ -1051,20 +1072,24 @@ import('./components/World.vue')
   })
   .catch(error)
 import('./world/textures')
-  .then(({ loadArtStaged }) => loadArtStaged({
-    onProgress: (loaded, total) => {
-      if (unmounted || failed.value)
-        return
-      textureLoaded.value = loaded
-      textureTotal.value = total
-      if (fixedIntroFold === null && introPhase.value === 'paper')
-        introPhase.value = 'folding'
-    },
-    anisotropy: quality.anisotropy,
-    eagerAll: Boolean(preview && !introPreview),
-  }))
-  .then((staged) => {
+  .then(({ loadArtStaged }) => {
     if (unmounted || failed.value)
+      return null
+    return loadArtStaged({
+      onProgress: (loaded, total) => {
+        if (unmounted || failed.value)
+          return
+        textureLoaded.value = loaded
+        textureTotal.value = total
+        if (fixedIntroFold === null && introPhase.value === 'paper')
+          introPhase.value = 'folding'
+      },
+      anisotropy: quality.anisotropy,
+      eagerAll: Boolean(preview && !introPreview),
+    })
+  })
+  .then((staged) => {
+    if (!staged || unmounted || failed.value)
       return
     loadDeferredArt = staged.loadDeferred
     art.value = staged.art
@@ -1075,9 +1100,10 @@ function onReady() {
   if (worldReady.value || failed.value)
     return
   worldReady.value = true
+  if (fixedIntroFold === null)
+    introPhase.value = 'ready'
   if (introPreview)
     return
-  introPhase.value = 'ready'
   if (preview === 'turn') {
     turnAudioProximityWarmed = true
     void sounds.preloadTurnAudio()
@@ -1408,6 +1434,7 @@ function syncLyrics() {
   const next = resolveLyricAt(pb.trackId, pb.currentTime)
   if (next?.key !== activeLyric.value?.key)
     activeLyric.value = next
+  lyricBarRef.value?.syncTime(pb.currentTime)
 }
 
 function disableLyrics() {
@@ -1869,9 +1896,19 @@ function onOnline() {
     ensureDeferredArt()
 }
 
+function onMotionChange(event: MediaQueryListEvent) {
+  reduced.value = event.matches
+  if (event.matches) {
+    plane3dReadyAt.value = null
+    if (worldReady.value && !introPreview && introPhase.value === 'ready')
+      scheduleLeaveHold()
+  }
+}
+
 onMounted(() => {
   document.addEventListener('visibilitychange', visibility)
   window.addEventListener('online', onOnline)
+  motionQuery.addEventListener('change', onMotionChange)
 })
 onUnmounted(() => {
   unmounted = true
@@ -1880,6 +1917,7 @@ onUnmounted(() => {
   appPreloader.dispose()
   document.removeEventListener('visibilitychange', visibility)
   window.removeEventListener('online', onOnline)
+  motionQuery.removeEventListener('change', onMotionChange)
   disposeFanVoice()
   sounds.dispose()
 })
@@ -1904,7 +1942,7 @@ onUnmounted(() => {
     <IntroLoading
       v-if="introPhase !== 'entered'"
       :phase="introPhase"
-      :mode="introMode"
+      :mode="effectiveIntroMode"
       :fold="fold"
       :origami-fold="origamiFold"
       :loaded="textureLoaded"
@@ -2231,6 +2269,7 @@ onUnmounted(() => {
         </div>
       </aside>
       <LyricBar
+        ref="lyricBarRef"
         :lyric="activeLyric"
         :visible="lyricVisible"
         :turning="turning"

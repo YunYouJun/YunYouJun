@@ -4,7 +4,7 @@ import { pinAt } from './hairpins'
 import { aiCouplets, birthIsland, clamp, cottageBounds, cottageLocal, divergenceMeterCopy, divergenceMeterSpot, divergenceReadings, easterEggs, fieldStart, floorAt, githubAchievements, gradHollow, ground, homeInteractCopy, homeInteractSpots, homeSpawn, interactables, jumps, landmarks, meadowBounds, meadowTodoCopy, meadowTodoSpot, meadowWestWall, meadowWestWallSlope, memories, propsX, resolveHomeWalls, seaEdge, seaLevel, seaLimit, smooth, stars, start, stations, trailFacing, viewDirection, vitalDuration, vitalsEvents } from './level'
 
 export type Phase = 'trail' | 'turn' | 'meadow' | 'home'
-export type Effect = 'jump' | 'land' | 'star' | 'wind' | 'grow' | 'letter' | 'turn' | 'turnBack' | 'return' | 'discover' | 'change' | 'poke' | 'check' | 'splash' | 'zip' | 'page' | 'tick' | 'mount' | 'dismount' | 'coin' | 'erhu' | 'door' | 'doorOut' | 'pin' | 'blocked' | 'travel'
+export type Effect = 'jump' | 'land' | 'star' | 'wind' | 'grow' | 'letter' | 'turn' | 'turnBack' | 'return' | 'discover' | 'divergence' | 'change' | 'poke' | 'check' | 'splash' | 'zip' | 'page' | 'tick' | 'mount' | 'dismount' | 'coin' | 'erhu' | 'door' | 'doorOut' | 'pin' | 'blocked' | 'travel'
 export type Form = 'traveller' | 'xiaoyun' | 'cloud'
 export type ActiveInteractId = InteractableId | 'enterHome' | HomeInteractId | 'divergenceMeter' | 'meadowTodo'
 export interface ActiveInteractable {
@@ -705,7 +705,7 @@ export class Journey {
       this.boundaryTimer = 0
       this.pokes.set('divergenceMeter', this.time)
       this.colorPulse = 1
-      this.effect('discover')
+      this.effect('divergence')
       return 'divergenceMeter'
     }
     if (item.id === 'meadowTodo') {

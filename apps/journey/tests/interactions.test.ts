@@ -186,10 +186,23 @@ test('buildYunLeFunLogo preserves animated parts after batching, stays compact, 
   assert.ok(restSize.x < 1.1 && restSize.y < 1.3 && restSize.z < 0.7)
   assert.equal(sparkles.children.every(child => !child.visible), true)
 
-  update(0.5, 0.5, game)
-  const pokeSize = new Box3().setFromObject(root).getSize(new Vector3())
-  assert.ok(pokeSize.x < 1.1 && pokeSize.y < 1.3 && pokeSize.z < 0.7)
-  assert.equal(sparkles.children.some(child => child.visible), true)
+  // Sweep the full pulse + quarter-turn rotation with production squash/stretch bounce applied.
+  let sawSparkle = false
+  let maxZ = 0
+  for (let i = 1; i <= 25; i++) {
+    const p = i / 25
+    const bounce = p * Math.sin((1 - p) * Math.PI * 4)
+    root.scale.set(1 - bounce * 0.065, 1 + bounce * 0.135, 1 - bounce * 0.065)
+    update(p, 4.65, game)
+    const size = new Box3().setFromObject(root).getSize(new Vector3())
+    maxZ = Math.max(maxZ, size.z)
+    assert.ok(size.x < 1.1 && size.y < 1.3 && size.z < 0.7, `bounds exceeded at p=${p}: ${size.toArray().join(',')}`)
+    if (sparkles.children.some(child => child.visible))
+      sawSparkle = true
+  }
+  assert.ok(sawSparkle, 'sparkles must become visible during poke')
+  assert.ok(maxZ < 0.7, `expected maxZ < 0.7, got ${maxZ}`)
+  root.scale.set(1, 1, 1)
 
   update(0, 0, game)
   assert.equal(sparkles.children.every(child => !child.visible), true)

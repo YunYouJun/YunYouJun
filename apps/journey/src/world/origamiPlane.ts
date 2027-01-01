@@ -312,15 +312,17 @@ export function createOrigamiPlane(): OrigamiPlaneController {
     frontOffset: number,
     backOffset: number,
     name: string,
-  ): Group => {
+  ): { group: Group, front: Mesh, back: Mesh } => {
     const localVerts = vertsInParent.map(hinge.toLocal)
     const panelGroup = new Group()
     panelGroup.name = name
     const frontMesh = new Mesh(trackGeo(buildPanelGeometry(localVerts, false, frontOffset)), frontMat)
+    frontMesh.name = `${name}_front`
     const backMesh = new Mesh(trackGeo(buildPanelGeometry(localVerts, true, backOffset)), backMat)
+    backMesh.name = `${name}_back`
     panelGroup.add(frontMesh, backMesh)
     parent.add(panelGroup)
-    return panelGroup
+    return { group: panelGroup, front: frontMesh, back: backMesh }
   }
 
   const SHEET_UP = new Vector3(0, 1, 0)
@@ -348,15 +350,16 @@ export function createOrigamiPlane(): OrigamiPlaneController {
     const T0_k = keelHinge.toLocal(T0)
 
     // Inner nose corner triangle (N, C, Q) hinged on exact 45-deg crease N -> S.
+    // Offset backMesh at -0.0038 so once folded 180 deg it rests strictly above base (+0.001 keel / +0.0012 wing).
     const innerCornerHinge = makeHinge(keelHinge.pivot, N_k, S_k, C_k, SHEET_UP)
-    addDualPanel(
+    const innerCornerPanel = addDualPanel(
       innerCornerHinge.pivot,
       innerCornerHinge,
       [N_k, C_k, Q_k],
       flapTopMat,
       flapBackMat,
       0.001,
-      0.0034,
+      0.0038,
       `innerCorner_${side > 0 ? 'R' : 'L'}`,
     )
 
@@ -382,14 +385,14 @@ export function createOrigamiPlane(): OrigamiPlaneController {
 
     // Outer nose corner triangle (N, Q, S) shares exact crease N -> S and cornerFold angle.
     const outerCornerHinge = makeHinge(wingHinge.pivot, N_w, S_w, Q_w, SHEET_UP)
-    addDualPanel(
+    const outerCornerPanel = addDualPanel(
       outerCornerHinge.pivot,
       outerCornerHinge,
       [N_w, Q_w, S_w],
       flapTopMat,
       flapBackMat,
       0.001,
-      0.0034,
+      0.0038,
       `outerCorner_${side > 0 ? 'R' : 'L'}`,
     )
 
@@ -397,7 +400,7 @@ export function createOrigamiPlane(): OrigamiPlaneController {
     const hemHinge = makeHinge(wingHinge.pivot, S_w, T2_w, K_w, SHEET_UP)
     const hemInnerS = S_w.clone().addScaledVector(K_w.clone().sub(S_w).normalize(), HEM_WIDTH)
     const hemInnerT = T2_w.clone().addScaledVector(K_w.clone().sub(T2_w).normalize(), HEM_WIDTH)
-    const hemGroup = addDualPanel(
+    const { group: hemGroup } = addDualPanel(
       hemHinge.pivot,
       hemHinge,
       [S_w, T2_w, hemInnerT, hemInnerS],
@@ -436,6 +439,8 @@ export function createOrigamiPlane(): OrigamiPlaneController {
       outerCornerHinge,
       hemHinge,
       hemGroup,
+      innerCornerFront: innerCornerPanel.front,
+      outerCornerFront: outerCornerPanel.front,
       anchors: {
         innerCornerN,
         innerCornerQ,
@@ -493,12 +498,17 @@ export function createOrigamiPlane(): OrigamiPlaneController {
     const boopRoll = reduced ? 0 : (1 - bp) * Math.PI * 2 * Number(bp > 0.001) * (bp > 0 ? 1 : 0)
     const boopLift = reduced ? 0 : Math.sin(bp * Math.PI) * 0.16
 
+    const flapFrontVisible = angles.cornerFold < Math.PI - 1e-3
     for (const s of [left, right]) {
       // Stage 0 breath & Stage 2 center valley fold lift sides up toward +Y.
       s.keelHinge.pivot.rotation.x = s.keelHinge.upSign * (angles.centerFold + angles.centerPreview)
       // Stage 1 folds both front corners upward over onto the centerline simultaneously.
       s.innerCornerHinge.pivot.rotation.x = s.innerCornerHinge.upSign * angles.cornerFold
       s.outerCornerHinge.pivot.rotation.x = s.outerCornerHinge.upSign * angles.cornerFold
+      // Hide enclosed inner white flap faces once pressed flat onto the base sheet at 180 deg,
+      // preventing coplanar bleed-through on the keel underside.
+      s.innerCornerFront.visible = flapFrontVisible
+      s.outerCornerFront.visible = flapFrontVisible
       // Stage 2 opens wings outward/downward from the raised keel to horizontal with +10 deg dihedral.
       s.wingHinge.pivot.rotation.x = -s.wingHinge.upSign * angles.wingFold
       // Wingtip hem stays tucked & hidden until Stage 2 reveals the cobalt-blue trim.
@@ -520,7 +530,6 @@ export function createOrigamiPlane(): OrigamiPlaneController {
       angles.roll + leaveBank + boopRoll,
     )
     rig.scale.setScalar(angles.scale)
-    root.updateMatrixWorld(true)
   }
 
   const getCreaseAnchors = () => {

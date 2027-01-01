@@ -1,10 +1,11 @@
 import { strict as assert } from 'node:assert'
 // eslint-disable-next-line test/no-import-node-test -- Match the journey test runner.
 import { test } from 'node:test'
-import { Group, Mesh } from 'three'
+import { Group, Mesh, Raycaster, Vector3 } from 'three'
 import { Journey } from '../src/game/journey'
-import { propsX } from '../src/game/level'
+import { propsX, trailFacing } from '../src/game/level'
 import { Models } from '../src/world/models'
+import { makePlayer } from '../src/world/player'
 import { makePuppy } from '../src/world/puppy'
 
 test('puppy faces travel direction on trail, never moonwalks on turnaround, and aligns when idle', () => {
@@ -128,6 +129,121 @@ test('idle puppy looks around, sniffs, waves and cuddles before returning to its
   game.run = 0
   until(23, true)
   assert.ok(!hug.visible && pet.position.distanceTo(start) < 0.01, 'no idle hop with reduced motion')
+})
+
+for (const direction of [1, -1]) {
+  const boot = direction > 0 ? 'RightBoot' : 'LeftBoot'
+  test(`forepaws keep their size and rest just outside the ${boot} and the moving coat`, () => {
+    const game = new Journey()
+    const scene = new Group()
+    const models = new Models()
+    const { hero, walk, passengerMount } = makePlayer(models, scene)
+    const { update } = makePuppy(models, scene, undefined, passengerMount, hero)
+    const paws = scene.getObjectByName('HugPaws')!
+    const scale = scene.getObjectByName('NormalPuppy')!.getWorldScale(new Vector3())
+
+    function step(dt = 1 / 60, openBag = false) {
+      game.time += dt
+      walk(game, dt, false, undefined, openBag, dt || 1 / 60)
+      update(game, game.time, dt, false)
+      scene.updateMatrixWorld(true)
+    }
+
+    function checkContact() {
+      const garment = hero.getObjectByName(game.riding ? 'Coat' : boot)!
+      assert.ok(paws.visible)
+      assert.equal(paws.children.length, 2)
+      for (const paw of paws.children) {
+        assert.ok(paw instanceof Mesh)
+        assert.ok(paw.getWorldScale(new Vector3()).distanceTo(scale) < 1e-6, 'paw stretched')
+        // Probe the inward tip against the actual garment. The paws wrap
+        // the side and heel of one boot, or opposite sides of the coat.
+        const side = Math.sign(paw.position.x)
+        const outward = game.riding
+          ? new Vector3(side * 0.7, 0, -0.72)
+          : side === -direction ? new Vector3(side, 0, 0) : new Vector3(0, 0, -1)
+        outward.transformDirection(garment.matrixWorld)
+        const tip = new Vector3()
+        const vertex = new Vector3()
+        const pos = paw.geometry.attributes.position
+        for (let i = 0; i < pos.count; i++) {
+          vertex.fromBufferAttribute(pos, i).applyMatrix4(paw.matrixWorld)
+          if (!i || vertex.dot(outward) < tip.dot(outward))
+            tip.copy(vertex)
+        }
+        const ray = new Raycaster(tip.addScaledVector(outward, 0.05), outward.negate(), 0, 0.1)
+        const hit = ray.intersectObject(garment)[0]
+        assert.ok(hit && hit.distance >= 0.05 && hit.distance < 0.062, `${garment.name} contact at ${hit?.distance}`)
+      }
+    }
+
+    game.visit(propsX.puppy)
+    game.adoptPuppy(true)
+    game.facing = direction * trailFacing
+    step(0)
+    for (let i = 0; i < 85; i++)
+      step(0.1)
+    checkContact()
+    // Opening the pocket turns the traveller while the game clock is paused.
+    for (let i = 0; i < 24; i++)
+      step(0, true)
+    checkContact()
+    for (let i = 0; i < 24; i++)
+      step()
+    checkContact()
+    assert.ok(game.mount(true))
+    step()
+    assert.ok(!paws.visible, 'waits for touchdown before holding on')
+    for (let i = 0; i < 32; i++)
+      step()
+    checkContact()
+    game.run = 1
+    game.steer = direction * 0.36
+    game.stride = 2.5
+    step()
+    checkContact()
+  })
+}
+
+test('turning on dismount releases the original grips and gives the puppy room before the backpack returns', () => {
+  const scene = new Group()
+  const models = new Models()
+  const { hero, walk, passengerMount } = makePlayer(models, scene)
+  const { update } = makePuppy(models, scene, undefined, passengerMount, hero)
+  const pup = scene.getObjectByName('NormalPuppy')!
+  const paws = pup.getObjectByName('HugPaws')!
+  const pack = hero.getObjectByName('Backpack')!
+  const hand = hero.getObjectByName('RightHand')!
+  const game = new Journey()
+  const dt = 1 / 60
+  function step() {
+    game.time += dt
+    walk(game, dt, false, undefined, false, dt)
+    update(game, game.time, dt, false)
+  }
+
+  for (const direction of [1, -1]) {
+    game.visit(propsX.puppy)
+    game.adoptPuppy(true)
+    game.facing = direction * trailFacing
+    assert.ok(game.mount(true))
+    for (let frame = 0; frame < 60; frame++)
+      step()
+    const takeoff = pup.getWorldPosition(new Vector3())
+    const wrist = hero.worldToLocal(hand.getWorldPosition(new Vector3()))
+    assert.ok(paws.visible)
+    assert.ok(game.dismount(true))
+    game.facing *= -1
+    step()
+    assert.ok(!paws.visible)
+    assert.ok(pup.getWorldPosition(new Vector3()).distanceTo(takeoff) < 0.16, 'starts at the last seat position')
+    assert.ok(hero.worldToLocal(hand.getWorldPosition(new Vector3())).distanceTo(wrist) < 0.03, 'hand does not follow parked bike')
+    assert.equal(pack.parent?.name, 'BackpackMount')
+    for (let frame = 0; frame < 22; frame++)
+      step()
+    assert.equal(hero.getObjectByName('Backpack'), pack)
+    assert.ok((game.x - pup.getWorldPosition(new Vector3()).x) * direction > 0.7, 'lands on the original side')
+  }
 })
 
 test('puppy sits on scooter rear seat while riding and hops back down on dismount', () => {

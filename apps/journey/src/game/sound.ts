@@ -1160,6 +1160,19 @@ export class Sounds {
         this.duckBgm(0.7, 0.65)
         this.playArpeggio(ctx, dest, [349.23, 440, 523.25, 783.99], now, 0.065, 0.32, 0.5, 0.19, 'triangle', true)
         return
+      case 'divergence':
+        // Reading Steiner recoil click, escapement ratchets, deep bronze bell, and Nixie convergence chime.
+        this.duckBgm(1.15, 0.52)
+        this.playNoiseSweep(ctx, dest, 2200, 1400, 420, 0.85, now, 0.18, 0.24, 0.1)
+        ;[0, 0.055, 0.11, 0.17].forEach((offset, i) => {
+          this.playTone(ctx, dest, 'triangle', 1200 + i * 160, 420, now + offset, 0.045, 0.09, 0.12)
+        })
+        this.playTone(ctx, dest, 'sine', 146.83, 142.0, now + 0.16, 1.35, 0.19, 0.04)
+        this.playTone(ctx, dest, 'triangle', 293.66, 290.0, now + 0.16, 1.05, 0.09, 0.05)
+        this.playTone(ctx, dest, 'sine', 440, 440, now + 0.18, 0.85, 0.06, 0.06)
+        this.playNoiseSweep(ctx, dest, 280, 960, 2200, 0.7, now + 0.16, 0.62, 0.16, 0.24)
+        this.playArpeggio(ctx, dest, [587.33, 880, 1174.66], now + 0.24, 0.08, 0.36, 0.72, 0.13, 'sine', true)
+        return
       case 'change':
         this.lastChangeAt = now
         this.duckBgm(0.5, 0.7)

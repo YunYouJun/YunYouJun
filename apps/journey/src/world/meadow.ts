@@ -9,6 +9,7 @@ import { Garden } from './art'
 import { makeWorldlineClockwork } from './clockwork'
 import { makeDivergenceMeter } from './divergenceMeter'
 import { buildMyHomeExterior } from './homeExterior'
+import { makeMeadowDecor, meadowDecorSpots } from './meadowDecor'
 import { group, randomSource } from './models'
 import { desktopQuality } from './quality'
 import { fence } from './trail'
@@ -103,6 +104,7 @@ function terrain(m: Models, root: Group, art: Art, quality: QualityProfile = des
   const wlNight = { value: 0 }
   const wlReveal = { value: 0 }
   const wlSurge = { value: 0 }
+  const wlShock = { value: 0 }
   const wlReduced = { value: 0 }
   let nightBlend = 0
   let lastTime = 0
@@ -113,6 +115,7 @@ function terrain(m: Models, root: Group, art: Art, quality: QualityProfile = des
     shader.uniforms.uWlNight = wlNight
     shader.uniforms.uWlReveal = wlReveal
     shader.uniforms.uWlSurge = wlSurge
+    shader.uniforms.uWlShock = wlShock
     shader.uniforms.uWlReduced = wlReduced
     shader.vertexShader = `varying vec2 vMeadowPos;\n${shader.vertexShader}`.replace(
       '#include <begin_vertex>',
@@ -124,6 +127,7 @@ function terrain(m: Models, root: Group, art: Art, quality: QualityProfile = des
       uniform float uWlNight;
       uniform float uWlReveal;
       uniform float uWlSurge;
+      uniform float uWlShock;
       uniform float uWlReduced;
       varying vec2 vMeadowPos;
       float wlHash(vec2 p) {
@@ -178,10 +182,18 @@ function terrain(m: Models, root: Group, art: Art, quality: QualityProfile = des
           float scanPos = fract(rad * 0.035 - uCloudTime * 0.14 * motion);
           float scanWave = smoothstep(0.84, 0.99, scanPos) * (0.45 + 0.85 * uWlSurge);
           vec3 dayLift = vec3(0.20, 0.24, 0.28) * (0.85 + 0.15 * sin(vMeadowPos.x * 0.07 + vMeadowPos.y * 0.05));
-          vec3 dayLines = vec3(0.369, 0.698, 0.902) * (majorRing * 0.34 + minorRing * 0.12 + spokes * 0.18 + fineGrid * 0.11 + scanWave * 0.22)
-            + vec3(0.894, 0.745, 0.424) * (majorRing * 0.16 + shoreRim * 0.28 * shorePulse);
+          vec3 dayLines = vec3(0.239, 0.620, 0.851) * (majorRing * 0.50 + minorRing * 0.18 + spokes * 0.26 + fineGrid * 0.16 + scanWave * 0.30)
+            + vec3(0.839, 0.667, 0.298) * (majorRing * 0.24 + shoreRim * 0.38 * shorePulse);
           vec3 nightLines = vec3(0.322, 0.749, 1.0) * (majorRing * 0.62 + minorRing * 0.2 + spokes * 0.28 + fineGrid * 0.14 + scanWave * 0.45)
             + vec3(1.0, 0.612, 0.220) * (majorRing * 0.34 + shoreRim * 0.65 * shorePulse + uWlSurge * 0.28 * minorRing);
+          if (uWlShock > 0.001) {
+            float dMeter = length(vMeadowPos - vec2(51.2, -3.8));
+            float shockRad = uWlShock * 95.0;
+            float shockRing = (1.0 - smoothstep(0.0, 3.6, abs(dMeter - shockRad))) * (1.0 - smoothstep(0.75, 1.0, uWlShock));
+            vec3 shockTint = mix(vec3(1.0, 0.612, 0.220), vec3(0.78, 0.94, 1.0), 0.35);
+            dayLines += shockTint * shockRing * 0.85;
+            nightLines += shockTint * shockRing * 1.15;
+          }
           if (uWlNight > 0.01) {
             vec2 starCell = floor(vMeadowPos * 0.65);
             vec2 starF = fract(vMeadowPos * 0.65) - 0.5;
@@ -213,7 +225,8 @@ function terrain(m: Models, root: Group, art: Art, quality: QualityProfile = des
     }
     wlNight.value = nightBlend
     wlReveal.value = smooth((reveal - 0.15) / 0.85)
-    wlSurge.value = reduced ? 0 : game.pulse('divergenceMeter', 1.4)
+    wlSurge.value = reduced ? 0 : game.pulse('divergenceMeter', 2.2)
+    wlShock.value = wlSurge.value > 0.001 ? smooth((1.0 - wlSurge.value - 0.1) / 0.85) : 0
     wlReduced.value = Number(reduced)
   }
 }
@@ -337,14 +350,11 @@ export function makeMeadow(m: Models, root: Group, art: Art, quality: QualityPro
   function tree(x: number, z: number, size: number, flower = false) {
     garden.place(flower ? 4 : 5, x, ground(x, z) - 0.18, z, size, 0, 0.92 + random() * 0.13)
   }
-  tree(peach.x, peach.z, 5.48, true)
-  tree(55.5, -14.35, 7.5)
-  tree(72.6, 9.6, 4.85)
-  tree(94.1, -33.4, 4.44)
+  // Keep only soft distant horizon-rim billboard trees; playable meadow hills use sculpted 3D trees.
   for (let i = 0; i < 108; i++) {
     const x = 55 + random() * 89
     const z = random() * 121 - 60
-    if (Math.abs(z) > 41 || (x > 112 && Math.abs(z) > 22))
+    if ((Math.abs(z) > 47 || x > 114) && random() < 0.55)
       tree(x, z, 3.26 + random() * 5.8)
   }
   for (const [x, z, l, a] of [[65.5, 7.1, 3, -1.3], [66.2, 14.7, 4.8, -1.83], [81, -24, 5.8, -1.51]]) {
@@ -354,7 +364,7 @@ export function makeMeadow(m: Models, root: Group, art: Art, quality: QualityPro
     fence(m, rail, l)
     m.batch(rail)
   }
-  for (let i = 0; i < 76; i++) {
+  for (let i = 0; i < 28; i++) {
     const x = 48.8 + random() * 66
     const z = (random() - 0.5) * 93
     if (path(x, z) > 0.14)
@@ -366,6 +376,8 @@ export function makeMeadow(m: Models, root: Group, art: Art, quality: QualityPro
     if (Math.hypot(x - 67.2, z - 10.8) < 6.0)
       continue
     if (Math.hypot(x - peach.x, z - peach.z) < 4.2)
+      continue
+    if (meadowDecorSpots.some(spot => Math.hypot(x - spot.x, z - spot.z) < 3.6))
       continue
     const y = ground(x, z)
     const r = 0.22 + random() * 0.52
@@ -397,7 +409,8 @@ export function makeMeadow(m: Models, root: Group, art: Art, quality: QualityPro
     const calmZone = Math.hypot(x - meadowTodoSpot.x, z - meadowTodoSpot.z) < 3.2
       || Math.hypot(x - divergenceMeterSpot.x, z - divergenceMeterSpot.z) < 3.0
       || Math.hypot(x - 67.2, z - 10.8) < 4.6
-    if (!calmZone && random() < 0.22)
+      || meadowDecorSpots.some(spot => Math.hypot(x - spot.x, z - spot.z) < 2.6)
+    if (!calmZone && random() < 0.34)
       continue
     let kind = 0
     if (!calmZone) {
@@ -429,6 +442,7 @@ export function makeMeadow(m: Models, root: Group, art: Art, quality: QualityPro
     garden.place(kind, x, meadowSurfaceAt(x, z) - h * 0.18, z, h, random() * Math.PI, 0.81 + 0.22 * random())
   }
   const breeze = garden.build(root, art, quality.alphaToCoverage)
+  const updateDecor = makeMeadowDecor(m, root, quality)
   const updateWorldlines = makeWorldlines(m, root, quality)
   const updateClockwork = makeWorldlineClockwork(m, root, quality)
   const updateDivergenceMeter = makeDivergenceMeter(m, root)
@@ -462,6 +476,7 @@ export function makeMeadow(m: Models, root: Group, art: Art, quality: QualityPro
     sails.rotation.z = 0.7 - t * 0.38
     updateWorldlines(t, game, reveal, reduced)
     updateClockwork(t, game, reveal, reduced)
+    updateDecor(t, game, reveal, reduced)
     updateDivergenceMeter(t, game, reveal, reduced)
     const todoVis = smooth((reveal - 0.15) / 0.85)
     meadowTodoGroup.visible = todoVis > 0.001

@@ -2708,7 +2708,7 @@ export function buildYunLeFunLogo(m: Models, root: Group): (p: number, t: number
 
   const emblem = group(root, 0, 0.56, 0)
   emblem.name = 'YunLeFunEmblem'
-  const s = 0.0068
+  const s = 0.0058
 
   // Stepped notched pixel outer housing (100x70 viewBox minus 15x15 corner cutouts).
   const frame = group(emblem)

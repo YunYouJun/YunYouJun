@@ -14,11 +14,11 @@ import { buildTraveller } from './traveller'
 // vertical speed and contact shadow, including when the player is mid-jump.
 export function makePlayer(m: Models, scene: Group, softShadow?: Texture, cloudUrl?: string) {
   const root = group(scene)
-  const hero = buildTraveller(m, root)
+  const scooter = createScooter(m.mobile)
+  const hero = buildTraveller(m, root, scooter.root)
   const cloudAvatar = buildCloudAvatar(m, root, cloudUrl)
   const greeting = group(scene, stations.yun + 3.14, 0.34, -0.68)
   greeting.rotation.y = -0.18
-  const scooter = createScooter(m.mobile)
   const parked = group(scene)
   parked.name = 'ParkedScooter'
   parked.add(scooter.root)
@@ -77,7 +77,6 @@ export function makePlayer(m: Models, scene: Group, softShadow?: Texture, cloudU
       wasRiding = game.riding
       changedAt = game.time
     }
-    hero.hangBag(game.riding && active === hero ? scooter.bagMount : undefined)
     // Use the same instance on the cloud and in the player's hands. Stop
     // Hello before controlling the bones directly so the mixer lets go.
     if (yun) {
@@ -100,6 +99,9 @@ export function makePlayer(m: Models, scene: Group, softShadow?: Texture, cloudU
     rideBlend = reduced || game.time === 0 ? rideTarget : MathUtils.damp(rideBlend, rideTarget, 14, frame || dt)
     if (Math.abs(rideBlend - rideTarget) < 0.01)
       rideBlend = rideTarget
+    // Leave the bag on the hook until the puppy has cleared the rider's back.
+    const unloading = rideBlend > 0.24 && game.puppyFollowing && !bagOpen
+    hero.hangBag(active === hero && (game.riding || unloading) ? scooter.bagMount : undefined)
 
     if (game.riding) {
       if (scooter.root.parent !== root)

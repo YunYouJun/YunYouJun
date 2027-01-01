@@ -94,10 +94,10 @@ export function compute3dOrigamiFold(
     return safeLoad
   const t = clamp01(Math.max(0, elapsedSince3dReadyMs) / INTRO_3D_FOLD_DURATION_MS)
   const smoothT = t * t * (3 - 2 * t)
-  const eased = 0.15 * t + 0.85 * smoothT
+  const eased = 0.14 + 0.86 * (0.15 * t + 0.85 * smoothT)
   if (worldReady)
     return clamp01(eased)
-  return clamp01(Math.min(0.97, Math.max(0.14, eased)))
+  return clamp01(Math.min(0.97, eased))
 }
 
 export function computeFoldProgress(

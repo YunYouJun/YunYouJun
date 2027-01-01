@@ -559,9 +559,12 @@ test('WorldlineClockwork flanks both sides safely outside Worldlines, respects r
 
   assert.equal(gearMeshes.length, 4)
   assert.ok(northCount > 0 && southCount > 0, `expected gears on both flanks: north=${northCount}, south=${southCount}`)
-  assert.equal(uniqueShaders.size, 4)
+  assert.equal(uniqueShaders.size, 6)
   assert.ok(clockwork.getObjectByName('ClockworkRipples') instanceof InstancedMesh)
   assert.ok(clockwork.getObjectByName('ClockworkCloudSea') instanceof Group)
+  assert.ok(clockwork.getObjectByName('ClockworkPillars') instanceof Group)
+  const sparkInst = clockwork.getObjectByName('ClockworkSparks')
+  assert.ok(sparkInst instanceof InstancedMesh && sparkInst.frustumCulled === false)
 
   // Night mode toggle smoothly advances uNight on all clockwork shaders.
   game.nightMode = true
@@ -582,18 +585,53 @@ test('WorldlineClockwork flanks both sides safely outside Worldlines, respects r
   const snapshotB = gearMeshes.map(mesh => Array.from(mesh.instanceMatrix.array))
   assert.deepEqual(snapshotA, snapshotB)
 
-  // Non-reduced mode animates smoothly and handles Reading Steiner surge cleanly.
+  // Non-reduced staggered emergence: near gears rise ahead of far titan gears, and settle at reveal = 1.
+  const finalYs = gearMeshes.map((mesh) => {
+    const ys: number[] = []
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, mat)
+      mat.decompose(pos, quat, scale)
+      ys.push(pos.y)
+    }
+    return ys
+  })
   explore(0.5, game, new Vector3(55, 5, 10), 0.5, false)
-  assert.ok(clockwork.position.y < 0)
-  game.visit(stations.threshold)
-  enterMeadow(game, divergenceMeterSpot.x, divergenceMeterSpot.z)
-  game.interact()
-  explore(0.6, game, new Vector3(55, 5, 10), 1, false)
+  assert.equal(clockwork.position.y, 0)
+  let nearOffset = 0
+  let farOffset = 0
+  for (let mIdx = 0; mIdx < gearMeshes.length; mIdx++) {
+    const mesh = gearMeshes[mIdx]
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, mat)
+      mat.decompose(pos, quat, scale)
+      const diff = pos.y - finalYs[mIdx][i]
+      if (pos.x >= 32)
+        nearOffset = diff
+      if (pos.x < -10)
+        farOffset = diff
+    }
+  }
+  assert.ok(nearOffset > farOffset + 1.0, `expected near gears (${nearOffset.toFixed(2)}) ahead of far titans (${farOffset.toFixed(2)})`)
+
+  // Full reveal + Reading Steiner surge + boundary acceleration keep every matrix finite and animating.
+  const effectEvents: string[] = []
+  const surgeGame = new Journey(e => effectEvents.push(e))
+  enterMeadow(surgeGame, divergenceMeterSpot.x, divergenceMeterSpot.z)
+  surgeGame.interact()
+  assert.ok(effectEvents.includes('divergence'), 'expected divergence effect from divergenceMeter')
+  surgeGame.boundaryIntensity = 0.8
+  explore(0.6, surgeGame, new Vector3(55, 5, 10), 1, false)
   const animatedA = gearMeshes.map(mesh => Array.from(mesh.instanceMatrix.array))
-  explore(0.9, game, new Vector3(55, 5, 10), 1, false)
+  explore(0.9, surgeGame, new Vector3(55, 5, 10), 1, false)
   const animatedB = gearMeshes.map(mesh => Array.from(mesh.instanceMatrix.array))
   assert.notDeepEqual(animatedA, animatedB)
-  for (const mesh of gearMeshes) {
+  for (let mIdx = 0; mIdx < gearMeshes.length; mIdx++) {
+    const mesh = gearMeshes[mIdx]
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, mat)
+      mat.decompose(pos, quat, scale)
+      assert.ok(Math.abs(pos.y - finalYs[mIdx][i]) < 1e-4, `expected settled gear y at reveal=1: ${pos.y} vs ${finalYs[mIdx][i]}`)
+    }
     for (const v of mesh.instanceMatrix.array)
       assert.ok(Number.isFinite(v))
   }
@@ -618,7 +656,7 @@ test('WorldlineClockwork flanks both sides safely outside Worldlines, respects r
       }
     }
   })
-  assert.ok(expectedInst >= 7)
+  assert.ok(expectedInst >= 8)
   disposeWorld(meadow, art)
   assert.ok(disposedGeos.size > 0)
   assert.ok(disposedMats.size > 0)

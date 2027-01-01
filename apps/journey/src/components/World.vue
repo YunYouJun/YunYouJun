@@ -383,7 +383,7 @@ function warmArtTextures(): Promise<void> {
 
 function ensurePuppy() {
   if (!updatePuppy) {
-    updatePuppy = makePuppy(models, puppyGroup, art.soft, passengerMount).update
+    updatePuppy = makePuppy(models, puppyGroup, art.soft, passengerMount, hero).update
     void precompileSubtree(puppyGroup)
   }
 }

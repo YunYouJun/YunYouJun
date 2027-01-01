@@ -14,6 +14,7 @@ import {
   Mesh,
   MeshLambertMaterial,
   Object3D,
+  OctahedronGeometry,
   Path,
   PlaneGeometry,
   Quaternion,
@@ -26,7 +27,7 @@ import {
   Vector3,
 } from 'three'
 import { meadowSurfaceAt, meadowWestWall, smooth } from '../game/level'
-import { group } from './models'
+import { group, randomSource } from './models'
 import { desktopQuality } from './quality'
 
 export type GearArchetype = 'heavy' | 'clock' | 'pinion' | 'crown'
@@ -528,6 +529,166 @@ function makeCloudSeaMaterial() {
   })
 }
 
+function escapementClock(time: number) {
+  const whole = Math.floor(time)
+  const frac = time - whole
+  if (frac >= 0.18)
+    return whole + 1
+  const u = frac / 0.18
+  return whole + smooth(u) + Math.sin(u * Math.PI) * 0.065
+}
+
+function emergeDelayFor(x: number) {
+  if (x >= 32)
+    return 0
+  if (x >= 22)
+    return 0.14
+  if (x >= -6)
+    return 0.28
+  return 0.42
+}
+
+function makeConvergencePillarMaterial() {
+  return new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
+    fog: true,
+    uniforms: UniformsUtils.merge([
+      UniformsLib.fog,
+      {
+        uTime: { value: 0 },
+        uReveal: { value: 0 },
+        uPlayer: { value: new Vector3() },
+        uPressure: { value: 0 },
+        uSurge: { value: 0 },
+        uNight: { value: 0 },
+        uReduced: { value: 0 },
+      },
+    ]),
+    vertexShader: `
+      #include <fog_pars_vertex>
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = uv;
+        vNormalView = normalize(normalMatrix * normal);
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vWorldPos = worldPos.xyz;
+        vec4 mvPosition = viewMatrix * worldPos;
+        vViewPos = -mvPosition.xyz;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }
+    `,
+    fragmentShader: `
+      #include <fog_pars_fragment>
+      uniform float uTime;
+      uniform float uReveal;
+      uniform vec3 uPlayer;
+      uniform float uPressure;
+      uniform float uSurge;
+      uniform float uNight;
+      uniform float uReduced;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      varying vec3 vWorldPos;
+      void main() {
+        float motion = 1.0 - step(0.5, uReduced);
+        float edge = abs(dot(normalize(vNormalView), normalize(vViewPos)));
+        float coreFade = smoothstep(0.08, 0.85, edge);
+        float vFade = smoothstep(0.0, 0.16, vUv.y) * (1.0 - smoothstep(0.45, 1.0, vUv.y));
+        float pulse = 0.82 + 0.18 * sin(vUv.y * 14.0 - uTime * 1.4 * motion);
+        vec3 dayCol = mix(vec3(0.48, 0.78, 0.98), vec3(0.95, 0.82, 0.50), 0.35 + 0.45 * uSurge);
+        vec3 nightCol = mix(vec3(1.0, 0.612, 0.220), vec3(0.48, 0.82, 1.0), smoothstep(0.2, 0.85, vUv.y) * 0.65);
+        vec3 color = mix(dayCol, nightCol, uNight);
+        float intensity = mix(0.16, 0.36, uNight) + uSurge * 0.36 + uPressure * 0.14;
+        float alpha = clamp(coreFade * vFade * pulse * intensity * uReveal, 0.0, 0.72);
+        if (alpha < 0.008) discard;
+        gl_FragColor = vec4(color, alpha);
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }
+    `,
+  })
+}
+
+function makeMechanicalSparkMaterial() {
+  return new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    fog: true,
+    uniforms: UniformsUtils.merge([
+      UniformsLib.fog,
+      {
+        uTime: { value: 0 },
+        uReveal: { value: 0 },
+        uPlayer: { value: new Vector3() },
+        uPressure: { value: 0 },
+        uSurge: { value: 0 },
+        uNight: { value: 0 },
+        uReduced: { value: 0 },
+      },
+    ]),
+    vertexShader: `
+      #include <fog_pars_vertex>
+      uniform float uTime;
+      uniform float uReduced;
+      varying float vLife;
+      varying float vSeed;
+      varying vec3 vWorldPos;
+      void main() {
+        float motion = 1.0 - step(0.5, uReduced);
+        #ifdef USE_INSTANCING
+          vec4 baseWorld = modelMatrix * instanceMatrix * vec4(position, 1.0);
+          vSeed = fract(sin(instanceMatrix[3].x * 12.9898 + instanceMatrix[3].z * 78.233) * 43758.5453);
+        #else
+          vec4 baseWorld = modelMatrix * vec4(position, 1.0);
+          vSeed = 0.5;
+        #endif
+        float life = fract(uTime * (0.075 + vSeed * 0.055) * motion + vSeed);
+        vLife = motion > 0.5 ? life : 0.45;
+        baseWorld.y += vLife * 9.5;
+        baseWorld.x += sin(uTime * 0.9 * motion + vSeed * 18.0) * 0.65 * motion;
+        baseWorld.z += cos(uTime * 0.75 * motion + vSeed * 14.0) * 0.55 * motion;
+        vWorldPos = baseWorld.xyz;
+        vec4 mvPosition = viewMatrix * baseWorld;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }
+    `,
+    fragmentShader: `
+      #include <fog_pars_fragment>
+      uniform float uTime;
+      uniform float uReveal;
+      uniform vec3 uPlayer;
+      uniform float uPressure;
+      uniform float uSurge;
+      uniform float uNight;
+      uniform float uReduced;
+      varying float vLife;
+      varying float vSeed;
+      varying vec3 vWorldPos;
+      void main() {
+        float motion = 1.0 - step(0.5, uReduced);
+        float lifeFade = smoothstep(0.0, 0.16, vLife) * (1.0 - smoothstep(0.68, 1.0, vLife));
+        float twinkle = 0.65 + 0.35 * sin(uTime * 3.4 * motion + vSeed * 25.0);
+        vec3 dayCol = mix(vec3(0.95, 0.76, 0.36), vec3(0.55, 0.85, 1.0), step(0.65, vSeed));
+        vec3 nightCol = mix(vec3(1.0, 0.612, 0.220), vec3(1.0, 0.94, 0.76), clamp(twinkle * 0.6 + uSurge * 0.4, 0.0, 1.0));
+        vec3 color = mix(dayCol, nightCol, uNight);
+        float alpha = clamp(lifeFade * twinkle * (mix(0.42, 0.82, uNight) + uSurge * 0.3 + uPressure * 0.16) * uReveal, 0.0, 0.95);
+        if (alpha < 0.01) discard;
+        gl_FragColor = vec4(color, alpha);
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }
+    `,
+  })
+}
+
 interface GearRecord {
   archetype: GearArchetype
   position: Vector3
@@ -537,6 +698,8 @@ interface GearRecord {
   basePhase: number
   speed: number
   color: string
+  tickWeight: number
+  emergeDelay: number
 }
 
 interface NixieRecord {
@@ -600,22 +763,6 @@ function clampSafePosition(pos: Vector3, quat: Quaternion, radius: number, thick
   const maxX = meadowWestWall(pos.z) - 0.6 - xExtent
   if (pos.x > maxX)
     pos.x = maxX
-}
-
-function addPylon(m: Models, frame: Group, x: number, topY: number, z: number, radius: number) {
-  const groundY = meadowSurfaceAt(x, z) - 2.0
-  const height = topY - groundY
-  if (height <= 0.4)
-    return
-  const shaft = m.mesh(frame, new CylinderGeometry(radius * 0.72, radius * 1.15, height, 8), METAL_COLORS.gunmetalDark, [x, groundY + height / 2, z])
-  shaft.castShadow = false
-  shaft.userData.ownedGeo = true
-  // Subtle brass collar halfway up.
-  if (height > 3.2) {
-    const collar = m.mesh(frame, new CylinderGeometry(radius * 0.98, radius * 0.98, 0.28, 8), METAL_COLORS.brassDark, [x, groundY + height * 0.56, z])
-    collar.castShadow = false
-    collar.userData.ownedGeo = true
-  }
 }
 
 function buildTrainSpecs(): TrainSpec[] {
@@ -898,6 +1045,8 @@ export function makeWorldlineClockwork(m: Models, root: Group, quality: QualityP
         basePhase,
         speed,
         color: node.color,
+        tickWeight: train.origin[0] >= -6 ? 0.24 : 0,
+        emergeDelay: emergeDelayFor(train.origin[0]),
       })
 
       if (train.support && i === 0) {
@@ -961,8 +1110,18 @@ export function makeWorldlineClockwork(m: Models, root: Group, quality: QualityP
     { position: [-10.2, 7.8, 19.6], rotation: [-0.03, Math.PI / 2 + 0.18, 0], radius: 7.0, mobileKeep: false, phase: 3.7 },
   ]
   const clockHandMat = new MeshLambertMaterial({ color: METAL_COLORS.brassBright, fog: true })
+  const secondHandMat = new MeshLambertMaterial({ color: '#e69b3a', fog: true })
   applyClockworkRimShader(clockHandMat, rimUniforms)
-  const clockHands: { hourPivot: Group, minutePivot: Group, phase: number }[] = []
+  applyClockworkRimShader(secondHandMat, rimUniforms)
+  const clockHands: {
+    pivotGroup: Group
+    baseY: number
+    emergeDelay: number
+    hourPivot: Group
+    minutePivot: Group
+    secondPivot: Group
+    phase: number
+  }[] = []
   for (const dial of dialSpecs) {
     if (isMobile && !dial.mobileKeep)
       continue
@@ -1017,7 +1176,22 @@ export function makeWorldlineClockwork(m: Models, root: Group, quality: QualityP
     minMesh.castShadow = minMesh.receiveShadow = false
     minutePivot.add(minMesh)
 
-    clockHands.push({ hourPivot, minutePivot, phase: dial.phase })
+    const secondPivot = group(pivotGroup, 0, 0, r * 0.105)
+    const secGeo = new BoxGeometry(r * 0.018, r * 0.84, r * 0.018)
+    secGeo.translate(0, r * 0.32, 0)
+    const secMesh = new Mesh(secGeo, secondHandMat)
+    secMesh.castShadow = secMesh.receiveShadow = false
+    secondPivot.add(secMesh)
+
+    clockHands.push({
+      pivotGroup,
+      baseY: dy,
+      emergeDelay: emergeDelayFor(dx),
+      hourPivot,
+      minutePivot,
+      secondPivot,
+      phase: dial.phase,
+    })
   }
 
   // North flank (pilot, z < 0): 3-Axis Gyroscopic Astrolabe Towers.
@@ -1025,7 +1199,7 @@ export function makeWorldlineClockwork(m: Models, root: Group, quality: QualityP
     { position: [25.5, 3.8, -14.0], radius: 2.9, mobileKeep: true, phase: 0.3 },
     { position: [4.5, 8.6, -21.5], radius: 4.3, mobileKeep: false, phase: 1.8 },
   ]
-  const gyroRings: { outer: Mesh, mid: Mesh, inner: Mesh, phase: number }[] = []
+  const gyroRings: { base: Group, baseY: number, emergeDelay: number, outer: Mesh, mid: Mesh, inner: Mesh, phase: number }[] = []
   const ringBronzeMat = new MeshLambertMaterial({ color: METAL_COLORS.bronzeLight, fog: true })
   const ringBrassMat = new MeshLambertMaterial({ color: METAL_COLORS.brass, fog: true })
   const ringGunmetalMat = new MeshLambertMaterial({ color: METAL_COLORS.gunmetal, fog: true })
@@ -1037,10 +1211,6 @@ export function makeWorldlineClockwork(m: Models, root: Group, quality: QualityP
       continue
     const [ax, ay, az] = astro.position
     const r = astro.radius
-    addPylon(m, staticFrame, ax, ay - r * 0.96, az, r * 0.14)
-    const plinth = m.mesh(staticFrame, new CylinderGeometry(r * 0.42, r * 0.56, 0.35, 12), METAL_COLORS.gunmetalDark, [ax, ay - r * 1.0, az])
-    plinth.castShadow = false
-    plinth.userData.ownedGeo = true
 
     const baseY = meadowSurfaceAt(ax, az) + 0.14
     ripples.push({
@@ -1056,6 +1226,13 @@ export function makeWorldlineClockwork(m: Models, root: Group, quality: QualityP
     })
 
     const base = group(dynamicGroup, ax, ay, az)
+    // Floating burnished-bronze collar ring beneath the outer gimbal (no vertical dark pole).
+    const collar = new Mesh(new TorusGeometry(r * 0.36, r * 0.045, 7, isMobile ? 20 : 28), ringBronzeMat)
+    collar.rotation.x = Math.PI / 2
+    collar.position.set(0, -r * 1.06, 0)
+    collar.castShadow = collar.receiveShadow = false
+    base.add(collar)
+
     const outer = new Mesh(new TorusGeometry(r, r * 0.048, 8, isMobile ? 28 : 40), ringGunmetalMat)
     const mid = new Mesh(new TorusGeometry(r * 0.79, r * 0.042, 8, isMobile ? 24 : 36), ringBrassMat)
     const inner = new Mesh(new TorusGeometry(r * 0.58, r * 0.036, 7, isMobile ? 20 : 30), ringBronzeMat)
@@ -1065,7 +1242,7 @@ export function makeWorldlineClockwork(m: Models, root: Group, quality: QualityP
     base.add(outer)
     outer.add(mid)
     mid.add(inner)
-    gyroRings.push({ outer, mid, inner, phase: astro.phase })
+    gyroRings.push({ base, baseY: ay, emergeDelay: emergeDelayFor(ax), outer, mid, inner, phase: astro.phase })
 
     nixies.push({
       position: new Vector3(ax, ay, az),
@@ -1080,7 +1257,7 @@ export function makeWorldlineClockwork(m: Models, root: Group, quality: QualityP
     { pivot: [25.0, meadowSurfaceAt(25.0, 14.5) + 8.2, 14.5], yaw: Math.PI / 2 - 0.36, length: 5.8, bobRadius: 0.92, archHeight: 8.2, freq: 1.05, mobileKeep: true, phase: 0.2 },
     { pivot: [4.0, meadowSurfaceAt(4.0, 22.0) + 11.5, 22.0], yaw: Math.PI / 2 - 0.22, length: 8.2, bobRadius: 1.32, archHeight: 11.5, freq: 0.82, mobileKeep: false, phase: 1.5 },
   ]
-  const pendulums: { pivot: Group, freq: number, phase: number }[] = []
+  const pendulums: { pivotGroup: Group, pivot: Group, baseY: number, emergeDelay: number, freq: number, phase: number }[] = []
   for (const pend of pendulumSpecs) {
     if (isMobile && !pend.mobileKeep)
       continue
@@ -1120,7 +1297,7 @@ export function makeWorldlineClockwork(m: Models, root: Group, quality: QualityP
     bob.position.set(0, -pend.length, 0)
     bob.castShadow = bob.receiveShadow = false
     armHolder.add(rod, bob)
-    pendulums.push({ pivot: armHolder, freq: pend.freq, phase: pend.phase })
+    pendulums.push({ pivotGroup: pivot, pivot: armHolder, baseY: py, emergeDelay: emergeDelayFor(px), freq: pend.freq, phase: pend.phase })
 
     const pQuat = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), pend.yaw)
     nixies.push({
@@ -1211,15 +1388,58 @@ export function makeWorldlineClockwork(m: Models, root: Group, quality: QualityP
     cloudSeaGroup.add(sheet)
   }
 
-  function applyDynamicPose(effectiveTime: number) {
+  // Twin Worldline Convergence Light Pillars rising from the colossal Band 4 titan hubs.
+  const pillarMat = makeConvergencePillarMaterial()
+  const pillarGroup = group(glowLayer)
+  pillarGroup.name = 'ClockworkPillars'
+  for (const sign of [-1, 1] as const) {
+    const pillar = new Mesh(new CylinderGeometry(0.45, 1.15, 36, 16, 1, true), pillarMat)
+    pillar.position.set(-21.5, 14.5, sign * 25.5)
+    pillar.castShadow = pillar.receiveShadow = false
+    pillar.renderOrder = 2
+    pillarGroup.add(pillar)
+  }
+
+  // Rising Nixie-amber mechanical sparks drifting up between the floating gear trains.
+  const sparkMat = makeMechanicalSparkMaterial()
+  const sparkCount = isMobile ? 28 : 64
+  const sparkGeo = new OctahedronGeometry(0.14, 0)
+  const sparkMesh = new InstancedMesh(sparkGeo, sparkMat, sparkCount)
+  sparkMesh.name = 'ClockworkSparks'
+  sparkMesh.castShadow = sparkMesh.receiveShadow = false
+  sparkMesh.frustumCulled = false
+  sparkMesh.renderOrder = 3
+  const sparkRng = randomSource(202701)
+  for (let i = 0; i < sparkCount; i++) {
+    const side = i % 2 === 0 ? -1 : 1
+    const sx = -24 + sparkRng() * 62
+    const sz = side * (5 + sparkRng() * 27)
+    const sy = meadowSurfaceAt(sx, sz) + 0.8 + sparkRng() * 6.5
+    const s = 0.65 + sparkRng() * 0.9
+    tmpObj.position.set(sx, sy, sz)
+    tmpObj.rotation.set(sparkRng() * Math.PI, sparkRng() * Math.PI, sparkRng() * Math.PI)
+    tmpObj.scale.set(s, s * 1.4, s)
+    tmpObj.updateMatrix()
+    sparkMesh.setMatrixAt(i, tmpObj.matrix)
+  }
+  sparkMesh.instanceMatrix.needsUpdate = true
+  glowLayer.add(sparkMesh)
+
+  function applyDynamicPose(baseTime: number, vis: number, reduced: boolean) {
+    const tickedTime = reduced ? baseTime : escapementClock(baseTime)
     for (const { mesh, records } of gearMeshes) {
       for (let i = 0; i < records.length; i++) {
         const g = records[i]
-        const angle = g.basePhase + effectiveTime * g.speed
+        const clusterTime = reduced ? 0 : baseTime + g.tickWeight * (tickedTime - baseTime)
+        const angle = g.basePhase + clusterTime * g.speed
+        const localVis = reduced ? 1 : smooth((vis - g.emergeDelay) / 0.45)
+        const yOffset = -5.2 * (1 - localVis)
+        const scaleMul = 0.86 + 0.14 * localVis
         tmpSpin.setFromAxisAngle(tmpZAxis, angle)
-        tmpObj.position.copy(g.position)
+        tmpObj.position.set(g.position.x, g.position.y + yOffset, g.position.z)
         tmpObj.quaternion.copy(g.clusterQuat).multiply(tmpSpin)
-        tmpObj.scale.set(g.radius, g.radius, g.radius)
+        const s = g.radius * scaleMul
+        tmpObj.scale.set(s, s, s)
         tmpObj.updateMatrix()
         mesh.setMatrixAt(i, tmpObj.matrix)
       }
@@ -1227,25 +1447,33 @@ export function makeWorldlineClockwork(m: Models, root: Group, quality: QualityP
     }
 
     for (const dial of clockHands) {
-      dial.hourPivot.rotation.z = -(dial.phase + effectiveTime * 0.045)
-      dial.minutePivot.rotation.z = -(dial.phase * 3.1 + effectiveTime * 0.54)
+      const localVis = reduced ? 1 : smooth((vis - dial.emergeDelay) / 0.45)
+      dial.pivotGroup.position.y = dial.baseY - 5.2 * (1 - localVis)
+      dial.hourPivot.rotation.z = -(dial.phase + baseTime * 0.045)
+      dial.minutePivot.rotation.z = -(dial.phase * 3.1 + tickedTime * 0.09)
+      dial.secondPivot.rotation.z = -(dial.phase * 5.3 + tickedTime * ((Math.PI * 2) / 60))
     }
 
     for (const gyro of gyroRings) {
-      gyro.outer.rotation.set(0.25 + effectiveTime * 0.14 + gyro.phase, effectiveTime * 0.22, 0.1)
-      gyro.mid.rotation.set(effectiveTime * 0.28, -effectiveTime * 0.18 + gyro.phase, 0.32)
-      gyro.inner.rotation.set(-effectiveTime * 0.36 + gyro.phase, effectiveTime * 0.26, effectiveTime * 0.14)
+      const localVis = reduced ? 1 : smooth((vis - gyro.emergeDelay) / 0.45)
+      gyro.base.position.y = gyro.baseY - 5.2 * (1 - localVis)
+      gyro.outer.rotation.set(0.25 + baseTime * 0.14 + gyro.phase, baseTime * 0.22, 0.1)
+      gyro.mid.rotation.set(baseTime * 0.28, -baseTime * 0.18 + gyro.phase, 0.32)
+      gyro.inner.rotation.set(-baseTime * 0.36 + gyro.phase, baseTime * 0.26, baseTime * 0.14)
     }
 
-    for (const pend of pendulums)
-      pend.pivot.rotation.z = Math.sin(effectiveTime * pend.freq + pend.phase) * 0.3
+    for (const pend of pendulums) {
+      const localVis = reduced ? 1 : smooth((vis - pend.emergeDelay) / 0.45)
+      pend.pivotGroup.position.y = pend.baseY - 5.2 * (1 - localVis)
+      pend.pivot.rotation.z = Math.sin(baseTime * pend.freq + pend.phase) * 0.3
+    }
   }
 
   // Initialize static pose immediately so bounds tests & initial frames are valid.
-  applyDynamicPose(0)
+  applyDynamicPose(0, 1, true)
   let reducedPoseApplied = true
   let lastT = 0
-  let surgePhase = 0
+  let extraPhase = 0
   let nightBlend = 0
 
   return (t: number, game: Journey, reveal: number, reduced: boolean) => {
@@ -1255,39 +1483,48 @@ export function makeWorldlineClockwork(m: Models, root: Group, quality: QualityP
       return
 
     const nightTarget = Number(game.nightMode)
-    const surge = reduced ? 0 : game.pulse('divergenceMeter', 1.4)
+    const surge = reduced ? 0 : game.pulse('divergenceMeter', 2.2)
+    clockwork.position.y = 0
     if (reduced) {
-      clockwork.position.y = 0
       nightBlend = nightTarget
       lastT = t
-      surgePhase = 0
+      extraPhase = 0
       if (!reducedPoseApplied) {
-        applyDynamicPose(0)
+        applyDynamicPose(0, 1, true)
         reducedPoseApplied = true
       }
     }
     else {
-      clockwork.position.y = -3.4 * (1 - vis)
       if (t === 0 || t < lastT) {
         lastT = t
-        surgePhase = 0
+        extraPhase = 0
         nightBlend = nightTarget
       }
       else {
         const dt = Math.min(0.1, t - lastT)
         lastT = t
-        surgePhase += dt * surge * 3.8
+        let surgeVel = 0
+        if (surge > 0.001) {
+          const progress = 1 - surge
+          if (progress < 0.16)
+            surgeVel = -2.4 * Math.sin((progress / 0.16) * Math.PI)
+          else if (progress < 0.72)
+            surgeVel = 6.5 * Math.sin(((progress - 0.16) / 0.56) * Math.PI)
+          else
+            surgeVel = 0.8 * (1 - (progress - 0.72) / 0.28)
+        }
+        extraPhase += dt * (surgeVel + game.boundaryIntensity * 1.35)
         nightBlend += (nightTarget - nightBlend) * Math.min(1, dt * 3.0)
       }
       reducedPoseApplied = false
-      applyDynamicPose(t + surgePhase)
+      applyDynamicPose(t + extraPhase, vis, false)
     }
 
     tmpWorld.set(game.x, game.y, game.z)
     rimUniforms.uRimNight.value = nightBlend
     rimUniforms.uRimSurge.value = surge
     rimUniforms.uRimReveal.value = vis
-    for (const mat of [nixieMat, haloMat, rippleMat, cloudSeaMat]) {
+    for (const mat of [nixieMat, haloMat, rippleMat, cloudSeaMat, pillarMat, sparkMat]) {
       mat.uniforms.uTime.value = reduced ? 0 : t
       mat.uniforms.uReveal.value = vis
       mat.uniforms.uPlayer.value.copy(tmpWorld)

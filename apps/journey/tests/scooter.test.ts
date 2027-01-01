@@ -57,7 +57,7 @@ test('the backpack hangs between the rider’s knees and leaves the rear seat to
   const rig = new Group()
   const models = new Models()
   const { hero, walk, scooter, passengerMount } = makePlayer(models, rig)
-  const { update } = makePuppy(models, rig, undefined, passengerMount)
+  const { update } = makePuppy(models, rig, undefined, passengerMount, hero)
   const bike = scooter.root
   const pack = hero.getObjectByName('Backpack')!
   const game = new Journey()
@@ -101,6 +101,38 @@ test('the backpack hangs between the rider’s knees and leaves the rear seat to
   const waist = hero.getWorldPosition(new Vector3())
   assert.ok(reach.min.x < waist.x - 0.23 && reach.max.x > waist.x + 0.23, 'paws wrap both sides of the coat')
   assert.ok(reach.min.z < waist.z - 0.18 && reach.max.z > waist.z, 'paws reach forward from the rear seat')
+})
+
+test('both palms follow the turning grips without stretching the rider’s arms', () => {
+  const rig = new Group()
+  const { hero, walk, scooter } = makePlayer(new Models(), rig)
+  const game = new Journey()
+  game.visit(stations.scooter)
+  game.mount(true)
+  game.rideBounce = 0
+  for (const side of ['Left', 'Right']) {
+    const shoulder = hero.getObjectByName(`${side}UpperArm`)!
+    const elbow = hero.getObjectByName(`${side}Forearm`)!
+    const hand = hero.getObjectByName(`${side}Hand`)!
+    const grip = scooter.root.getObjectByName(`Grip${side[0]}`)!
+    for (const run of [0, 0.5, 1]) {
+      for (const steer of [-0.36, -0.18, 0, 0.18, 0.36]) {
+        game.run = run
+        game.steer = steer
+        game.stride += 0.55
+        walk(game, 0, true, undefined, false, 0)
+        rig.updateMatrixWorld(true)
+        const upper = shoulder.getWorldPosition(new Vector3())
+        const joint = elbow.getWorldPosition(new Vector3())
+        const wrist = hand.getWorldPosition(new Vector3())
+        assert.ok(Math.abs(upper.distanceTo(joint) - elbow.position.length()) < 1e-6)
+        assert.ok(Math.abs(joint.distanceTo(wrist) - hand.position.length()) < 1e-6)
+        const palm = grip.worldToLocal(hand.localToWorld(new Vector3(0, -0.041, 0.008)))
+        const gap = Math.hypot(palm.y, palm.z)
+        assert.ok(Math.abs(palm.x) < 0.045 && gap > 0.03 && gap < 0.05, `${side} palm missed grip at steer ${steer}`)
+      }
+    }
+  }
 })
 
 test('makePlayer reparents the scooter and folds/deploys the kickstand on toggle', () => {

@@ -537,12 +537,12 @@ export function createScooter(mobile = false) {
     box(meter, -0.02 + 0.01 * i, 0.019, -0.026, 0.007, 0.002, 0.007, blue)
 
   for (const s of sides) {
-    const controls = group(fork, s > 0 ? 'GripL' : 'GripR', s * 0.13, 0.648, 0.077)
+    const controls = group(fork, s > 0 ? 'GripL' : 'GripR', s * 0.217, 0.648, 0.166)
     pole(controls, [-0.05, 0, 0], [0.05, 0, 0], 0.012, rubber)
     pole(controls, [s * 0.048, 0, 0], [s * 0.056, 0, 0], 0.013, metal)
     box(controls, -s * 0.039, 0.001, 0.008, 0.033, 0.037, 0.042, black, 0.006)
     box(controls, -s * 0.038, 0.012, -0.013, 0.011, 0.008, 0.008, s > 0 ? 0xE74035 : 0x98CA72)
-    pole(fork, [s * 0.09, 0.648, 0.079], [s * 0.162, 0.654, 0.163], 0.013, black)
+    pole(fork, [s * 0.179, 0.648, 0.166], [s * 0.162, 0.654, 0.163], 0.013, black)
     pole(fork, [s * 0.162, 0.654, 0.163], [0, 0.657, 0.166], 0.013, black)
     line(
       controls,
@@ -559,9 +559,9 @@ export function createScooter(mobile = false) {
     line(
       fork,
       [
-        [s * 0.141, 0.646, 0.139],
-        [s * 0.251, 0.655, 0.163],
-        [s * 0.29, 0.698, 0.21],
+        [s * 0.132, 0.654, 0.163],
+        [s * 0.147, 0.655, 0.239],
+        [s * 0.29, 0.698, 0.261],
         [s * 0.331, 0.815, 0.266],
       ],
       0.006,

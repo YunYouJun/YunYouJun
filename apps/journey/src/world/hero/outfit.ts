@@ -127,5 +127,5 @@ export function limbs(m: Models, body: Group, k: number) {
   shoe(m, foot)
   for (const joint of [arm, elbow, leg, knee])
     paint(m, joint)
-  return { arm, elbow, leg, knee, foot, k }
+  return { arm, elbow, hand, leg, knee, foot, k }
 }

@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import type { ComponentPublicInstance } from 'vue'
 import type { ActiveLyric } from '../game/lyrics'
+import { watch } from 'vue'
+import { computeWordProgress } from '../game/lyrics'
 
-defineProps<{
+const props = defineProps<{
   lyric: ActiveLyric | null
   visible: boolean
   turning: boolean
@@ -13,6 +16,57 @@ defineProps<{
 const emit = defineEmits<{
   disable: []
 }>()
+
+let lastTime = -1
+const wordEls: (HTMLElement | null)[] = []
+const lastProgress: number[] = []
+const lastState: string[] = []
+
+function bindWordEl(el: Element | ComponentPublicInstance | null, index: number) {
+  wordEls[index] = el instanceof HTMLElement ? el : null
+}
+
+function applyTime(time: number) {
+  const words = props.lyric?.words
+  if (props.reduced || !words?.length || !Number.isFinite(time) || time < 0)
+    return
+  for (let i = 0; i < words.length; i++) {
+    const el = wordEls[i]
+    if (!el)
+      continue
+    const word = words[i]
+    const raw = computeWordProgress(word.start, word.duration, time)
+    const q = raw <= 0 ? 0 : raw >= 1 ? 1 : Math.round(raw * 200) / 200
+    if (lastProgress[i] !== q) {
+      lastProgress[i] = q
+      el.style.setProperty('--p', String(q))
+    }
+    const state = q <= 0 ? 'idle' : q >= 1 ? 'done' : 'active'
+    if (lastState[i] !== state) {
+      lastState[i] = state
+      el.dataset.state = state
+    }
+  }
+}
+
+function syncTime(time: number) {
+  lastTime = time
+  applyTime(time)
+}
+
+watch(
+  () => props.lyric?.key,
+  () => {
+    const count = props.lyric?.words?.length ?? 0
+    wordEls.length = count
+    lastProgress.length = 0
+    lastState.length = 0
+    applyTime(lastTime)
+  },
+  { flush: 'post' },
+)
+
+defineExpose({ syncTime })
 </script>
 
 <template>
@@ -38,7 +92,20 @@ const emit = defineEmits<{
           class="lyric-text"
           :class="{ 'is-title': lyric.kind === 'title' }"
         >
-          <span v-if="lyric.kind === 'title'" class="lyric-note" aria-hidden="true">♪</span>{{ lyric.text }}
+          <template v-if="lyric.kind === 'line' && lyric.words?.length">
+            <span
+              v-for="(word, i) in lyric.words"
+              :key="i"
+              :ref="el => bindWordEl(el, i)"
+              class="lyric-word"
+            >
+              <span class="lyric-word__base">{{ word.text }}</span>
+              <span class="lyric-word__fill" aria-hidden="true">{{ word.text }}</span>
+            </span>
+          </template>
+          <template v-else>
+            <span v-if="lyric.kind === 'title'" class="lyric-note" aria-hidden="true">♪</span>{{ lyric.text }}
+          </template>
         </p>
       </Transition>
       <button
@@ -59,6 +126,10 @@ const emit = defineEmits<{
 
 <style scoped>
 .lyric-bar {
+  --lyric-dim: rgba(255, 253, 248, 0.46);
+  --lyric-lit: rgba(255, 254, 250, 0.98);
+  --lyric-glow: rgba(255, 243, 205, 0.42);
+
   position: fixed;
   left: 50%;
   bottom: calc(var(--bottom) + clamp(58px, 5.4 * var(--u), 80px));
@@ -81,7 +152,17 @@ const emit = defineEmits<{
 }
 
 .lyric-bar.turning {
+  --lyric-dim: rgba(255, 252, 244, 0.5);
+  --lyric-lit: #ffffff;
+  --lyric-glow: rgba(255, 241, 194, 0.56);
+
   bottom: calc(var(--bottom) + clamp(18px, 2.2 * var(--u), 34px));
+}
+
+.lyric-bar.night {
+  --lyric-dim: rgba(226, 240, 255, 0.44);
+  --lyric-lit: rgba(244, 250, 255, 0.98);
+  --lyric-glow: rgba(168, 220, 255, 0.48);
 }
 
 .lyric-bar__inner {
@@ -103,7 +184,7 @@ const emit = defineEmits<{
   font-weight: 520;
   line-height: 1.45;
   letter-spacing: 0.06em;
-  color: rgba(255, 253, 248, 0.82);
+  color: rgba(255, 253, 248, 0.86);
   text-align: center;
   text-shadow:
     0 1px 3px rgba(4, 24, 46, 0.85),
@@ -113,10 +194,39 @@ const emit = defineEmits<{
   text-overflow: ellipsis;
 }
 
+.lyric-word {
+  position: relative;
+  display: inline-block;
+  white-space: pre;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lyric-word[data-state='active'] {
+  transform: translateY(-1.5px);
+}
+
+.lyric-word__base {
+  color: var(--lyric-dim);
+  text-shadow:
+    0 1px 3px rgba(4, 24, 46, 0.85),
+    0 2px 10px rgba(4, 24, 46, 0.55);
+}
+
+.lyric-word__fill {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: var(--lyric-lit);
+  text-shadow:
+    0 1px 3px rgba(4, 24, 46, 0.72),
+    0 0 12px var(--lyric-glow);
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--p, 0) * 116% - 16%), transparent calc(var(--p, 0) * 116%));
+  mask-image: linear-gradient(90deg, #000 calc(var(--p, 0) * 116% - 16%), transparent calc(var(--p, 0) * 116%));
+}
+
 .lyric-bar.turning .lyric-text {
   font-size: clamp(14.5px, 1.3 * var(--u), 21px);
   letter-spacing: 0.08em;
-  color: rgba(255, 252, 244, 0.94);
 }
 
 .lyric-bar.night .lyric-text {
@@ -162,11 +272,16 @@ const emit = defineEmits<{
   color: #fff;
 }
 
-.lyric-line-enter-active,
+.lyric-line-enter-active {
+  transition:
+    opacity 0.22s ease,
+    transform 0.22s ease;
+}
+
 .lyric-line-leave-active {
   transition:
-    opacity 0.26s ease,
-    transform 0.26s ease;
+    opacity 0.16s ease,
+    transform 0.16s ease;
 }
 
 .lyric-line-enter-from {
@@ -180,9 +295,22 @@ const emit = defineEmits<{
 }
 
 .lyric-bar.reduced,
+.lyric-bar.reduced .lyric-word,
 .lyric-bar.reduced .lyric-line-enter-active,
 .lyric-bar.reduced .lyric-line-leave-active {
   transition: none;
+}
+
+.lyric-bar.reduced .lyric-word {
+  transform: none;
+}
+
+.lyric-bar.reduced .lyric-word__base {
+  color: rgba(255, 253, 248, 0.88);
+}
+
+.lyric-bar.reduced .lyric-word__fill {
+  display: none;
 }
 
 @media (hover: hover) and (pointer: fine) {

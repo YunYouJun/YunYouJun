@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 // eslint-disable-next-line test/no-import-node-test -- Match the journey test runner.
 import { test } from 'node:test'
-import { Mesh } from 'three'
+import { LineSegments, Mesh, Vector3 } from 'three'
 import {
   computeOrigamiAngles,
   createOrigamiPlane,
@@ -144,8 +144,76 @@ test('createOrigamiPlane builds finite geometry and keeps every shared crease co
   assert.ok(right.wingtip.y >= right.keelNK.b.y, 'right wing maintains positive dihedral')
   assert.ok(left.wingtip.y >= left.keelNK.b.y, 'left wing maintains positive dihedral')
 
-  // Exercise boop, leaving, and disposal cleanly.
+  // Verify folded flaps hide enclosed white front faces and separate blue back faces from base keel/wing.
+  for (const f of [0.56, 0.72, 0.86, 1.0]) {
+    plane.update(f, 0, 0, false, true)
+    const rig = plane.group.getObjectByName('OrigamiPlaneRig')!
+    rig.rotation.set(0, 0, 0)
+    rig.position.set(0, 0, 0)
+    plane.group.updateMatrixWorld(true)
+    for (const side of ['L', 'R'] as const) {
+      const innerFront = plane.group.getObjectByName(`innerCorner_${side}_front`) as Mesh
+      const innerBack = plane.group.getObjectByName(`innerCorner_${side}_back`) as Mesh
+      const outerFront = plane.group.getObjectByName(`outerCorner_${side}_front`) as Mesh
+      const outerBack = plane.group.getObjectByName(`outerCorner_${side}_back`) as Mesh
+      const keelTop = plane.group.getObjectByName(`keel_${side}_front`) as Mesh
+      const wingTop = plane.group.getObjectByName(`wing_${side}_front`) as Mesh
+      assert.equal(innerFront.visible, false, `innerCorner_${side}_front must hide when folded flat (fold=${f})`)
+      assert.equal(outerFront.visible, false, `outerCorner_${side}_front must hide when folded flat (fold=${f})`)
+      const assertSeparated = (flap: Mesh, base: Mesh, label: string) => {
+        const bPos = base.geometry.attributes.position
+        const ba = new Vector3(bPos.getX(0), bPos.getY(0), bPos.getZ(0)).applyMatrix4(base.matrixWorld)
+        const bb = new Vector3(bPos.getX(1), bPos.getY(1), bPos.getZ(1)).applyMatrix4(base.matrixWorld)
+        const bc = new Vector3(bPos.getX(2), bPos.getY(2), bPos.getZ(2)).applyMatrix4(base.matrixWorld)
+        const bn = bb.clone().sub(ba).cross(bc.clone().sub(ba)).normalize()
+        const fPos = flap.geometry.attributes.position
+        for (let i = 0; i < fPos.count; i++) {
+          const v = new Vector3(fPos.getX(i), fPos.getY(i), fPos.getZ(i)).applyMatrix4(flap.matrixWorld)
+          const dist = v.clone().sub(ba).dot(bn)
+          assert.ok(dist >= 0.002, `${label} signed separation too small at fold=${f}: ${dist}`)
+        }
+      }
+      assertSeparated(innerBack, keelTop, `innerCorner_${side}_back vs keelTop`)
+      assertSeparated(outerBack, wingTop, `outerCorner_${side}_back vs wingTop`)
+    }
+  }
+
+  // Unfolding back before Stage 2 restores enclosed white front faces cleanly.
+  plane.update(0.4, 0, 0, false, true)
+  for (const side of ['L', 'R'] as const) {
+    assert.equal((plane.group.getObjectByName(`innerCorner_${side}_front`) as Mesh).visible, true)
+    assert.equal((plane.group.getObjectByName(`outerCorner_${side}_front`) as Mesh).visible, true)
+  }
+
+  // Verify crease guide lines remain present and finite at mid-fold (0.72).
+  plane.update(0.72, 0, 0, false, true)
+  plane.group.updateMatrixWorld(true)
+  let creaseLines = 0
+  plane.group.traverse((obj) => {
+    if (obj instanceof LineSegments) {
+      creaseLines++
+      const pos = obj.geometry.attributes.position
+      assert.ok(pos.count >= 2)
+      for (let i = 0; i < pos.count; i++) {
+        const v = new Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(obj.matrixWorld)
+        assert.ok(Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z))
+      }
+    }
+  })
+  assert.equal(creaseLines, 4)
+
+  // Verify boop, leaving, and actual GPU resource dispose events.
   plane.update(0.95, 1.2, 0.5, false, false)
   plane.update(1, 1.5, 0, true, false)
-  assert.doesNotThrow(() => plane.dispose())
+  const disposedResources = new Set<object>()
+  plane.group.traverse((obj) => {
+    if (obj instanceof Mesh || obj instanceof LineSegments) {
+      obj.geometry.addEventListener('dispose', () => disposedResources.add(obj.geometry))
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
+      for (const mat of mats)
+        mat.addEventListener('dispose', () => disposedResources.add(mat))
+    }
+  })
+  plane.dispose()
+  assert.ok(disposedResources.size >= 30, `expected >= 30 disposed resources, got ${disposedResources.size}`)
 })
