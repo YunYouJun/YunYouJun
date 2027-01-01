@@ -19,7 +19,7 @@ export function emblem(m: Models, stage: Group, map: Texture, y: number, z: numb
 }
 
 // A hollow, bevelled E with the two strokes cut into the right face.
-export function elementSculpture(m: Models, mount: Group, size: number, plus = false) {
+export function elementSculpture(m: Models, mount: Group, size: number) {
   const outline = new Shape()
   outline.moveTo(0, 0.5)
   outline.lineTo(0.433, 0.25)
@@ -46,10 +46,6 @@ export function elementSculpture(m: Models, mount: Group, size: number, plus = f
   outline.holes.push(cut)
   const body = new ExtrudeGeometry(outline, { depth: 0.16, bevelThickness: 0.014, bevelSize: 0.009, bevelSegments: 2 })
   m.mesh(mount, body, '#309bff', [0, 0, -0.08])
-  if (plus) {
-    m.box(mount, '#48baff', [0.42, 0.48, 0], [0.24, 0.066, 0.14], 0.018)
-    m.box(mount, '#48baff', [0.42, 0.48, 0], [0.066, 0.24, 0.15], 0.018)
-  }
   m.batch(mount)
   mount.scale.setScalar(size)
 }
@@ -72,7 +68,15 @@ function notification(m: Models, scene: Group) {
   const frame = browserFrame(m, scene, stations.notification + 1.87, 0.93)
   m.box(frame, pearl, [0, 1.44, 0.082], [2.435, 1.49, 0.046], 0.019)
   const mark = group(frame, 0, 1.55, 0.24)
-  elementSculpture(m, mark, 0.87, true)
+  elementSculpture(m, mark, 0.87)
+  const plus = group(mark)
+  plus.name = 'element-plus'
+  m.box(plus, '#48baff', [0, 0, 0], [0.24, 0.066, 0.14], 0.018)
+  m.box(plus, '#48baff', [0, 0, 0], [0.066, 0.24, 0.15], 0.018)
+  m.batch(plus)
+  const toastStart = stations.notification - 0.34
+  const flyStart = stations.element + 1.5
+  let arrivedAt: number | undefined
   mark.rotation.set(0.14, -0.24, 0)
   m.box(frame, blue, [0, 0.904, 0.111], [0.719, 0.161, 0.043], 0.035)
   m.batch(frame)
@@ -86,11 +90,27 @@ function notification(m: Models, scene: Group) {
   m.box(toast, '#a6bed6', [0.168, -0.086, 0.108], [0.892, 0.043, 0.032])
   m.batch(toast)
   return (game: Journey) => {
+    if (game.x < stations.element || game.time < (arrivedAt ?? 0))
+      arrivedAt = undefined
+    else if (game.x >= stations.element + 0.25)
+      arrivedAt ??= game.time
+
     const visible = inTrailRange(game.x, frame.position.x)
     frame.visible = visible
     if (!visible && game.time > 0)
       return
-    const f = smooth((game.x - stations.notification + 0.34) / 1.02)
+    // Animate during the autoplay stop, but land before the toast even on a fast jump.
+    const elapsed = game.time - (arrivedAt ?? game.time)
+    const travel = (game.x - flyStart) / (toastStart - flyStart)
+    const progress = Math.max((elapsed - 0.18) / 0.68, travel)
+    const fly = smooth(progress / 0.76)
+    const bounce = Math.sin(Math.PI * smooth((progress - 0.6) / 0.4))
+    plus.visible = progress > 0
+    plus.position.set(0.42 + 0.68 * (1 - fly), 0.48 + 0.24 * Math.sin(Math.PI * fly), 0.18 * (1 - fly))
+    plus.rotation.z = (fly - 1) * Math.PI / 2
+    plus.scale.setScalar(smooth(progress / 0.44) + 0.3 * bounce)
+
+    const f = smooth((game.x - toastStart) / 1.02)
     toast.visible = f > 0
     toast.scale.setScalar(f * (1 + 0.16 * Math.sin(f * Math.PI)))
     toast.position.set(1.62 - f * 0.399, 1.75 + f * 0.54, 0.26)
