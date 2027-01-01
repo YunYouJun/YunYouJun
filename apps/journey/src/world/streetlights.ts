@@ -9,7 +9,6 @@ import {
   ConeGeometry,
   DodecahedronGeometry,
   DoubleSide,
-  Float32BufferAttribute,
   InstancedMesh,
   Mesh,
   MeshBasicMaterial,
@@ -23,6 +22,7 @@ import { floorAt, ground } from '../game/level'
 import { inTrailRange } from './cull'
 import { group, randomSource } from './models'
 import { desktopQuality } from './quality'
+import { bakeBeamFade, featherLightShell, radialLightPool } from './softLight'
 
 const trailLampXs = [
   -107.6,
@@ -54,15 +54,8 @@ const meadowLampSpots: readonly (readonly [number, number])[] = [
 function makeLightConeGeometry() {
   const geo = new ConeGeometry(2.15, 3.35, 24, 1, true)
   geo.translate(0, -1.675, 0)
-  const pos = geo.attributes.position
-  const colors = new Float32BufferAttribute(pos.count * 4, 4)
-  for (let i = 0; i < pos.count; i++) {
-    const t = Math.max(0, Math.min(1, -pos.getY(i) / 3.35))
-    const alpha = (1 - t) ** 1.55 * 0.22
-    colors.setXYZW(i, 1, 0.875, 0.55, alpha)
-  }
-  geo.setAttribute('color', colors)
-  return geo
+  // Vertical gradient: brightest at the lamp head, exactly 0 where it meets the ground.
+  return bakeBeamFade(geo, [1, 0.875, 0.55], (_x, y) => -y / 3.35, 1.7)
 }
 
 export function makeStreetlights(m: Models, trailRoot: Group, art: Art, quality: QualityProfile = desktopQuality) {
@@ -75,22 +68,23 @@ export function makeStreetlights(m: Models, trailRoot: Group, art: Art, quality:
   const coneGeo = makeLightConeGeometry()
   const poolGeo = new PlaneGeometry(5.8, 4.6)
   poolGeo.rotateX(-Math.PI / 2)
-  const coneMat = new MeshBasicMaterial({
+  // Feathered light shell: vertical fade × view-facing falloff, so no hard wedge edges.
+  const coneMat = featherLightShell(new MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
     opacity: 0,
     blending: AdditiveBlending,
     depthWrite: false,
     side: DoubleSide,
-  })
-  const poolMat = new MeshBasicMaterial({
-    map: art.soft,
-    color: '#ffd478',
+  }), 1.5)
+  // Warm elliptical pool on the ground (procedural radial gradient in the shader).
+  const poolMat = radialLightPool(new MeshBasicMaterial({
+    color: '#ffc870',
     transparent: true,
     opacity: 0,
     blending: AdditiveBlending,
     depthWrite: false,
-  })
+  }))
   const haloMat = new SpriteMaterial({
     map: art.soft,
     color: '#ffdf8c',
@@ -224,8 +218,8 @@ export function makeStreetlights(m: Models, trailRoot: Group, art: Art, quality:
     const glowOn = nightBlend > 0.01
     const breathe = 0.94 + 0.06 * Math.sin(t * 2.2)
     haloMat.opacity = nightBlend * 0.56 * breathe
-    coneMat.opacity = nightBlend * 0.95 * breathe
-    poolMat.opacity = nightBlend * 0.36 * breathe
+    coneMat.opacity = nightBlend * 0.085 * breathe
+    poolMat.opacity = nightBlend * 0.42 * breathe
 
     for (const lamp of trailLamps) {
       const near = inTrailRange(game.x, lamp.x, 26)

@@ -9,6 +9,7 @@ import { Garden } from './art'
 import { makeWorldlineClockwork } from './clockwork'
 import { makeDivergenceMeter } from './divergenceMeter'
 import { buildMyHomeExterior } from './homeExterior'
+import { makeMeadowAtmosphere } from './meadowAtmosphere'
 import { makeMeadowDecor, meadowDecorSpots } from './meadowDecor'
 import { makeMeadowRelief } from './meadowRelief'
 import { group, randomSource } from './models'
@@ -80,10 +81,10 @@ function terrain(m: Models, root: Group, art: Art, quality: QualityProfile = des
   const random = randomSource(50)
   const points = mesh.attributes.position
   const colours = new Float32BufferAttribute(new Float32Array(points.count * 3), 3)
-  const shady = new Color('#249b80')
-  const spring = new Color('#72ce50')
-  const light = new Color('#d4e955')
-  const sand = new Color('#e6cfa0')
+  const shady = new Color('#2b8268')
+  const spring = new Color('#62b24b')
+  const light = new Color('#bfd45f')
+  const sand = new Color('#dfc99c')
   const colour = new Color()
   for (let i = 0; i < points.count; i++)
     points.setY(i, meadowSurfaceAt(points.getX(i), points.getZ(i)))
@@ -488,6 +489,7 @@ export function makeMeadow(m: Models, root: Group, art: Art, quality: QualityPro
   const breeze = garden.build(root, art, quality.alphaToCoverage, true)
   const updateRelief = makeMeadowRelief(root, quality, path, turfAt)
   const updateDecor = makeMeadowDecor(m, root, quality)
+  const updateAtmosphere = makeMeadowAtmosphere(m, root, quality)
   const updateWorldlines = makeWorldlines(m, root, quality)
   const updateClockwork = makeWorldlineClockwork(m, root, quality)
   const updateDivergenceMeter = makeDivergenceMeter(m, root)
@@ -525,6 +527,7 @@ export function makeMeadow(m: Models, root: Group, art: Art, quality: QualityPro
     updateWorldlines(t, game, reveal, reduced)
     updateClockwork(t, game, reveal, reduced)
     updateDecor(t, game, reveal, reduced)
+    updateAtmosphere(t, game, reveal, reduced)
     updateDivergenceMeter(t, game, reveal, reduced)
     const todoVis = smooth((reveal - 0.15) / 0.85)
     meadowTodoGroup.visible = todoVis > 0.001

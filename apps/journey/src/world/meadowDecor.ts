@@ -17,6 +17,7 @@ import { ground, landmarks, smooth } from '../game/level'
 import { group, randomSource } from './models'
 import { roundedArrow } from './parts'
 import { desktopQuality } from './quality'
+import { bakeBeamFade, featherLightShell } from './softLight'
 import { makeFoliage } from './stylizedFoliage'
 
 export const meadowDecorSpots = [
@@ -262,15 +263,17 @@ function buildLighthouseVignette(
   glows.push({ mat: lanternMat, dayOpacity: 0.62, nightOpacity: 0.98, phase: 0.9 })
 
   const beaconPivot = group(root, 0, 3.72, 0)
-  const beaconMat = new MeshBasicMaterial({ color: '#ffe484', transparent: true, opacity: 0.06, side: DoubleSide, depthWrite: false })
+  const beaconMat = featherLightShell(new MeshBasicMaterial({ color: '#ffe484', vertexColors: true, transparent: true, opacity: 0.03, side: DoubleSide, depthWrite: false }), 1.5)
   const beamGeo = new ConeGeometry(0.92, 4.6, 16, 1, true)
   beamGeo.rotateZ(Math.PI / 2)
   beamGeo.translate(2.4, 0, 0)
+  // Soft beam: alpha fades from the lantern (x≈0.1) to 0 at the open end (x≈4.7).
+  bakeBeamFade(beamGeo, [1, 1, 1], x => (x - 0.1) / 4.6, 1.4)
   const beamMesh = new Mesh(beamGeo, beaconMat)
   beamMesh.castShadow = beamMesh.receiveShadow = false
   beamMesh.userData.keepColor = true
   beaconPivot.add(beamMesh)
-  glows.push({ mat: beaconMat, dayOpacity: 0.05, nightOpacity: 0.28, phase: 0.9 })
+  glows.push({ mat: beaconMat, dayOpacity: 0.03, nightOpacity: 0.11, phase: 0.9 })
 
   // Wooden paper-plane launch deck + hero folded plane + windsock mast.
   const deck = group(staticPart, 1.95, 0.18, 0.65)

@@ -12,7 +12,7 @@ import {
   InstancedMesh,
   Mesh,
   Object3D,
-  OctahedronGeometry,
+  PlaneGeometry,
   RingGeometry,
   ShaderMaterial,
   UniformsLib,
@@ -282,6 +282,7 @@ function makeRibbonMaterial(isArc: boolean, baseAlpha: number) {
         uReduced: { value: 0 },
         uBaseAlpha: { value: baseAlpha },
         uArc: { value: Number(isArc) },
+        uNight: { value: 0 },
         uColorInk: { value: new Color('#72caff') },
         uColorGold: { value: new Color('#ffe382') },
       },
@@ -308,6 +309,7 @@ function makeRibbonMaterial(isArc: boolean, baseAlpha: number) {
       uniform float uReduced;
       uniform float uBaseAlpha;
       uniform float uArc;
+      uniform float uNight;
       uniform vec3 uColorInk;
       uniform vec3 uColorGold;
       varying vec2 vUv;
@@ -330,6 +332,17 @@ function makeRibbonMaterial(isArc: boolean, baseAlpha: number) {
         vec3 color = mix(baseColor, vec3(1.0, 0.98, 0.88), core * 0.55);
         float alpha = (core * 0.75 + halo * 0.55) * ends * dash * pulse * (uBaseAlpha + glow * (uArc > 0.5 ? 0.36 : 0.26)) * uReveal;
         alpha = clamp(alpha, 0.0, 0.92);
+        if (uArc > 0.5) {
+          // Gossamer flank thread: thin tapered silk (warm white by day, pale silver-blue
+          // at night), capped at 0.35 alpha and dissolved near the camera so it never
+          // fills the screen corners at meadow entry.
+          float taper = mix(0.3, 1.0, smoothstep(0.0, 0.22, vUv.x) * (1.0 - smoothstep(0.7, 1.0, vUv.x)));
+          float thread = 1.0 - smoothstep(0.0, taper, across);
+          float camFade = smoothstep(3.0, 6.5, distance(cameraPosition, vWorldPos));
+          vec3 silk = mix(vec3(1.0, 0.95, 0.86), vec3(0.76, 0.84, 0.96), uNight);
+          color = mix(silk, uColorGold, glow * 0.3);
+          alpha = clamp(thread * thread * ends * dash * pulse * (uBaseAlpha + glow * 0.08) * uReveal, 0.0, 0.35) * camFade;
+        }
         if (alpha < 0.005) discard;
         gl_FragColor = vec4(color, alpha);
         #include <colorspace_fragment>
@@ -403,6 +416,7 @@ function makeCurtainMaterial(isHorizon: boolean) {
         float camToFrag = distance(cameraPosition, vWorldPos);
         float camToPlayer = distance(cameraPosition, uPlayer);
         float frontFade = 1.0 - 0.75 * (1.0 - smoothstep(camToPlayer - 2.2, camToPlayer - 0.3, camToFrag));
+        frontFade *= smoothstep(1.5, 4.0, camToFrag);
         vec3 color = mix(uColorCool, uColorWarm, glow * 0.85 + baseBand * 0.2);
         float alpha = rise * fall * ends * (uBaseAlpha + glow * (uHorizon > 0.5 ? 0.44 : 0.54) + shimmer * (0.1 + glow * 0.28)) * frontFade * uReveal;
         alpha = clamp(alpha, 0.0, 0.72);
@@ -415,7 +429,7 @@ function makeCurtainMaterial(isHorizon: boolean) {
   })
 }
 
-function makeAccentMaterial(baseAlpha: number, tint = '#ffe382') {
+function makeAccentMaterial(baseAlpha: number, tint = '#ffe382', gossamer = false) {
   return new ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -430,6 +444,8 @@ function makeAccentMaterial(baseAlpha: number, tint = '#ffe382') {
         uPressure: { value: 0 },
         uReduced: { value: 0 },
         uBaseAlpha: { value: baseAlpha },
+        uGossamer: { value: Number(gossamer) },
+        uNight: { value: 0 },
         uColorInk: { value: new Color('#8fd0ff') },
         uColorGold: { value: new Color(tint) },
       },
@@ -453,6 +469,8 @@ function makeAccentMaterial(baseAlpha: number, tint = '#ffe382') {
       uniform float uPressure;
       uniform float uReduced;
       uniform float uBaseAlpha;
+      uniform float uGossamer;
+      uniform float uNight;
       uniform vec3 uColorInk;
       uniform vec3 uColorGold;
       varying vec3 vWorldPos;
@@ -463,6 +481,13 @@ function makeAccentMaterial(baseAlpha: number, tint = '#ffe382') {
         float glow = clamp(near * (0.5 + 0.5 * uPressure), 0.0, 1.0);
         vec3 color = mix(uColorInk, uColorGold, glow);
         float alpha = clamp((uBaseAlpha + glow * 0.34) * breathe * uReveal, 0.0, 0.92);
+        if (uGossamer > 0.5) {
+          // Gossamer waypoint gate: silk tint, low alpha, dissolved near the camera.
+          vec3 silk = mix(vec3(1.0, 0.95, 0.86), vec3(0.76, 0.84, 0.96), uNight);
+          color = mix(silk, uColorGold, glow * 0.3);
+          float camFade = smoothstep(3.0, 6.5, distance(cameraPosition, vWorldPos));
+          alpha = clamp((uBaseAlpha + glow * 0.08) * breathe * uReveal, 0.0, 0.35) * camFade;
+        }
         if (alpha < 0.005) discard;
         gl_FragColor = vec4(color, alpha);
         #include <colorspace_fragment>
@@ -495,14 +520,23 @@ function makeMoteMaterial() {
       uniform float uReduced;
       varying vec3 vWorldPos;
       varying float vPhase;
+      varying vec2 vMoteUv;
+      varying float vMoteNear;
       void main() {
         float motion = 1.0 - step(0.5, uReduced);
         vPhase = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.29;
-        vec4 worldPos = modelMatrix * instanceMatrix * vec4(position, 1.0);
+        vec4 worldPos = modelMatrix * vec4(instanceMatrix[3].xyz, 1.0);
         worldPos.y += sin(uTime * 1.2 + vPhase) * 0.55 * motion;
         worldPos.x -= fract(uTime * 0.08 * motion + fract(vPhase)) * 1.8 * motion;
         vWorldPos = worldPos.xyz;
         vec4 mvPosition = viewMatrix * worldPos;
+        // Round soft billboard, clamped to a few pixels and faded near the lens.
+        float dist = max(0.001, -mvPosition.z);
+        float pixel = dist / (projectionMatrix[1][1] * 360.0);
+        float size = clamp(0.32 * length(instanceMatrix[0].xyz), pixel * 5.0, pixel * 12.0);
+        mvPosition.xy += position.xy * size;
+        vMoteUv = uv;
+        vMoteNear = smoothstep(3.0, 5.0, dist);
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }
@@ -518,12 +552,15 @@ function makeMoteMaterial() {
       uniform vec3 uColorGold;
       varying vec3 vWorldPos;
       varying float vPhase;
+      varying vec2 vMoteUv;
+      varying float vMoteNear;
       void main() {
         float motion = 1.0 - step(0.5, uReduced);
         float twinkle = 0.65 + 0.35 * sin(uTime * 2.4 * motion + vPhase * 3.1);
         float near = 1.0 - smoothstep(4.0, 28.0, distance(vWorldPos.xz, uPlayer.xz));
         vec3 color = mix(uColorCyan, uColorGold, clamp(0.45 + 0.55 * twinkle * near, 0.0, 1.0));
-        float alpha = clamp((0.52 + 0.35 * near + 0.2 * uPressure) * twinkle * uReveal, 0.0, 0.94);
+        float soft = 1.0 - smoothstep(0.0, 1.0, length(vMoteUv - 0.5) * 2.0);
+        float alpha = clamp((0.52 + 0.35 * near + 0.2 * uPressure) * twinkle * uReveal, 0.0, 0.94) * soft * soft * vMoteNear;
         if (alpha < 0.01) discard;
         gl_FragColor = vec4(color, alpha);
         #include <colorspace_fragment>
@@ -583,15 +620,18 @@ export function makeWorldlines(_m: Models, root: Group, quality: QualityProfile 
   layer.userData.keepColor = true
   layer.visible = false
 
-  const arcMat = makeRibbonMaterial(true, 0.56)
+  const arcMat = makeRibbonMaterial(true, 0.3)
   const contrailMat = makeRibbonMaterial(false, 0.46)
   const westCurtainMat = makeCurtainMaterial(false)
   const horizonCurtainMat = makeCurtainMaterial(true)
   const accentMat = makeAccentMaterial(0.72, '#ffe382')
-  const haloMat = makeAccentMaterial(0.42, '#72caff')
-  const stemMat = makeAccentMaterial(0.36, '#9ad6ff')
+  const gateMat = makeAccentMaterial(0.28, '#ffe382', true)
+  const haloMat = makeAccentMaterial(0.24, '#72caff', true)
+  const stemMat = makeAccentMaterial(0.22, '#9ad6ff', true)
   const moteMat = makeMoteMaterial()
-  const sharedMaterials = [arcMat, contrailMat, westCurtainMat, horizonCurtainMat, accentMat, haloMat, stemMat, moteMat]
+  const sharedMaterials = [arcMat, contrailMat, westCurtainMat, horizonCurtainMat, accentMat, gateMat, haloMat, stemMat, moteMat]
+  let nightBlend = 0
+  let lastTime: number | undefined
 
   // 3-tier, 16-branch soaring world tree with inherited parent elevations & per-branch extension progress.
   const branches: { mat: ShaderMaterial, tier: 1 | 2 | 3, delay: number, phase: number }[] = []
@@ -621,7 +661,7 @@ export function makeWorldlines(_m: Models, root: Group, quality: QualityProfile 
 
   // Drifting worldline starlight motes floating along the exact elevated 16 branches.
   const rng = randomSource(202612)
-  const moteGeo = new OctahedronGeometry(0.16, 0)
+  const moteGeo = new PlaneGeometry(1, 1)
   const motes = new InstancedMesh(moteGeo, moteMat, quality.worldlineMotes)
   const dummy = new Object3D()
   for (let i = 0; i < motes.count; i++) {
@@ -648,7 +688,7 @@ export function makeWorldlines(_m: Models, root: Group, quality: QualityProfile 
   for (const sign of [-1, 1] as const) {
     const arcPoints = sampleArc(sign, 38.5)
     const arc = new Mesh(
-      buildRibbonGeometry(arcPoints, 0.72, (x, z) => meadowSurfaceAt(x, z) + 0.58, 60),
+      buildRibbonGeometry(arcPoints, 0.2, (x, z) => meadowSurfaceAt(x, z) + 0.58, 60),
       arcMat,
     )
     arc.renderOrder = 2
@@ -683,18 +723,18 @@ export function makeWorldlines(_m: Models, root: Group, quality: QualityProfile 
     const elevLift = Math.abs(rawZ) < 4 ? 0.65 : resolveBranchBaseLift([x, rawZ], placed)
     const topY = worldlineY(x, z) + elevLift
     const height = Math.max(0.6, topY - baseY)
-    const stem = new Mesh(new CylinderGeometry(0.05, 0.09, height, 8), stemMat)
+    const stem = new Mesh(new CylinderGeometry(0.018, 0.03, height, 8), stemMat)
     stem.position.set(x, baseY + height / 2, z)
     stem.renderOrder = 2
     layer.add(stem)
 
-    const inner = new Mesh(new RingGeometry(0.32, 0.54, 24), accentMat)
+    const inner = new Mesh(new RingGeometry(0.4, 0.455, 24), gateMat)
     inner.rotation.set(-Math.PI / 2 + 0.28, 0, z < 0 ? -0.18 : 0.18)
     inner.position.set(x, topY, z)
     inner.renderOrder = 3
     layer.add(inner)
 
-    const outer = new Mesh(new RingGeometry(0.66, 0.84, 28), haloMat)
+    const outer = new Mesh(new RingGeometry(0.73, 0.775, 28), haloMat)
     outer.rotation.set(-Math.PI / 2 + 0.22, 0.25, z < 0 ? 0.18 : -0.18)
     outer.position.set(x, topY + 0.04, z)
     outer.renderOrder = 3
@@ -745,6 +785,14 @@ export function makeWorldlines(_m: Models, root: Group, quality: QualityProfile 
   }
 
   return (t: number, game: Journey, reveal: number, reduced: boolean) => {
+    // Track night locally (same easing as the meadow) so gossamer threads tint silver-blue.
+    const nightTarget = Number(game.nightMode)
+    if (reduced || lastTime === undefined)
+      nightBlend = nightTarget
+    else
+      nightBlend += (nightTarget - nightBlend) * Math.min(1, Math.max(0, t - lastTime) * 2.8)
+    lastTime = t
+
     const vis = smooth((reveal - 0.15) / 0.85)
     layer.visible = vis > 0.001
     if (!layer.visible)
@@ -756,6 +804,8 @@ export function makeWorldlines(_m: Models, root: Group, quality: QualityProfile 
       mat.uniforms.uPlayer.value.set(game.x, game.y, game.z)
       mat.uniforms.uPressure.value = game.boundaryIntensity
       mat.uniforms.uReduced.value = Number(reduced)
+      if (mat.uniforms.uNight)
+        mat.uniforms.uNight.value = nightBlend
     }
 
     for (const b of branches) {

@@ -333,7 +333,10 @@ export function backdrop(parent: Group, _art: Art, uniforms: PaletteUniforms, qu
           color = mix(color, base, field * (0.66 + 0.29 * exposure));
           if (field > 0.0 && h > 0.0) {
             vec3 trails = ${nightTrails};
-            color += trails * (0.83 + 0.67 * exposure) * field * horizonFade * night;
+            // Quieter swirl (~40% dimmer) that dissolves toward the cloud-bank line
+            // so it never competes with the title or the horizon billows.
+            float trailHorizon = smoothstep(0.1, 0.34, h);
+            color += trails * 0.6 * (0.83 + 0.67 * exposure) * field * trailHorizon * night;
           }
 
           // Subtle periodic shooting star across the upper sky (paused when clock == 0).
@@ -495,7 +498,8 @@ export class Garden {
         shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
           ${tree
             ? 'diffuseColor.rgb = mix(diffuseColor.rgb * vec3(.77,1.,.93), diffuse * vec3(.34,.69,.77), .32);'
-            : 'diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * vec3(.19,.49,.084), .46);'}
+            : `diffuseColor.rgb = mix(diffuseColor.rgb * vec3(.86,.94,.84), diffuse * vec3(.13,.34,.085), .5);
+               diffuseColor.rgb *= mix(.7, 1., smoothstep(.136, .42, vMapUv.y));`}
         `)
       }
       // Keep the trunk upright in world space, but turn the broad canopy

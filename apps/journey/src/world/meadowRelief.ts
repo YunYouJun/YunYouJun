@@ -7,6 +7,7 @@ import {
   DoubleSide,
   ExtrudeGeometry,
   Float32BufferAttribute,
+  IcosahedronGeometry,
   InstancedMesh,
   Matrix4,
   MeshLambertMaterial,
@@ -14,7 +15,7 @@ import {
   Vector2,
   Vector3,
 } from 'three'
-import { divergenceMeterSpot, ground, landmarks, meadowBounds, meadowTodoSpot, meadowWestWall } from '../game/level'
+import { divergenceMeterSpot, ground, landmarks, meadowBounds, meadowTodoSpot, meadowWestWall, smooth } from '../game/level'
 import { meadowDecorSpots } from './meadowDecor'
 import { group, randomSource } from './models'
 
@@ -26,13 +27,25 @@ function cloudStone() {
   cloud.bezierCurveTo(-0.41, 0.82, 0.34, 0.84, 0.46, 0.32)
   cloud.bezierCurveTo(1.07, 0.43, 1.19, -0.4, 0.62, -0.45)
   cloud.closePath()
-  return new ExtrudeGeometry(cloud, {
+  const geo = new ExtrudeGeometry(cloud, {
     depth: 0.65,
     bevelSegments: 1,
     bevelSize: 0.055,
     bevelThickness: 0.12,
     curveSegments: 5,
   }).rotateX(-Math.PI / 2)
+  // Sun-bleached tread, a shaded lip and a dark underside, baked per vertex.
+  const normals = geo.attributes.normal
+  const points = geo.attributes.position
+  const colors = new Float32Array(points.count * 3)
+  for (let i = 0; i < points.count; i++) {
+    const ny = normals.getY(i)
+    const y = points.getY(i)
+    const shade = ny > 0.6 ? 1.04 : ny < -0.6 ? 0.5 : 0.6 + 0.26 * smooth(y / 0.77)
+    colors.set([shade, shade * (ny > 0.6 ? 1.01 : 0.98), shade * (ny > 0.6 ? 0.96 : 1)], i * 3)
+  }
+  geo.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  return geo
 }
 
 function plane() {
@@ -62,13 +75,13 @@ function foxtail(sides: number) {
     tint.set(color).toArray(colors, colors.length)
   }
   const rings = [
-    [-0.09, 0.014, '#436335'],
-    [0.36, 0.012, '#739637'],
-    [0.68, 0.009, '#abc453'],
-    [0.71, 0.035, '#c29c42'],
-    [0.81, 0.046, '#ebbd55'],
-    [0.95, 0.032, '#ffe394'],
-    [1, 0.004, '#fff4bd'],
+    [-0.09, 0.014, '#46623a'],
+    [0.36, 0.012, '#718f40'],
+    [0.68, 0.009, '#a3b463'],
+    [0.71, 0.035, '#b39a5c'],
+    [0.81, 0.046, '#d4b66c'],
+    [0.95, 0.032, '#e2c985'],
+    [1, 0.004, '#e8d9a6'],
   ] as const
   for (const [row, [y, radius, color]] of rings.entries()) {
     for (let j = 0; j < sides; j++) {
@@ -87,25 +100,120 @@ function foxtail(sides: number) {
     const a = j * 2.4
     const dx = Math.cos(a)
     const dz = Math.sin(a)
-    point(0, -0.09, 0, '#395a30')
-    point(0.085 * dx - 0.045 * dz, 0.19, 0.085 * dz + 0.045 * dx, '#769d3d')
-    point(0.085 * dx + 0.045 * dz, 0.19, 0.085 * dz - 0.045 * dx, '#709738')
-    point(0.23 * dx, 0.29 + j * 0.032, 0.23 * dz, '#cbd960')
+    point(0, -0.09, 0, '#3a5a34')
+    point(0.085 * dx - 0.045 * dz, 0.19, 0.085 * dz + 0.045 * dx, '#6e9141')
+    point(0.085 * dx + 0.045 * dz, 0.19, 0.085 * dz - 0.045 * dx, '#688b3d')
+    point(0.23 * dx, 0.29 + j * 0.032, 0.23 * dz, '#b2bf62')
     indices.push(i, i + 1, i + 2, i + 2, i + 1, i + 3)
   }
   for (const sign of [-1, 1]) {
     const i = positions.length / 3
-    point(0, 0.36, 0, '#638d38')
-    point(0.08 * sign, 0.53, -0.043, '#8fa840')
-    point(0.08 * sign, 0.56, 0, '#b6c951')
-    point(0.08 * sign, 0.53, 0.043, '#70923a')
-    point(0.28 * sign, 0.58, 0.04, '#b9ca50')
+    point(0, 0.36, 0, '#5f8640')
+    point(0.08 * sign, 0.53, -0.043, '#889e48')
+    point(0.08 * sign, 0.56, 0, '#a9b75c')
+    point(0.08 * sign, 0.53, 0.043, '#6c8a40')
+    point(0.28 * sign, 0.58, 0.04, '#aebb5c')
     indices.push(i, i + 1, i + 2, i, i + 2, i + 3, i + 1, i + 4, i + 2, i + 2, i + 4, i + 3)
   }
   const geo = new BufferGeometry()
   geo.setAttribute('position', new Float32BufferAttribute(positions, 3))
   geo.setAttribute('color', new Float32BufferAttribute(colors, 3))
   geo.setIndex(indices)
+  geo.computeVertexNormals()
+  return geo
+}
+
+function coloured(positions: number[], colors: number[], indices: number[]) {
+  const geo = new BufferGeometry()
+  geo.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  geo.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
+  return geo
+}
+
+// A wiry stalk carrying either a ring of petals or a dandelion clock.
+// Unit height, so the wind shader reads position.y as the tip weight.
+function blossom(petalColor: string, centreColor: string, petals: number, spread: number, puff = false) {
+  const positions: number[] = []
+  const colors: number[] = []
+  const indices: number[] = []
+  const tint = new Color()
+  function point(x: number, y: number, z: number, color: string) {
+    positions.push(x, y, z)
+    tint.set(color).toArray(colors, colors.length)
+    return positions.length / 3 - 1
+  }
+  const lean = 0.07
+  const a = point(-0.018, -0.04, 0, '#3f6a36')
+  const b = point(0.018, -0.04, 0, '#3f6a36')
+  const c = point(lean - 0.01, 0.9, 0, '#6e9a4a')
+  const d = point(lean + 0.01, 0.9, 0, '#6e9a4a')
+  indices.push(a, b, c, c, b, d)
+  const leafBase = point(0.01, 0.18, 0, '#4f7d3c')
+  const leafTip = point(0.2, 0.36, 0.03, '#7aa353')
+  const leafSide = point(0.1, 0.32, -0.05, '#5f8c44')
+  indices.push(leafBase, leafTip, leafSide)
+  const top = 0.93
+  if (puff) {
+    const head = new IcosahedronGeometry(spread, 0)
+    const offset = positions.length / 3
+    const p = head.attributes.position
+    for (let i = 0; i < p.count; i++)
+      point(lean + p.getX(i), top + p.getY(i), p.getZ(i), p.getY(i) > 0 ? '#fffdf4' : '#e9e4d2')
+    for (let i = 0; i < p.count; i++)
+      indices.push(offset + i)
+    head.dispose()
+    return coloured(positions, colors, indices)
+  }
+  const hub = point(lean, top + 0.025, 0, centreColor)
+  for (let i = 0; i < petals; i++) {
+    const angle = i * Math.PI * 2 / petals
+    const dx = Math.cos(angle)
+    const dz = Math.sin(angle)
+    const w = spread * 0.32
+    const root = point(lean + dx * spread * 0.18, top, dz * spread * 0.18, petalColor)
+    const left = point(lean + dx * spread * 0.62 - dz * w, top + 0.03, dz * spread * 0.62 + dx * w, petalColor)
+    const right = point(lean + dx * spread * 0.62 + dz * w, top + 0.03, dz * spread * 0.62 - dx * w, petalColor)
+    const tip = point(lean + dx * spread, top + 0.06, dz * spread, petalColor)
+    indices.push(root, left, right, right, left, tip)
+    const next = (i + 1) * Math.PI * 2 / petals
+    const rim = point(lean + dx * spread * 0.24, top + 0.018, dz * spread * 0.24, centreColor)
+    const rim2 = point(lean + Math.cos(next) * spread * 0.24, top + 0.018, Math.sin(next) * spread * 0.24, centreColor)
+    indices.push(hub, rim2, rim)
+  }
+  return coloured(positions, colors, indices)
+}
+
+// Three domed leaflets, the way clover hugs the edge of a worn path.
+function clover() {
+  const positions: number[] = []
+  const colors: number[] = []
+  const indices: number[] = []
+  const tint = new Color()
+  for (let leaf = 0; leaf < 3; leaf++) {
+    const a = leaf * Math.PI * 2 / 3
+    const cx = Math.cos(a) * 0.55
+    const cz = Math.sin(a) * 0.55
+    const hub = positions.length / 3
+    positions.push(cx, 0.6, cz)
+    tint.set('#82b25a').toArray(colors, colors.length)
+    for (let i = 0; i <= 6; i++) {
+      const t = a - Math.PI * 0.8 + i * Math.PI * 1.6 / 6
+      positions.push(cx + Math.cos(t) * 0.5, 0.3, cz + Math.sin(t) * 0.5)
+      tint.set(i % 2 ? '#4f8a3f' : '#5a9446').toArray(colors, colors.length)
+      if (i)
+        indices.push(hub, hub + i + 1, hub + i)
+    }
+    indices.push(hub, hub + 1, positions.length / 3 - 1)
+  }
+  return coloured(positions, colors, indices)
+}
+
+function petal() {
+  const geo = new BufferGeometry()
+  geo.setAttribute('position', new Float32BufferAttribute([-0.5, 0, 0, 0, 0.04, -0.34, 0.5, 0, 0, 0, 0.04, 0.34], 3))
+  geo.setIndex([0, 1, 2, 0, 2, 3])
   geo.computeVertexNormals()
   return geo
 }
@@ -147,19 +255,22 @@ export function makeMeadowRelief(parent: Group, quality: QualityProfile, path: (
   const uWind = { value: 0 }
   const uNight = { value: 0 }
   const uHeroPos = { value: new Vector2() }
-  function windMaterial(plume: boolean) {
-    const material = new MeshLambertMaterial({ vertexColors: plume, side: DoubleSide })
-    material.customProgramCacheKey = () => plume ? 'meadow-foxtail' : 'meadow-blades'
+  function windMaterial(kind: 'plume' | 'blades' | 'flower') {
+    const plume = kind === 'plume'
+    const material = new MeshLambertMaterial({ vertexColors: kind !== 'blades', side: DoubleSide })
+    material.customProgramCacheKey = () => `meadow-${kind === 'plume' ? 'foxtail' : kind}`
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, { uWind, uNight, uHeroPos })
       shader.vertexShader = `uniform float uWind;
         uniform vec2 uHeroPos;
-        varying vec2 vGrass;
+        varying vec3 vGrass;
+        varying vec2 vTurf;
         ${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>
           vec2 seed = instanceMatrix[3].xz;
           float phase = dot(seed, vec2(.68,.49)) + 1.55 * uWind;
           float tip = max(0., position.y);
-          vGrass = vec2(tip, smoothstep(.55,1.,sin(phase)));
+          vGrass = vec3(tip, smoothstep(.55,1.,sin(phase)), fract(sin(dot(floor(seed * .8), vec2(12.9898,78.233))) * 43758.5453));
+          vTurf = seed;
           vec2 away = seed - uHeroPos;
           float d = length(away);
           float push = 1. - smoothstep(.12,1.35,d);
@@ -168,36 +279,63 @@ export function makeMeadowRelief(parent: Group, quality: QualityProfile, path: (
           // Project world-space deflection into each tuft's rotated local frame.
           transformed.xz += tip * tip * vec2(dot(bend, normalize(instanceMatrix[0].xz)),
             dot(bend, normalize(instanceMatrix[2].xz)));
-          transformed.y -= .39 * push * tip * tip;`)
+          transformed.y -= .39 * push * tip * tip;
+          ${plume
+            ? `// Fold plumes away before they can fill the lens.
+               transformed *= smoothstep(1.3, 3.2, distance((modelMatrix * vec4(instanceMatrix[3].xyz, 1.)).xyz, cameraPosition));`
+            : ''}`)
       shader.fragmentShader = `uniform float uNight;
-        varying vec2 vGrass;
+        uniform float uWind;
+        varying vec3 vGrass;
+        varying vec2 vTurf;
+        // The same drifting cloud shadows that roll across the turf.
+        float reliefCloud(vec2 p) {
+          vec2 cloudUv = p * 0.042 + vec2(-uWind * 0.038, uWind * 0.016);
+          float c1 = sin(cloudUv.x * 2.1 + sin(cloudUv.y * 1.7)) * cos(cloudUv.y * 1.9 - cos(cloudUv.x * 1.3));
+          float c2 = sin(cloudUv.x * 3.7 - cloudUv.y * 2.6 + 1.4);
+          return smoothstep(0.18, 0.78, c1 * 0.68 + c2 * 0.32);
+        }
         ${shader.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
           float tip = vGrass.x;
           float sheen = vGrass.y;
-          ${plume
+          float warm = vGrass.z;
+          vec3 cloudTint = mix(vec3(1.), vec3(.78,.88,.96), reliefCloud(vTurf) * .34);
+          ${kind === 'plume'
             ? `float seedHead = smoothstep(.68,.84,tip);
                float rim = 1. - smoothstep(.12,.63,abs(dot(normalize(vNormal),normalize(vViewPosition))));
-               diffuseColor.rgb *= 1. + .25 * sheen;
-               totalEmissiveRadiance += seedHead * mix(vec3(.32,.17,.028), vec3(.056,.063,.08), uNight)
+               diffuseColor.rgb *= (1. + .16 * sheen) * mix(.68, 1., smoothstep(0.,.3,tip)) * cloudTint;
+               totalEmissiveRadiance += seedHead * mix(vec3(.14,.08,.02), vec3(.05,.058,.078), uNight)
                  * (.54 + sheen + .68 * rim);`
-            : `diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.72,.96,.147), .64 * tip * tip);
-               diffuseColor.rgb *= mix(vec3(1.),vec3(.44,.76,1.25),uNight)
-                 * (1. + vec3(.26,.115,.045) * sheen);
-               totalEmissiveRadiance += tip * tip * mix(vec3(.08,.098,.012),vec3(.021,.048,.077),uNight)
-                 * (.55 + sheen);`}
+            : kind === 'blades'
+              ? `// Emerald core, gold rim: deep roots, warm sunlit tips, never lemon.
+               vec3 body = diffuseColor.rgb * vec3(.8,.93,.86);
+               body = mix(body, vec3(.03,.11,.048), .34 * (1. - tip));
+               body = mix(body, vec3(.5,.48,.13), .5 * tip * tip * (.55 + .45 * sheen));
+               body *= mix(.62, 1., smoothstep(0.,.32,tip));
+               body *= mix(vec3(.95,1.,.97), vec3(1.05,1.,.9), warm) * cloudTint;
+               diffuseColor.rgb = body * mix(vec3(1.),vec3(.44,.76,1.25),uNight)
+                 * (1. + vec3(.16,.08,.03) * sheen);
+               totalEmissiveRadiance += tip * tip * mix(vec3(.035,.04,.008),vec3(.021,.048,.077),uNight)
+                 * (.55 + sheen);`
+              : `diffuseColor.rgb *= mix(.7, 1., smoothstep(0.,.35,tip)) * cloudTint
+                 * mix(vec3(1.), vec3(.5,.72,1.15), uNight) * mix(.96, 1.05, warm);
+               totalEmissiveRadiance += diffuseColor.rgb * mix(.07, .12, uNight) * smoothstep(.6,1.,tip);`}
         `)
-      if (!plume) {
+      if (kind === 'blades') {
         shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
            normal = normalize(vNormal);`)
       }
     }
     return material
   }
-  const grass = windMaterial(true)
-  const blades = windMaterial(false)
+  const grass = windMaterial('plume')
+  const blades = windMaterial('blades')
+  const blooms = windMaterial('flower')
+  const stepStone = new MeshLambertMaterial({ vertexColors: true })
+  const litter = new MeshLambertMaterial({ side: DoubleSide })
 
   // Collect transforms first, then allocate exactly one draw per silhouette.
-  function layer(name: string, geometry: BufferGeometry, material = stone) {
+  function layer(name: string, geometry: BufferGeometry, material: MeshLambertMaterial = stone, shadows = true) {
     const matrices: Matrix4[] = []
     const colors: Color[] = []
     function add(x: number, z: number, lift: number, sx: number, sy: number, sz: number, color: string | Color, yaw = 0, follow = false) {
@@ -214,10 +352,14 @@ export function makeMeadowRelief(parent: Group, quality: QualityProfile, path: (
       colors.push(new Color(color))
     }
     function mount() {
+      if (!matrices.length) {
+        geometry.dispose()
+        return
+      }
       const mesh = new InstancedMesh(geometry, material, matrices.length)
       mesh.name = name
       mesh.receiveShadow = true
-      mesh.castShadow = !mobile && material !== grass && material !== blades
+      mesh.castShadow = !mobile && shadows && material !== grass && material !== blades && material !== blooms
       mesh.frustumCulled = false
       matrices.forEach((matrix, i) => {
         mesh.setMatrixAt(i, matrix)
@@ -227,9 +369,9 @@ export function makeMeadowRelief(parent: Group, quality: QualityProfile, path: (
     }
     return { add, mount }
   }
-  const steps = layer('CloudSteps', cloudStone())
+  const steps = layer('CloudSteps', cloudStone(), stepStone)
   const banks = layer('MossBanks', new DodecahedronGeometry(1))
-  const lights = layer('WorldlineEmbers', new DodecahedronGeometry(1), glow)
+  const lights = layer('WorldlineEmbers', new IcosahedronGeometry(1, mobile ? 1 : 2), glow)
   const wings = layer('PaperWaymarks', plane(), new MeshLambertMaterial({ side: DoubleSide }))
   const stalks = layer('Foxtails', foxtail(mobile ? 4 : 6), grass)
 
@@ -250,9 +392,11 @@ export function makeMeadowRelief(parent: Group, quality: QualityProfile, path: (
       const x = ax + (bx - ax) * t + offset * Math.cos(yaw)
       const z = az + (bz - az) * t - offset * Math.sin(yaw)
       const r = 0.35 + random() * 0.13
-      steps.add(x, z, -0.115, r, 0.2, r, j % 3 ? '#d6c7a6' : '#abae88', yaw + random() * 0.4 - 0.2, true)
+      steps.add(x, z, -0.115, r, 0.2, r, j % 3 ? '#e4d9bd' : '#c3c5a2', yaw + random() * 0.4 - 0.2, true)
       if (j % 2 === 0)
         banks.add(x + 0.83 * Math.cos(yaw), z - 0.83 * Math.sin(yaw), -0.035, 0.17, 0.12, 0.13, '#968969', yaw, true)
+      else
+        banks.add(x - r * 0.62 * Math.cos(yaw), z + r * 0.62 * Math.sin(yaw), -0.012, 0.07, 0.035, 0.055, '#7c9a48', yaw)
     }
   }
 
@@ -328,8 +472,14 @@ export function makeMeadowRelief(parent: Group, quality: QualityProfile, path: (
       const r = 0.34 - i * 0.074
       banks.add(x, z, i * 0.183, r, 0.14, r * 0.83, i % 2 ? '#b5aa90' : '#66695b', i)
     }
-    lights.add(x, z, 0.255, 0.225, 0.043, 0.2, '#ffd47c')
+    lights.add(x, z, 0.255, 0.15, 0.05, 0.14, '#ffd47c')
     wings.add(x, z, 0.59, 0.8, 0.8, 0.8, '#fff4da', yaw)
+    // Moss creeping up the base stone, and a few pebbles left by travellers.
+    banks.add(x + 0.2 * Math.cos(yaw), z - 0.2 * Math.sin(yaw), 0.03, 0.11, 0.045, 0.08, '#6f8f45', yaw)
+    for (let k = 0; k < 3; k++) {
+      const a = yaw + 1.1 + k * 2.1
+      banks.add(x + 0.52 * Math.cos(a), z + 0.52 * Math.sin(a), -0.01, 0.065, 0.04, 0.055, k % 2 ? '#b8ad93' : '#8d8a78', a)
+    }
   }
 
   // Loose drifts leave windows of short turf between ribbons of gold.
@@ -358,7 +508,7 @@ export function makeMeadowRelief(parent: Group, quality: QualityProfile, path: (
       if (!open(px, pz))
         continue
       const h = (0.51 + random() * 0.51 + 0.12 * Math.sin(u * 2)) * (x < 60 ? 0.78 : 1)
-      stalks.add(px, pz, 0, h, h, h, i % 3 ? '#fff6cc' : '#dfecb1', -0.5 + random() * 1.6)
+      stalks.add(px, pz, 0, h, h, h, i % 3 ? '#f2ead0' : '#e0e2bf', -0.5 + random() * 1.6)
     }
   }
   const carpet = layer('GrassCarpet', tuft(), blades)
@@ -373,13 +523,98 @@ export function makeMeadowRelief(parent: Group, quality: QualityProfile, path: (
     const h = (0.23 + random() * 0.21 + 0.06 * Math.sin(x + z * 0.53)) * (mobile ? 1.13 : 1)
     carpet.add(x, z, -0.015, h, h, h, turfAt(x, z), random() * Math.PI * 2)
   }
-  for (const batch of [steps, banks, lights, wings, stalks, carpet])
+
+  // Botanical pockets: a separate seed keeps the carpet layout stable.
+  const flora = randomSource(2026)
+  const daisies = layer('Daisies', blossom('#fffaf0', '#f2c64b', 7, 0.16), blooms)
+  const bluebells = layer('SkyBlossoms', blossom('#9ccaf2', '#fff1b8', 5, 0.13), blooms)
+  const puffs = layer('DandelionPuffs', blossom('#ffffff', '#ffffff', 0, 0.1, true), blooms)
+  const clovers = layer('CloverRosettes', clover(), blooms)
+  const fringe = layer('PathFringe', tuft(), blades)
+  const petals = layer('FallenPetals', petal(), litter, false)
+  function inland(x: number, z: number) {
+    return x > meadowWestWall(z) + 1.95 && x < meadowBounds.east - 2
+      && z > meadowBounds.north + 2 && z < meadowBounds.south - 2
+  }
+  const pockets = mobile ? 14 : 34
+  for (let i = 0, placed = 0; i < 400 && placed < pockets; i++) {
+    const close = placed < pockets * 0.6
+    const cx = 50 + flora() * (close ? 26 : 48)
+    const cz = (flora() - 0.5) * (close ? 34 : 64)
+    if (!inland(cx, cz) || !open(cx, cz))
+      continue
+    placed++
+    const kind = placed % 5 === 2 ? 1 : placed % 7 === 3 ? 2 : 0
+    const count = mobile ? 4 : 7 + Math.floor(flora() * 4)
+    for (let k = 0; k < count; k++) {
+      const a = k * 2.4 + flora()
+      const r = 0.12 + 0.62 * Math.sqrt(flora())
+      const x = cx + Math.cos(a) * r
+      const z = cz + Math.sin(a) * r
+      if (!inland(x, z) || !open(x, z))
+        continue
+      const h = 0.2 + flora() * 0.14
+      const yaw = flora() * Math.PI * 2
+      // Most pockets mix a dandelion clock or a sky-blue bloom into the daisies.
+      const pick = k === 0 && kind === 0 ? 2 : kind
+      const tone = 0.9 + flora() * 0.12
+      if (pick === 1)
+        bluebells.add(x, z, -0.02, h * 0.95, h * 0.95, h * 0.95, new Color(tone, tone, 1), yaw)
+      else if (pick === 2)
+        puffs.add(x, z, -0.02, h * 1.2, h * 1.2, h * 1.2, new Color(1, 1, tone), yaw)
+      else
+        daisies.add(x, z, -0.02, h, h, h, new Color(1, tone, tone * 0.98), yaw)
+    }
+  }
+
+  // Soften where the worn path meets the turf: short tufts, clover and pebbles.
+  const edgeAttempts = mobile ? 3200 : 9000
+  for (let i = 0; i < edgeAttempts; i++) {
+    const x = 48.5 + flora() * 40
+    const z = -24 + flora() * 44
+    const worn = path(x, z)
+    if (worn < 0.04 || worn > 0.42 || !inland(x, z) || Math.hypot(x - home.x, z - home.z) < 4.6
+      || clearings.some(p => Math.hypot(x - p.x, z - p.z) < p.radius + 0.3)) {
+      continue
+    }
+    const roll = flora()
+    if (roll < 0.62) {
+      const h = (0.13 + flora() * 0.11) * (1 - worn)
+      fringe.add(x, z, -0.012, h, h, h, turfAt(x, z).multiplyScalar(0.92), flora() * Math.PI * 2)
+    }
+    else if (roll < 0.8) {
+      const s = 0.07 + flora() * 0.05
+      clovers.add(x, z, -0.018, s, s * 0.32, s, new Color(0.92 + flora() * 0.1, 1, 0.92), flora() * Math.PI * 2)
+    }
+    else if (roll < 0.9) {
+      const s = 0.035 + flora() * 0.045
+      banks.add(x, z, -s * 0.35, s, s * 0.55, s * 0.8, flora() < 0.5 ? '#b5ab94' : '#948f7d', flora() * 3)
+    }
+  }
+
+  // Fallen peach petals gather under the crown and drift down toward the path.
+  const petalTones = ['#ffc6da', '#ffd9e4', '#f4a9c2', '#fff0f4']
+  const petalCount = mobile ? 90 : 260
+  for (let i = 0; i < petalCount; i++) {
+    const drift = i % 4 === 3
+    const a = flora() * Math.PI * 2
+    const r = drift ? 0 : 0.6 + 2.9 * Math.sqrt(flora())
+    const t = flora()
+    const x = drift ? peach.x + (68.2 - peach.x) * t + (flora() - 0.5) * 1.3 : peach.x + Math.cos(a) * r
+    const z = drift ? peach.z + (15.4 - peach.z) * t + (flora() - 0.5) * 1.3 : peach.z + Math.sin(a) * r * 0.9
+    if (!inland(x, z))
+      continue
+    const s = 0.08 + flora() * 0.05
+    petals.add(x, z, 0.012, s, s, s, petalTones[i % petalTones.length], flora() * Math.PI * 2, true)
+  }
+
+  for (const batch of [steps, banks, lights, wings, stalks, carpet, daisies, bluebells, puffs, clovers, fringe, petals])
     batch.mount()
 
   return (time: number, night: number, heroX: number, heroZ: number) => {
     uWind.value = time
     uNight.value = night
     uHeroPos.value.set(heroX, heroZ)
-    glow.emissiveIntensity = 0.06 + night * (1.25 + 0.14 * Math.sin(time * 1.7))
+    glow.emissiveIntensity = 0.08 + night * (0.62 + 0.1 * Math.sin(time * 1.7))
   }
 }
