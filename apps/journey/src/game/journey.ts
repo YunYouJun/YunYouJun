@@ -128,7 +128,7 @@ export class Journey {
   collected = stars.map(() => false)
   found = new Set<string>()
   pokes = new Map<ActiveInteractId, number>()
-  eggId: InteractableId | AchievementId | 'homeWatermelon' | 'homeSignature' | 'divergenceMeter' | null = null
+  eggId: InteractableId | AchievementId | 'homeEnter' | 'homeWatermelon' | 'homeSignature' | 'divergenceMeter' | null = null
   eggTimer = 0
   eggDuration = 0
   eggPaused = false
@@ -158,6 +158,12 @@ export class Journey {
   refusedDecisionCount = 0
   everFrozeRiver = false
   everTransformedYun = false
+  manualInteracted = false
+  manualChoice: 'sky' | 'path' | null = null
+  manualHospitalOpened = false
+  manualPuppyAdopted = false
+  everBacktracked = false
+  homeWelcomeSeen = false
   wishSeq = 0
   wishTimer = 0
   wishDuration = 6.2
@@ -329,6 +335,8 @@ export class Journey {
       return coupletEggs[this.coupletIndex % coupletEggs.length]
     if (this.eggId === 'arctic' || this.eggId === 'pullShark' || this.eggId === 'starstruck')
       return githubAchievements[this.eggId]
+    if (this.eggId === 'homeEnter')
+      return homeInteractCopy.homeEnter
     if (this.eggId === 'homeWatermelon' || this.eggId === 'homeSignature') {
       const entry = homeInteractCopy[this.eggId]
       return { title: entry.title, text: entry.text }
@@ -420,6 +428,10 @@ export class Journey {
     this.clearBoundaryTransient()
     this.dismissEgg()
     this.found.add('house')
+    if (!silent && !this.homeWelcomeSeen) {
+      this.homeWelcomeSeen = true
+      this.showEgg('homeEnter', 4.8)
+    }
     if (!this.vitalSeen.has('home')) {
       const homeVital = vitalsEvents.find(event => event.id === 'home')
       if (homeVital)
@@ -454,7 +466,7 @@ export class Journey {
 
   // Shortcuts retain earned stars and discoveries without granting any.
   visit(x: number) {
-    const { collected, found, worldlinesSeen, form, furthest, leftmost, pinChoice, seaFound, birthSeen, riding, parked, nightMode, nightAutoDone, gradCapUnlocked, wearingGradCap, prizeTriggered, rhinoPrizeTriggered, puppyAdopted, puppyFollowing, cloudObtained, acTemp, riverFrozen, refusedDecisionCount, everFrozeRiver, everTransformedYun, wishesLaunched, wishText } = this
+    const { collected, found, worldlinesSeen, form, furthest, leftmost, pinChoice, seaFound, birthSeen, riding, parked, nightMode, nightAutoDone, gradCapUnlocked, wearingGradCap, prizeTriggered, rhinoPrizeTriggered, puppyAdopted, puppyFollowing, cloudObtained, acTemp, riverFrozen, refusedDecisionCount, everFrozeRiver, everTransformedYun, manualInteracted, manualChoice, manualHospitalOpened, manualPuppyAdopted, everBacktracked, homeWelcomeSeen, wishesLaunched, wishText } = this
     this.restart()
     this.collected = collected
     this.found = found
@@ -464,6 +476,12 @@ export class Journey {
     this.refusedDecisionCount = refusedDecisionCount
     this.everFrozeRiver = everFrozeRiver
     this.everTransformedYun = everTransformedYun
+    this.manualInteracted = manualInteracted
+    this.manualChoice = manualChoice
+    this.manualHospitalOpened = manualHospitalOpened
+    this.manualPuppyAdopted = manualPuppyAdopted
+    this.everBacktracked = everBacktracked
+    this.homeWelcomeSeen = homeWelcomeSeen
     this.wishesLaunched = wishesLaunched
     this.wishText = wishText
     this.x = x
@@ -527,11 +545,13 @@ export class Journey {
     return this.wearingGradCap
   }
 
-  adoptPuppy(silent = false): boolean {
+  adoptPuppy(silent = false, fromAutoplay = false): boolean {
     if (this.puppyAdopted)
       return false
     this.puppyAdopted = true
     this.puppyFollowing = true
+    if (!fromAutoplay)
+      this.manualPuppyAdopted = true
     this.colorPulse = Math.max(this.colorPulse, 0.95)
     if (!silent)
       this.effect('discover')
@@ -688,10 +708,15 @@ export class Journey {
       this.effect('discover')
   }
 
-  interact(): ActiveInteractId | undefined {
+  interact(fromAutoplay = false): ActiveInteractId | undefined {
     const item = this.interactable
     if (!item)
       return
+    if (!fromAutoplay) {
+      this.manualInteracted = true
+      if (item.id === 'hospital')
+        this.manualHospitalOpened = true
+    }
     if (item.id === 'enterHome') {
       this.enterHome()
       return 'enterHome'
@@ -822,7 +847,7 @@ export class Journey {
       this.wearingGradCap = !this.wearingGradCap
     }
     if (item.id === 'puppy') {
-      const adoptedNow = this.adoptPuppy(true)
+      const adoptedNow = this.adoptPuppy(true, fromAutoplay)
       this.showEgg('puppy', 5.5)
       this.pokes.set(item.id, this.time)
       this.colorPulse = Math.max(this.colorPulse, 0.95)
@@ -953,7 +978,7 @@ export class Journey {
 
   // Fixed substeps preserve the height of jumps and prevent tunnelling even
   // when a mobile frame is slow. Tab switches must not simulate time away.
-  advance(dt: number, input: Movement, reducedMotion = false) {
+  advance(dt: number, input: Movement, reducedMotion = false, fromAutoplay = false) {
     this.accumulated += clamp(dt, 0, 0.15)
     while (this.accumulated >= step) {
       this.accumulated -= step
@@ -1033,7 +1058,7 @@ export class Journey {
         this.grace -= step
         this.jumpBuffer -= step
         if (this.phase === 'trail') {
-          this.advanceTrail(this.crossing === undefined ? input.right : 1)
+          this.advanceTrail(this.crossing === undefined ? input.right : 1, fromAutoplay)
           this.steer = approach(this.steer, 0, step * 2.4)
         }
         else if (this.phase === 'home') {
@@ -1058,7 +1083,7 @@ export class Journey {
     }
   }
 
-  private advanceTrail(right: number) {
+  private advanceTrail(right: number, fromAutoplay = false) {
     const dir = clamp(right, -1, 1)
     if (this.climbing) {
       this.climbProgress = clamp(this.climbProgress + step / 0.85)
@@ -1171,6 +1196,8 @@ export class Journey {
 
     this.furthest = Math.max(this.furthest, this.x)
     this.leftmost = Math.min(this.leftmost, this.x)
+    if (this.revisiting || (!fromAutoplay && dir < -0.1 && this.furthest > start + 4 && this.x < this.furthest - 1.5))
+      this.everBacktracked = true
     if (this.x >= stations.hamster && !this.stayed)
       this.stayed = true
     if (this.x >= propsX.hamster - 0.65 && !this.prizeTriggered)
@@ -1183,8 +1210,11 @@ export class Journey {
       this.nightMode = true
       this.nightAutoDone = true
     }
-    if (this.x >= stations.adv && !this.choice && this.x < stations.adv + 0.3)
+    if (this.x >= stations.adv && !this.choice && this.x < stations.adv + 0.3) {
       this.choice = this.grounded ? 'path' : 'sky'
+      if (!fromAutoplay)
+        this.manualChoice = this.choice
+    }
 
     // A stream of air launches the traveller across the ravine once the electric fan is switched on.
     if (!this.riverFrozen && this.fanActive && !this.gust && this.x >= stations.fan && this.x <= stations.landing + 0.75 && this.vx

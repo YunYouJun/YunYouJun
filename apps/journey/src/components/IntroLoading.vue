@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
 import type { IntroMode, IntroPhase } from '../game/intro'
+import type { PaperPlaneMessage } from '../game/paperPlane'
 import { computed, onBeforeUnmount, onErrorCaptured, ref, watch } from 'vue'
 import {
+  INTRO_PROLOGUE,
   introCaption,
   introLeaveDurationMs,
   introMilestones,
@@ -24,6 +26,9 @@ const props = defineProps<{
   failed: boolean
   offline: boolean
   reduced?: boolean
+  awaitingChoice?: boolean
+  incomingPlane?: PaperPlaneMessage | null
+  isMobile?: boolean
   plane3dComponent?: Component
   targetRect: { left: number, top: number, width: number, height: number } | null
 }>()
@@ -31,9 +36,25 @@ const props = defineProps<{
 const emit = defineEmits<{
   retry: []
   boop: []
+  choose: [mode: 'watch' | 'play']
   plane3dReady: []
   plane3dFallback: []
 }>()
+
+const planeUnwrapped = ref(false)
+watch(() => props.incomingPlane, () => {
+  planeUnwrapped.value = false
+})
+function unwrapPlane() {
+  planeUnwrapped.value = true
+  emit('boop')
+}
+const showChoiceGate = computed(() =>
+  Boolean(props.awaitingChoice) && props.phase === 'ready' && !props.failed,
+)
+const showIncomingEnvelope = computed(() =>
+  showChoiceGate.value && Boolean(props.incomingPlane) && !planeUnwrapped.value,
+)
 
 const planeEl = ref<HTMLDivElement>()
 const flightStyle = ref<Record<string, string>>({})
@@ -585,32 +606,73 @@ watch(() => props.phase, (next) => {
       </div>
 
       <div class="intro-copy">
-        <p class="intro-slogan">
-          {{ failed ? caption.primary : caption.secondary }}
-        </p>
-        <div v-if="!failed" class="flight-progress" aria-hidden="true">
-          <i :style="{ transform: `scaleX(${stage.percent / 100})` }" />
-        </div>
-        <p class="intro-status">
-          {{ statusPrimary }}
-          <span v-if="!failed" class="intro-percent" aria-hidden="true">{{ stage.percent }}%</span>
-          <span v-if="!failed && total > 0 && loaded < total && caption.slowNote" class="intro-count" aria-hidden="true">{{ progressDots }}</span>
-        </p>
-        <p v-if="!failed && showBoopHint" class="intro-boop-hint">
-          轻点纸飞机，借它一阵风
-        </p>
-        <p v-if="!failed && caption.slowNote" class="intro-slow">
-          {{ caption.slowNote }}
-        </p>
-        <p v-if="!failed && activeSecret" :key="planeTaps" class="intro-secret" role="status">
-          <span>{{ activeSecret }}</span>
-          <span class="intro-secret-count" :class="{ 'is-complete': allSecretsFound }">
-            {{ seenSecrets }}/{{ introSecrets.length }}
-          </span>
-        </p>
-        <button v-if="failed" type="button" class="intro-retry" @click="$emit('retry')">
-          再试一次
-        </button>
+        <template v-if="showIncomingEnvelope && incomingPlane">
+          <div class="intro-letter">
+            <p class="intro-letter-title">
+              {{ incomingPlane.from ? `来自「${incomingPlane.from}」的纸飞机` : '有人给你折了一架纸飞机' }}
+            </p>
+            <p class="intro-letter-body">
+              飞了这么远，纸倒没怎么皱。
+            </p>
+            <button type="button" class="intro-choice-btn is-primary" @click="unwrapPlane">
+              拆开看看
+            </button>
+          </div>
+        </template>
+        <template v-else-if="showChoiceGate">
+          <div v-if="incomingPlane" class="intro-letter is-opened">
+            <p class="intro-letter-text">
+              {{ incomingPlane.text }}
+            </p>
+            <p v-if="incomingPlane.from" class="intro-letter-from">
+              —— {{ incomingPlane.from }}
+            </p>
+          </div>
+          <p v-else class="intro-prologue">
+            {{ INTRO_PROLOGUE }}
+          </p>
+          <div class="intro-choices" role="group" aria-label="选择打开方式">
+            <button type="button" class="intro-choice-btn is-primary" @click="emit('choose', 'watch')">
+              <strong>坐着看</strong>
+              <span>约 2 分半</span>
+            </button>
+            <button type="button" class="intro-choice-btn" @click="emit('choose', 'play')">
+              <strong>自己走</strong>
+              <span>{{ isMobile ? '点按移动' : '按住 →' }}</span>
+            </button>
+          </div>
+          <p class="intro-choice-note">
+            走到一半，也可以换。
+          </p>
+        </template>
+        <template v-else>
+          <p class="intro-slogan" :class="{ 'is-prologue': !failed }">
+            {{ failed ? caption.primary : caption.secondary }}
+          </p>
+          <div v-if="!failed" class="flight-progress" aria-hidden="true">
+            <i :style="{ transform: `scaleX(${stage.percent / 100})` }" />
+          </div>
+          <p class="intro-status">
+            {{ statusPrimary }}
+            <span v-if="!failed" class="intro-percent" aria-hidden="true">{{ stage.percent }}%</span>
+            <span v-if="!failed && total > 0 && loaded < total && caption.slowNote" class="intro-count" aria-hidden="true">{{ progressDots }}</span>
+          </p>
+          <p v-if="!failed && showBoopHint" class="intro-boop-hint">
+            轻点纸飞机，借它一阵风
+          </p>
+          <p v-if="!failed && caption.slowNote" class="intro-slow">
+            {{ caption.slowNote }}
+          </p>
+          <p v-if="!failed && activeSecret" :key="planeTaps" class="intro-secret" role="status">
+            <span>{{ activeSecret }}</span>
+            <span class="intro-secret-count" :class="{ 'is-complete': allSecretsFound }">
+              {{ seenSecrets }}/{{ introSecrets.length }}
+            </span>
+          </p>
+          <button v-if="failed" type="button" class="intro-retry" @click="$emit('retry')">
+            再试一次
+          </button>
+        </template>
       </div>
     </div>
   </div>
@@ -1102,6 +1164,114 @@ watch(() => props.phase, (next) => {
   border-color: #d99e2680;
   background: #fff6dc;
   color: #a97009;
+}
+
+.intro-slogan.is-prologue {
+  letter-spacing: 0.08em;
+  text-indent: 0;
+  font-size: clamp(13.5px, 1.4vw, 16px);
+  font-weight: 600;
+  line-height: 1.6;
+  text-wrap: balance;
+}
+
+.intro-prologue {
+  margin: 0 0 6px;
+  font-size: clamp(14px, 1.45vw, 16.5px);
+  font-weight: 600;
+  line-height: 1.6;
+  color: var(--flight-ink);
+  text-wrap: balance;
+}
+
+.intro-letter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px;
+  max-width: 420px;
+  border-radius: 14px;
+  background: #ffffffd9;
+  border: 1px solid #3686d338;
+  box-shadow: 0 8px 22px #12345b18;
+  animation: secret-fade 0.28s ease-out both;
+}
+
+.intro-letter.is-opened {
+  margin-bottom: 6px;
+  padding: 10px 16px;
+}
+
+.intro-letter-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--flight-blue);
+}
+
+.intro-letter-body,
+.intro-letter-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--flight-ink);
+  text-wrap: pretty;
+}
+
+.intro-letter-from {
+  margin: 0;
+  align-self: flex-end;
+  font-size: 12.5px;
+  color: #526d88;
+}
+
+.intro-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.intro-choice-btn {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 7px;
+  min-height: 42px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: 1px solid #3686d366;
+  background: #ffffffd8;
+  color: var(--flight-ink);
+  font-size: 14.5px;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    transform 160ms ease;
+}
+
+.intro-choice-btn span {
+  font-size: 12px;
+  opacity: 0.78;
+}
+
+.intro-choice-btn.is-primary {
+  background: var(--flight-blue);
+  border-color: var(--flight-blue);
+  color: #ffffff;
+}
+
+.intro-choice-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--flight-blue);
+}
+
+.intro-choice-note {
+  margin: 2px 0 0;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: #526d88;
 }
 
 .intro-retry {

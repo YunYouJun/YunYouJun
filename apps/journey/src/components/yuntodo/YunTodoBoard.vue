@@ -44,8 +44,14 @@ const trialChecks = ref(loadTrialChecks(storage))
 const wishes = ref<VisitorWish[]>(loadVisitorWishes(storage))
 const wishDraft = ref('')
 const wishHint = ref('')
+const cloudChecked = ref(false)
 const bursting = ref(false)
 let burstTimer: ReturnType<typeof setTimeout> | undefined
+
+function toggleCloudNote() {
+  cloudChecked.value = !cloudChecked.value
+  emit('sound', 'tick')
+}
 
 function onTrialCheck() {
   trialChecks.value = Math.min(999, trialChecks.value + 1)
@@ -251,6 +257,21 @@ onUnmounted(() => {
           </span>
         </div>
       </section>
+
+      <div class="yuntodo-cloud-note">
+        <button
+          type="button"
+          class="yuntodo-cloud-btn"
+          :aria-pressed="cloudChecked"
+          @click="toggleCloudNote"
+        >
+          <span aria-hidden="true">{{ cloudChecked ? '☑' : '□' }}</span>
+          <span>今天的待办：看一会儿云</span>
+        </button>
+        <span v-if="cloudChecked" class="yuntodo-cloud-reply" role="status">
+          明天还可以再看。
+        </span>
+      </div>
 
       <div class="yuntodo-toy">
         <button
@@ -738,6 +759,45 @@ onUnmounted(() => {
     opacity: 0;
     transform: rotate(var(--spark-angle)) translateX(26px) scale(0.35);
   }
+}
+
+.yuntodo-cloud-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  background: #fff9ec;
+  border: 1px dashed #d6be8f;
+}
+
+.yuntodo-cloud-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #5b4927;
+}
+
+.yuntodo-cloud-reply {
+  font-size: 12px;
+  color: #826939;
+}
+
+[data-night='1'] .yuntodo-cloud-note {
+  background: #232b38;
+  border-color: #6b7f98;
+}
+
+[data-night='1'] .yuntodo-cloud-btn {
+  color: #e6eef8;
+}
+
+[data-night='1'] .yuntodo-cloud-reply {
+  color: #b4c6dc;
 }
 
 .yuntodo-trial-count {

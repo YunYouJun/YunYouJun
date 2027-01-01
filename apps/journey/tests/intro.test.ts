@@ -11,6 +11,7 @@ import {
   INTRO_3D_MIN_HOLD_MS,
   INTRO_FOLD_PACE_MS,
   INTRO_MIN_HOLD_MS,
+  INTRO_PROLOGUE,
   introCaption,
   introLeaveDurationMs,
   introMilestones,
@@ -18,6 +19,7 @@ import {
   introSecrets,
   introStageAt,
   resolveIntroMode,
+  shouldPauseForIntroChoice,
   shouldShowBoopHint,
 } from '../src/game/intro'
 
@@ -63,12 +65,13 @@ test('computeFoldProgress progresses monotonically and completes at INTRO_FOLD_P
 test('introCaption covers normal, slow, online failure, and offline failure states', () => {
   const normal = introCaption(500, false, false)
   assert.equal(normal.primary, '正在折一架纸飞机。')
-  assert.equal(normal.secondary, '向右，然后向前')
+  assert.equal(normal.secondary, INTRO_PROLOGUE)
   assert.equal(normal.slowNote, undefined)
 
   const slow = introCaption(2800, false, false)
-  assert.equal(slow.primary, '这架飞机，2018 年就开始折了。')
-  assert.equal(slow.slowNote, '非确定无限状态机 · 存档位：无')
+  assert.equal(slow.primary, '这架纸飞机，一折就是十年。')
+  assert.equal(slow.secondary, INTRO_PROLOGUE)
+  assert.equal(slow.slowNote, '再等一小会儿，海风快到了')
 
   const onlineFail = introCaption(1000, true, false)
   assert.equal(onlineFail.primary, '风好像还没来。')
@@ -78,6 +81,15 @@ test('introCaption covers normal, slow, online failure, and offline failure stat
   assert.equal(offlineFail.primary, '风好像还没来。')
   assert.match(offlineFail.secondary ?? '', /离线/)
   assert.equal(/网络/.test(offlineFail.secondary ?? ''), false)
+})
+
+test('shouldPauseForIntroChoice relies on URL intent regardless of reduced motion', () => {
+  assert.equal(shouldPauseForIntroChoice({ preview: false, autoplay: false, introPreview: false, cleanCapture: false, hasIncomingPlane: false }), true)
+  assert.equal(shouldPauseForIntroChoice({ preview: false, autoplay: false, introPreview: false, cleanCapture: false, hasIncomingPlane: true }), true)
+  assert.equal(shouldPauseForIntroChoice({ preview: false, autoplay: true, introPreview: false, cleanCapture: false, hasIncomingPlane: true }), false)
+  assert.equal(shouldPauseForIntroChoice({ preview: true, autoplay: false, introPreview: false, cleanCapture: false, hasIncomingPlane: false }), false)
+  assert.equal(shouldPauseForIntroChoice({ preview: false, autoplay: false, introPreview: true, cleanCapture: false, hasIncomingPlane: true }), false)
+  assert.equal(shouldPauseForIntroChoice({ preview: false, autoplay: false, introPreview: false, cleanCapture: true, hasIncomingPlane: true }), false)
 })
 
 test('introSecretAt returns undefined before tapping and cycles through whispers on repeated taps', () => {

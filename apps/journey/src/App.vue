@@ -6,7 +6,9 @@ import type { IntroPhase } from './game/intro'
 import type { Form, Phase } from './game/journey'
 import type { VitalMoment, WorldlineEdgeId } from './game/level'
 import type { ActiveLyric, LyricTrackId } from './game/lyrics'
+import type { PaperPlaneMessage } from './game/paperPlane'
 import type { FrameAnchors } from './game/screenLayout'
+import type { PersonaId } from './game/ticket'
 import type { JourneyScriptProgress } from './story/journeyScript'
 import type { TheatreContext, TheatreCue, TheatreStageState } from './story/theatre'
 import type { Art, StagedArt } from './world/textures'
@@ -33,13 +35,14 @@ import { titleProgressAt, titleVisibilityAt } from './game/calligraphy'
 import { disposeFanVoice, finishMicRecording, playSynthAh, setFanVoiceSpeed, startMicRecording } from './game/fanVoice'
 import { choices } from './game/hairpins'
 import { useInput } from './game/input'
-import { compute3dOrigamiFold, computeFoldProgress, computeIntroHoldDelayMs, INTRO_3D_MAX_TOTAL_HOLD_MS, introLeaveDurationMs, resolveIntroMode } from './game/intro'
+import { compute3dOrigamiFold, computeFoldProgress, computeIntroHoldDelayMs, INTRO_3D_MAX_TOTAL_HOLD_MS, introLeaveDurationMs, resolveIntroMode, shouldPauseForIntroChoice } from './game/intro'
 import { Journey } from './game/journey'
-import { cities, cityIndexAt, essay, fieldStart, gradHollow, ground, homeInteractSpots, homeVideoUrl, landmarks, meadowTodoSpot, memories, narrativeCopy, propsX, resolveMemory, resolveXiaoyunNote, stars, stations, storyStops, vitalDuration, worldlineCopy } from './game/level'
+import { cities, cityIndexAt, decisionWhisperAt, essay, fieldStart, gradHollow, ground, homeInteractSpots, homeVideoUrl, landmarks, meadowTodoSpot, memories, narrativeCopy, propsX, resolveMemory, resolveXiaoyunNote, stars, stations, storyStops, vitalDuration, worldlineCopy } from './game/level'
 import { lyricTracks, resolveLyricAt } from './game/lyrics'
+import { parsePaperPlaneHash } from './game/paperPlane'
 import { resolveEggDisplay } from './game/screenLayout'
 import { Sounds } from './game/sound'
-import { buildJourneyTicket } from './game/ticket'
+import { buildJourneyTicket, nextPersonaId } from './game/ticket'
 import { CRITICAL_ART_KEYS, DEFERRED_ART_KEYS, TOTAL_ART_KEYS } from './world/artKeys'
 import { IdlePreloader, shouldDeferHeavyPrefetch } from './world/preloader'
 import { detectQuality } from './world/quality'
@@ -204,6 +207,16 @@ const todoStatus = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
 const todoComponent = shallowRef<Component>()
 const todoSource = shallowRef<'yunTodo' | 'meadowTodo'>('yunTodo')
 const ticketOpen = ref(false)
+const ticketFromPlace = ref('')
+const ticketWishDraft = ref('')
+const ticketWishTouched = ref(false)
+const ticketIncludeWish = ref(false)
+const ticketPersonaOverride = ref<PersonaId | undefined>()
+const incomingPlane = shallowRef<PaperPlaneMessage | null>(
+  preview || cleanCapture ? null : parsePaperPlaneHash(window.location.hash),
+)
+const incomingModalOpen = ref(false)
+const incomingModalUnwrapped = ref(false)
 const wishActive = ref(false)
 const wishText = ref('')
 const wishProgress = ref(0)
@@ -237,6 +250,13 @@ const introMode = resolveIntroMode({
   reduced: reduced.value,
 })
 const effectiveIntroMode = computed(() => reduced.value ? 'reduced' : introMode)
+const awaitingChoice = computed(() => shouldPauseForIntroChoice({
+  preview: Boolean(preview),
+  autoplay: query.get('autoplay') === '1',
+  introPreview,
+  cleanCapture,
+  hasIncomingPlane: Boolean(incomingPlane.value),
+}))
 const introPhase = ref<IntroPhase>(fixedIntroFold !== null ? (fixedIntroFold >= 1 ? 'ready' : 'folding') : 'paper')
 const entered = computed(() => introPhase.value === 'entered')
 const textureLoaded = ref(0)
@@ -455,6 +475,13 @@ const ticketData = computed(() => buildJourneyTicket({
   activeSeconds: journeySeconds.value,
   refusedDecisionCount: refusedDecisionCount.value,
   choice: choice.value,
+  manualChoice: game.manualChoice,
+  manualHospitalOpened: game.manualHospitalOpened,
+  manualPuppyAdopted: game.manualPuppyAdopted,
+  everBacktracked: game.everBacktracked,
+  fromPlace: ticketFromPlace.value,
+  includeWish: ticketIncludeWish.value,
+  personaOverrideId: ticketPersonaOverride.value,
   everFrozeRiver: everFrozeRiver.value,
   puppyAdopted: game.puppyAdopted,
   everTransformedYun: everTransformedYun.value,
@@ -469,9 +496,12 @@ const ticketData = computed(() => buildJourneyTicket({
   landmarksTotal: landmarks.length,
   worldline: worldline.value,
   wishesLaunched: wishesLaunched.value,
-  latestWish: latestWishText.value,
+  latestWish: ticketWishTouched.value ? ticketWishDraft.value.trim() : (ticketWishDraft.value.trim() || latestWishText.value),
   reachedMeadow: openWorld.value || hasCompleted.value,
 }))
+const isHospitalQuiet = computed(() =>
+  phase.value === 'trail' && memories[chapter.value]?.x === stations.hospital && !atEdge.value,
+)
 const isYun = computed(() => form.value === 'xiaoyun')
 const isCloud = computed(() => form.value === 'cloud')
 const boundaryNote = computed(() =>
@@ -666,6 +696,14 @@ function syncEgg() {
   spatialHud.value?.setEggProgress(game.eggProgress)
 }
 
+function resetTicketState() {
+  ticketFromPlace.value = ''
+  ticketWishDraft.value = ''
+  ticketWishTouched.value = false
+  ticketIncludeWish.value = false
+  ticketPersonaOverride.value = undefined
+}
+
 function watch(fromStart: boolean) {
   reset()
   takeOver()
@@ -673,6 +711,7 @@ function watch(fromStart: boolean) {
     sounds.stop()
     activeLyric.value = null
     trailVital.value = null
+    resetTicketState()
     game.restart()
     furthest.value = game.furthest
     titleVisibility.value = titleVisibilityAt(game.x, game.phase)
@@ -743,10 +782,44 @@ function scheduleLeaveHold() {
     plane3dReadyElapsedMs: plane3dReadyAt.value !== null ? now - plane3dReadyAt.value : null,
     mode: effectiveIntroMode.value,
   })
-  if (delay <= 0)
+  if (delay <= 0) {
+    if (awaitingChoice.value) {
+      fold.value = 1
+      origamiFold.value = 1
+      if (introRaf) {
+        cancelAnimationFrame(introRaf)
+        introRaf = 0
+      }
+      return
+    }
     void beginLeave()
-  else
-    holdTimer = window.setTimeout(() => void beginLeave(), delay)
+  }
+  else {
+    holdTimer = window.setTimeout(() => {
+      if (awaitingChoice.value) {
+        fold.value = 1
+        origamiFold.value = 1
+        if (introRaf) {
+          cancelAnimationFrame(introRaf)
+          introRaf = 0
+        }
+        return
+      }
+      void beginLeave()
+    }, delay)
+  }
+}
+
+function handleIntroChoice(choiceMode: 'watch' | 'play') {
+  unlock()
+  if (choiceMode === 'watch') {
+    sounds.muted = muted.value = false
+    playback.value = new Autoplay(game)
+  }
+  else {
+    playback.value = undefined
+  }
+  void beginLeave()
 }
 
 function onPlane3dReady() {
@@ -1198,6 +1271,22 @@ function openTicketFromPause() {
   openTicket()
 }
 
+function openTicketFromYearbook() {
+  if (paused.value)
+    togglePause()
+  openTicket()
+}
+
+function cycleTicketPersona() {
+  ticketPersonaOverride.value = nextPersonaId(ticketData.value.personaId)
+}
+
+function handleUpdateTicketWish(value: string) {
+  ticketWishTouched.value = true
+  ticketWishDraft.value = value
+  ticketIncludeWish.value = Boolean(value.trim())
+}
+
 function openTodoFromTicket() {
   closeTicket(false)
   void openTodoOverlay(openWorld.value ? 'meadowTodo' : 'yunTodo')
@@ -1211,6 +1300,9 @@ function handleLaunchWish(text: string) {
     wishActive.value = true
     wishProgress.value = 0
     latestWishText.value = game.wishText
+    ticketWishDraft.value = game.wishText
+    ticketWishTouched.value = false
+    ticketIncludeWish.value = false
     wishesLaunched.value = game.wishesLaunched
   }
 }
@@ -1273,7 +1365,7 @@ function handleTheatreCue(cue: TheatreCue) {
     sounds.play('discover')
   }
   else if (cue === 'sky' || cue === 'path') {
-    game.choice = choice.value = cue
+    game.choice = game.manualChoice = choice.value = cue
     sounds.play('poke')
   }
   else if (cue === 'adv-pin' && game.unlocked) {
@@ -1289,6 +1381,8 @@ function handleTheatreCue(cue: TheatreCue) {
 
 function reconcileTheatre(stage: TheatreStageState) {
   game.choice = choice.value = stage.routeChoice || null
+  if (stage.routeChoice === 'sky' || stage.routeChoice === 'path')
+    game.manualChoice = stage.routeChoice
   if (game.unlocked) {
     if (stage.form === 'xiaoyun' && xiaoyun.value)
       game.form = form.value = 'xiaoyun'
@@ -1362,7 +1456,7 @@ function step(dt: number) {
     game.depart()
   }
   const guide = playback.value
-  game.advance(dt, guide ? guide.read(game, Boolean(xiaoyun.value)) : read(), reduced.value)
+  game.advance(dt, guide ? guide.read(game, Boolean(xiaoyun.value)) : read(), reduced.value, Boolean(guide))
   sounds.sync(game)
   syncLyrics()
   if (guide?.finished)
@@ -1641,6 +1735,7 @@ function openBook() {
     closeTodo(false)
   if (ticketOpen.value)
     closeTicket(false)
+  journeySeconds.value = Math.floor(game.time)
   bookOpen.value = true
   if (!paused.value) {
     togglePause()
@@ -1706,6 +1801,7 @@ function replay(preview: boolean) {
   else {
     usedShortcut = false
     titleSnap.value = false
+    resetTicketState()
     game.restart()
   }
   lastCityIndex = cityIndexAt(game.phase, game.x)
@@ -1784,16 +1880,40 @@ function visibility() {
   if (hidden.value) {
     clearEggPause()
     reset()
-    if (theatreOpen.value || todoOpen.value)
+    if (theatreOpen.value || todoOpen.value || ticketOpen.value)
       sounds.pause()
     else if (!paused.value && !playback.value)
       togglePause()
     else
       sounds.pause()
   }
-  else if (playback.value || theatreOpen.value || todoOpen.value) {
+  else if (playback.value || theatreOpen.value || todoOpen.value || ticketOpen.value) {
     unlock()
   }
+}
+
+function onHashChange() {
+  if (preview || cleanCapture)
+    return
+  const next = parsePaperPlaneHash(window.location.hash)
+  if (!next)
+    return
+  incomingPlane.value = next
+  if (entered.value) {
+    incomingModalUnwrapped.value = false
+    incomingModalOpen.value = true
+    sounds.play('pin')
+  }
+}
+
+function closeIncomingModal() {
+  incomingModalOpen.value = false
+}
+
+function unwrapIncomingModal() {
+  incomingModalUnwrapped.value = true
+  unlock()
+  sounds.play('pin')
 }
 
 function onOnline() {
@@ -1813,6 +1933,7 @@ function onMotionChange(event: MediaQueryListEvent) {
 onMounted(() => {
   document.addEventListener('visibilitychange', visibility)
   window.addEventListener('online', onOnline)
+  window.addEventListener('hashchange', onHashChange)
   motionQuery.addEventListener('change', onMotionChange)
 })
 onUnmounted(() => {
@@ -1822,6 +1943,7 @@ onUnmounted(() => {
   appPreloader.dispose()
   document.removeEventListener('visibilitychange', visibility)
   window.removeEventListener('online', onOnline)
+  window.removeEventListener('hashchange', onHashChange)
   motionQuery.removeEventListener('change', onMotionChange)
   disposeFanVoice()
   sounds.dispose()
@@ -1858,10 +1980,14 @@ onUnmounted(() => {
       :failed="failed"
       :offline="offline"
       :reduced="reduced"
+      :awaiting-choice="awaitingChoice"
+      :incoming-plane="incomingPlane"
+      :is-mobile="quality.mobile"
       :plane3d-component="introPlane3dFailed ? undefined : introPlane3dComponent"
       :target-rect="targetRect"
       @retry="reload"
       @boop="onIntroBoop"
+      @choose="handleIntroChoice"
       @plane3d-ready="onPlane3dReady"
       @plane3d-fallback="onPlane3dFallback"
     />
@@ -1893,7 +2019,7 @@ onUnmounted(() => {
           />
         </h1>
         <p v-if="meadow" class="ending-motto">
-          向右，然后向前 · 非确定无限状态机
+          向右，然后向前
         </p>
         <div v-if="!meadow" class="memory" aria-live="polite">
           <div :key="memory.text" class="lines">
@@ -1929,7 +2055,7 @@ onUnmounted(() => {
               </button>
             </div>
             <p v-if="showDecision && refused" class="decision-whisper" role="status">
-              {{ narrativeCopy.decision.whisper }}
+              {{ decisionWhisperAt(refusedDecisionCount) }}
             </p>
             <button v-if="memories[chapter].x === stations.yearbook && !atEdge" class="read-year" type="button" @click="openBook">
               翻开年终手记 →
@@ -1976,7 +2102,7 @@ onUnmounted(() => {
       />
 
       <nav v-if="!cleanCapture" class="tools" aria-label="游戏选项">
-        <div v-if="!openWorld && !turning" class="score" :aria-label="`已收集 ${count} 枚 GitHub 成就，共 ${stars.length} 枚`">
+        <div v-if="!openWorld && !turning && !isHospitalQuiet" class="score" :aria-label="`已收集 ${count} 枚 GitHub 成就，共 ${stars.length} 枚`">
           <span class="score-badges" aria-hidden="true">
             <img
               v-for="(badge, i) in badgeAssets"
@@ -2128,8 +2254,8 @@ onUnmounted(() => {
             自己玩
           </button>
         </div>
-        <button v-else-if="atEdge" class="depart" type="button" aria-label="向前走" aria-keyshortcuts="ArrowUp W" @click="depart">
-          <span class="key">↑</span> 向前走
+        <button v-else-if="atEdge" class="depart" type="button" aria-label="往前看看" aria-keyshortcuts="ArrowUp W" @click="depart">
+          <span class="key">↑</span> 往前看看
         </button>
         <template v-else-if="!openWorld">
           <button class="watch" type="button" @mousedown.prevent @click="watch(false)">
@@ -2221,15 +2347,6 @@ onUnmounted(() => {
         :active="todoVisible" :reduced="reduced"
         @check="handleTodoCheck" @launch-wish="handleLaunchWish" @open-ticket="openTicketFromTodo" @sound="handleTodoSound" @close="closeTodo()"
       />
-      <JourneyTicket
-        v-if="ticketVisible"
-        :ticket="ticketData"
-        :active="ticketVisible"
-        :reduced="reduced"
-        @sound="handleTheatreSound"
-        @open-todo="openTodoFromTicket"
-        @close="closeTicket()"
-      />
       <section
         v-else-if="todoVisible"
         class="theatre-fallback" role="status" @pointerdown.stop
@@ -2244,6 +2361,60 @@ onUnmounted(() => {
           </button>
         </div>
       </section>
+      <JourneyTicket
+        v-if="ticketOpen"
+        v-show="ticketVisible"
+        :ticket="ticketData"
+        :from-place="ticketFromPlace"
+        :wish-text="ticketWishDraft"
+        :include-wish="ticketIncludeWish"
+        :active="ticketVisible"
+        :reduced="reduced"
+        @update-from="ticketFromPlace = $event"
+        @update-wish="handleUpdateTicketWish"
+        @update-include-wish="ticketIncludeWish = $event"
+        @cycle-persona="cycleTicketPersona"
+        @sound="handleTheatreSound"
+        @open-todo="openTodoFromTicket"
+        @close="closeTicket()"
+      />
+      <div
+        v-if="incomingModalOpen && incomingPlane"
+        class="incoming-plane-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-label="收到一架纸飞机"
+        @pointerdown.stop
+        @click.self="closeIncomingModal"
+      >
+        <section class="incoming-plane-card">
+          <template v-if="!incomingModalUnwrapped">
+            <h3>{{ incomingPlane.from ? `来自「${incomingPlane.from}」的纸飞机` : '有人给你折了一架纸飞机' }}</h3>
+            <p>飞了这么远，纸倒没怎么皱。</p>
+            <div class="incoming-plane-actions">
+              <button type="button" class="incoming-btn is-primary" @click="unwrapIncomingModal">
+                拆开看看
+              </button>
+              <button type="button" class="incoming-btn" @click="closeIncomingModal">
+                稍后再看
+              </button>
+            </div>
+          </template>
+          <template v-else>
+            <p class="incoming-plane-text">
+              {{ incomingPlane.text }}
+            </p>
+            <p v-if="incomingPlane.from" class="incoming-plane-from">
+              —— {{ incomingPlane.from }}
+            </p>
+            <div class="incoming-plane-actions">
+              <button type="button" class="incoming-btn is-primary" @click="closeIncomingModal">
+                收下这架纸飞机
+              </button>
+            </div>
+          </template>
+        </section>
+      </div>
     </template>
 
     <dialog
@@ -2251,7 +2422,7 @@ onUnmounted(() => {
       :aria-labelledby="bagOpen ? 'bag-title' : bookOpen ? 'journal-title' : 'pause-title'" @cancel.prevent="togglePause"
     >
       <Backpack v-if="bagOpen" :game="game" @close="togglePause" @visit="visit" @toggle-grad-cap="toggleGradCap" @toggle-puppy="togglePuppy" @toggle-cloud-form="toggleCloudForm" />
-      <Yearbook v-else-if="bookOpen" :ticket="ticketData" :reduced="reduced" @close="togglePause" @visit="visit" />
+      <Yearbook v-else-if="bookOpen" :ticket="ticketData" :reduced="reduced" @close="togglePause" @visit="visit" @open-ticket="openTicketFromYearbook" />
       <PauseMenu
         v-else
         v-model:reduced="reduced"

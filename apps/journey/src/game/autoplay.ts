@@ -1,6 +1,6 @@
 import type { Journey, Movement } from './journey'
 import type { InteractableId } from './level'
-import { start, stations, storyStops } from './level'
+import { propsX, start, stations, storyStops } from './level'
 
 const idle: Movement = { right: 0, forward: 0, orbit: 0 }
 const walk: Movement = { ...idle, right: 1 }
@@ -20,10 +20,10 @@ interface Stop {
 const itinerary: Stop[] = [
   { x: start, dwell: 3 },
   { x: stations.exam + 0.3, dwell: 2.9 },
-  { x: stations.decision + 0.4, dwell: 3.1, stay: true },
+  { x: stations.decision + 0.4, dwell: 4.7, stay: true },
   { x: stations.hamster + 0.4, dwell: 2.9 },
   { x: stations.plane + 0.4, dwell: 2.7 },
-  { x: stations.elementPr + 0.1, dwell: 2.1 },
+  { x: stations.elementPr + 0.1, dwell: 1.6 },
   { x: stations.joystick - 0.36, dwell: 2.55 },
   { x: stations.theme + 0.49, dwell: 2.3 },
   { x: stations.graduate + 0.4, dwell: 2.9 },
@@ -32,13 +32,13 @@ const itinerary: Stop[] = [
   { x: stations.mirai + 0.43, dwell: 2.4 },
   { x: stations.adv - 2.35, dwell: 2.45 },
   { x: stations.adv + 0.92, dwell: 1.75 },
-  { x: stations.element + 0.67, dwell: 2.3 },
+  { x: stations.element + 0.67, dwell: 1.7 },
   { x: stations.notification + 1.21, dwell: 1.35 },
-  { x: stations.travel + 0.74, dwell: 2.25 },
+  { x: stations.travel + 0.74, dwell: 1.6 },
   { x: stations.forest + 0.49, dwell: 2.65 },
   { x: stations.badge + 1.24, dwell: 1.3 },
-  { x: stations.starters + 0.68, dwell: 2.85 },
-  { x: stations.dark + 0.4, dwell: 1.85 },
+  { x: stations.starters + 0.68, dwell: 2.1 },
+  { x: stations.dark + 0.4, dwell: 1.4 },
   { x: stations.toggle + 1.21, dwell: 1.25 },
   { x: stations.blog + 1.14, dwell: 2.2 },
   { x: stations.page + 1.35, dwell: 1.3 },
@@ -54,12 +54,12 @@ const itinerary: Stop[] = [
   { x: storyStops.couplets, dwell: 2.0, precise: true },
   { x: stations.wechat + 1.3, dwell: 2.2 },
   { x: stations.envelope + 1.44, dwell: 2.0 },
-  { x: stations.maintain + 0.55, dwell: 2.8 },
-  { x: storyStops.hospital, dwell: 2.3, precise: true },
-  { x: storyStops.scooter, dwell: 2.3, precise: true, ride: true },
-  { x: stations.template + 0.75, dwell: 1.9, interact: 'puppy' },
-  { x: stations.release + 0.25, dwell: 1.9 },
-  { x: stations.fridge + 0.25, dwell: 1.9 },
+  { x: stations.maintain + 0.55, dwell: 1.9 },
+  { x: propsX.hospital - 0.55, dwell: 5.4, precise: true, interact: 'hospital' },
+  { x: storyStops.scooter, dwell: 2.9, precise: true, ride: true },
+  { x: stations.template + 0.75, dwell: 2.6, interact: 'puppy' },
+  { x: stations.release + 0.25, dwell: 1.5 },
+  { x: stations.fridge + 0.25, dwell: 1.5 },
   { x: stations.yearbook + 0.45, dwell: 3.2, ride: false, change: 'traveller' },
   { x: stations.threshold - 0.4, dwell: 2.2 },
 ]
@@ -89,12 +89,14 @@ export class Autoplay {
       this.arrival ??= game.time
       const elapsed = game.time - this.arrival
       if (elapsed < stop.dwell) {
-        if (stop.stay && !game.stayed && elapsed > stop.dwell * 0.45)
+        if (stop.stay && !game.stayed && elapsed > stop.dwell * 0.42)
           game.stay(true)
         if (stop.interact === 'electricFan' && !game.fanActive && elapsed > stop.dwell * 0.48)
-          game.interact()
+          game.interact(true)
+        if (stop.interact === 'hospital' && !game.pokes.has('hospital') && elapsed > stop.dwell * 0.42)
+          game.interact(true)
         if (stop.interact === 'puppy' && !game.puppyAdopted && elapsed > stop.dwell * 0.45) {
-          game.adoptPuppy()
+          game.adoptPuppy(false, true)
           game.pokes.set('puppy', game.time)
         }
         if (stop.ride === true && !game.riding && elapsed > stop.dwell * 0.48)

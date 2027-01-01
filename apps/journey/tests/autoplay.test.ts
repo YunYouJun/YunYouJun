@@ -25,19 +25,31 @@ for (const fps of [7, 12, 30, 60, 120]) {
     for (let frame = 0; frame < fps * 168 && !guide.finished; frame++) {
       if (game.phase === 'trail')
         chapters.add(game.chapter)
-      game.advance(1 / fps, guide.read(game, true))
+      game.advance(1 / fps, guide.read(game, true), false, true)
     }
     assert.ok(guide.finished)
     assert.deepEqual([...chapters], memories.map((_, i) => i))
     assert.deepEqual(actions, ['放飞纸飞机', '跃过小坡', '再来一次', 'ADV.JS', '弹出通知', '点亮徽章', '切换深色模式', '翻开博客', '翻开小鸡日记', '点燃火炬', '寄出红包', '走出低谷'])
     assert.deepEqual(forms, ['xiaoyun', 'traveller'])
     assert.equal(game.choice, 'sky')
+    assert.equal(game.manualChoice, null)
+    assert.equal(game.manualPuppyAdopted, false)
+    assert.equal(game.manualHospitalOpened, false)
+    assert.equal(game.everBacktracked, false)
+    assert.equal(game.pokes.has('hospital'), true)
     assert.equal(game.stayed, true)
     assert.equal(game.puppyAdopted, true)
     assert.equal(game.puppyFollowing, true)
     assert.deepEqual(game.collected, [true, true, true])
     assert.equal(game.phase, 'meadow')
     assert.ok(game.time > 142 && game.time < 165)
+
+    // Petting an already-adopted puppy must not record a manual adoption.
+    if (fps === 60) {
+      game.visit(propsX.puppy)
+      assert.equal(game.interact(), 'puppy')
+      assert.equal(game.manualPuppyAdopted, false)
+    }
   })
 }
 
@@ -360,7 +372,7 @@ test('interactables respond to poke, decay smoothly, auto-stay at 2015, and rese
     [propsX.aiCodexClaude, 'aiCodexClaude', /Codex & Claude/, undefined],
     [propsX.aiGemini, 'aiGemini', /Gemini/, undefined],
     [propsX.yunPad, 'yunPad', /云板/, /pad\.yunle\.fun/],
-    [propsX.bbq, 'bbq', /圣诞.*烧烤/, undefined],
+    [propsX.bbq, 'bbq', /老友.*烧烤/, undefined],
   ] as const) {
     game.visit(x)
     assert.equal(current()?.id, id)

@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { easterEggs, memories } from '../src/game/copy'
 import { Journey } from '../src/game/journey'
 import { stations } from '../src/game/layout'
-import { buildJourneyTicket, formatDuration, formatTicketSummary } from '../src/game/ticket'
+import { buildJourneyTicket, formatDuration, formatTicketSummary, nextPersonaId, PERSONAS, sanitizeFromPlace } from '../src/game/ticket'
 
 const baseInput = {
   activeSeconds: 42,
@@ -36,20 +36,49 @@ test('formatDuration handles short, seconds, and minute durations', () => {
   assert.equal(formatDuration(125), '2 分 5 秒')
 })
 
-test('buildJourneyTicket picks personas, highlights, and shareable summaries accurately', () => {
-  const stubborn = buildJourneyTicket({ ...baseInput, refusedDecisionCount: 4, everFrozeRiver: true, latestWish: '看烟花', wishesLaunched: 1 })
-  assert.equal(stubborn.personaTitle, '执着改写世界线的旅人')
-  assert.ok(stubborn.highlights.some(h => h.includes('4 次')))
+test('buildJourneyTicket picks visitor-first personas, respects wish privacy, and includes personaNote in summary', () => {
+  // Hands-free autoplay (choice='sky' but manualChoice unset) defaults to 靠窗的旅客.
+  const autoplay = buildJourneyTicket({ ...baseInput, choice: 'sky', puppyAdopted: true, latestWish: '看烟花', wishesLaunched: 1 })
+  assert.equal(autoplay.personaTitle, '靠窗的旅客')
+  assert.equal(autoplay.personaNote, '每次都说坐哪儿都行。其实想靠窗。')
+  assert.equal(autoplay.routeFrom, '此刻')
+  assert.equal(autoplay.shownWish, '')
+  assert.match(formatTicketSummary(autoplay), /靠窗的旅客/)
+  assert.match(formatTicketSummary(autoplay), /每次都说坐哪儿都行/)
+  assert.equal(formatTicketSummary(autoplay).includes('看烟花'), false)
+
+  // Opt-in wish and custom origin appear cleanly on the pass and summary.
+  const stubborn = buildJourneyTicket({
+    ...baseInput,
+    refusedDecisionCount: 2,
+    everFrozeRiver: true,
+    fromPlace: '  回家的地铁  ',
+    latestWish: '看烟花',
+    includeWish: true,
+    wishesLaunched: 1,
+  })
+  assert.equal(stubborn.personaTitle, '惦记另一条路的人')
+  assert.equal(stubborn.routeFrom, '回家的地铁')
+  assert.equal(stubborn.shownWish, '看烟花')
+  assert.ok(stubborn.highlights.some(h => h.includes('2 次')))
   assert.ok(stubborn.highlights.some(h => h.includes('16°C')))
-  assert.match(formatTicketSummary(stubborn), /执着改写世界线的旅人/)
+  assert.match(formatTicketSummary(stubborn), /惦记另一条路的人/)
+  assert.match(formatTicketSummary(stubborn), /今天几点下班/)
   assert.match(formatTicketSummary(stubborn), /看烟花/)
 
-  assert.equal(buildJourneyTicket({ ...baseInput, pokedCount: 15 }).personaTitle, '路边彩蛋收藏家')
-  assert.equal(buildJourneyTicket({ ...baseInput, reachedMeadow: true, landmarksFound: 3 }).personaTitle, '云之彼端全图鉴漫游者')
-  assert.equal(buildJourneyTicket({ ...baseInput, choice: 'sky' }).personaTitle, '向天空起跳的纸飞机')
-  assert.equal(buildJourneyTicket({ ...baseInput, choice: 'path' }).personaTitle, '沿小路看风景的同行者')
-  assert.equal(buildJourneyTicket({ ...baseInput, birthSeen: true }).personaTitle, '逆流游回 1997 的探索者')
-  assert.equal(buildJourneyTicket(baseInput).personaTitle, '迎风前行的同路人')
+  assert.equal(buildJourneyTicket({ ...baseInput, birthSeen: true }).personaTitle, '专程绕路的人')
+  assert.equal(buildJourneyTicket({ ...baseInput, seaFound: true }).personaTitle, '专程绕路的人')
+  assert.equal(buildJourneyTicket({ ...baseInput, manualHospitalOpened: true }).personaTitle, '和云有约的人')
+  assert.equal(buildJourneyTicket({ ...baseInput, manualPuppyAdopted: true }).personaTitle, '被小狗领走的人')
+  assert.equal(buildJourneyTicket({ ...baseInput, everBacktracked: true }).personaTitle, '喜欢走回去的人')
+  assert.equal(buildJourneyTicket({ ...baseInput, manualChoice: 'path' }).personaTitle, '喜欢走回去的人')
+  assert.equal(buildJourneyTicket({ ...baseInput, manualChoice: 'sky' }).personaTitle, '还会跳一下的大人')
+  assert.equal(buildJourneyTicket({ ...baseInput, personaOverrideId: 'cloud' }).personaTitle, '和云有约的人')
+
+  assert.equal(sanitizeFromPlace('   '), '此刻')
+  assert.equal([...sanitizeFromPlace('一二三四五六七八九十十一十二')].length, 10)
+  assert.equal(PERSONAS.length, 7)
+  assert.equal(nextPersonaId('walkBack'), 'window')
 })
 
 test('2014 chapter title uses the new hook and cassette poke shows a short bubble quip', () => {

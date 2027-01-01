@@ -7,12 +7,12 @@ import cook from '../art/cook.svg'
 import element from '../art/element.svg'
 import together from '../art/together.webp'
 import valaxy from '../art/valaxy.png'
-import { cities, essay, essayUrl, storyTitle, storyUrl, yearbook } from '../game/level'
+import { cities, cityMemories, essay, essayUrl, storyTitle, storyUrl, yearbook, yearbookMoments } from '../game/level'
 import CoastIllustration from './CoastIllustration.vue'
 import UnfinishedSeal from './UnfinishedSeal.vue'
 
 defineProps<{ ticket: JourneyTicketData, reduced: boolean }>()
-defineEmits<{ close: [], visit: [x: number] }>()
+defineEmits<{ close: [], visit: [x: number], openTicket: [] }>()
 const marks = { adv, element, valaxy, cook, cloud }
 const offline = window.location.protocol === 'file:'
 
@@ -84,7 +84,7 @@ function touchEnd(event: TouchEvent) {
         <figure>
           <img :src="together" alt="云游君、小云和普通小狗站在开满野花的山坡上，一起挥手">
           <figcaption>
-            云游君、小云和普通小狗，摄于《云游记》
+            云游君、小云和普通小狗。还有一位同行的，正在看这张照片。
           </figcaption>
         </figure>
         <p class="note">
@@ -102,34 +102,54 @@ function touchEnd(event: TouchEvent) {
         </a>
       </section>
       <section class="entries" :inert="!visible(1)" :class="{ past: first > 1 }">
-        <h3>这一年，接着写</h3>
+        <h3>这一年，记得的几件事</h3>
         <ol>
-          <li v-for="entry in yearbook" :key="entry.name">
+          <li v-for="moment in yearbookMoments" :key="moment.title">
             <div class="row">
-              <span class="month">{{ entry.month }} 月</span>
-              <a :href="entry.href" target="_blank" rel="noopener noreferrer">
-                <img :src="marks[entry.mark]" alt="">
-                {{ entry.name }}
-                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 12 8-8M5 4h7v7" /></svg>
-              </a>
-              <button type="button" :aria-label="`走到 ${entry.name} 这一站`" @click="$emit('visit', entry.x)">
+              <span class="month">{{ moment.month }} 月</span>
+              <strong class="moment-title">{{ moment.title }}</strong>
+              <button type="button" :aria-label="`走到 ${moment.title} 这一站`" @click="$emit('visit', moment.x)">
                 去这一站 <span>→</span>
               </button>
             </div>
-            <p>{{ entry.text }}</p>
+            <p>{{ moment.text }}</p>
           </li>
         </ol>
+        <details class="project-archive">
+          <summary>今年还折腾了些什么（项目记录）</summary>
+          <ol>
+            <li v-for="entry in yearbook" :key="entry.name">
+              <div class="row">
+                <span class="month">{{ entry.month }} 月</span>
+                <a :href="entry.href" target="_blank" rel="noopener noreferrer">
+                  <img :src="marks[entry.mark]" alt="">
+                  {{ entry.name }}
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 12 8-8M5 4h7v7" /></svg>
+                </a>
+                <button type="button" :aria-label="`走到 ${entry.name} 这一站`" @click="$emit('visit', entry.x)">
+                  去这一站 <span>→</span>
+                </button>
+              </div>
+              <p>{{ entry.text }}</p>
+            </li>
+          </ol>
+        </details>
         <p class="page-end">
           云游记  /  2026.12
         </p>
       </section>
       <section class="route" :inert="!visible(2)" :class="{ past: first > 2 }">
-        <h3>一路走过的城市</h3>
+        <h3>一路住过的地方</h3>
         <ol>
           <li v-for="city in cities" :key="city.id">
             <button type="button" :aria-label="`前往${city.name}`" @click="$emit('visit', city.x)">
-              <strong>{{ city.name }}</strong>
-              <span>{{ city.years }}</span> →
+              <div class="city-line">
+                <strong>{{ city.name }}</strong>
+                <span>{{ city.years }}</span> →
+              </div>
+              <p class="city-note">
+                {{ cityMemories[city.id] }}
+              </p>
             </button>
           </li>
         </ol>
@@ -143,16 +163,23 @@ function touchEnd(event: TouchEvent) {
           致「{{ ticket.personaTitle }}」
         </p>
         <p>{{ ticket.personaNote }}</p>
+        <p class="gratitude">
+          {{ ticket.timeGratitude }}
+        </p>
+        <button type="button" class="open-ticket-btn" @click="$emit('openTicket')">
+          查看我的纪念登机牌 →
+        </button>
         <svg class="coast" viewBox="0 0 536 116" aria-hidden="true">
           <CoastIllustration transform="translate(536 116)" />
         </svg>
         <div class="colophon">
           <div class="colophon-main">
             <p class="colophon-signature">
-              「希望能创作出可以成为他人回忆的事物。」
+              以前我在签名里写过：「希望能创作出可以成为他人回忆的事物。」<br>
+              也不知道算不算实现了。先把今天记下来吧——今天，有个人来过。
             </p>
             <p class="colophon-motto">
-              向右，然后向前 · 非确定无限状态机
+              向右，然后向前
             </p>
             <p v-if="offline" class="colophon-offline">
               这一年，已另存为。
@@ -360,21 +387,67 @@ section {
 
 .route button {
   width: 100%;
-  min-height: 42px;
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.15em;
+  color: var(--flight-blue);
+  text-align: left;
+}
+
+.city-line {
   display: flex;
   align-items: center;
   gap: 1em;
-  color: var(--flight-blue);
+}
+
+.city-note {
+  margin: 0;
+  font-size: 0.9em;
+  color: #4d677e;
 }
 
 .route strong {
-  font-size: 1.2em;
+  font-size: 1.15em;
 }
 .route span {
   margin-left: auto;
 }
 .route button:hover {
   text-decoration: underline;
+}
+.moment-title {
+  font-size: 1.06em;
+  font-weight: 700;
+}
+.project-archive {
+  margin-top: 0.8em;
+  padding-top: 0.55em;
+  border-top: 1px dashed #a2b8bc;
+}
+.project-archive summary {
+  cursor: pointer;
+  font-size: 0.92em;
+  font-weight: 600;
+  color: var(--flight-blue);
+  padding-block: 0.25em;
+}
+.gratitude {
+  margin-top: 0.5em;
+  color: #3f5b75;
+}
+.open-ticket-btn {
+  margin-top: 0.9em;
+  padding: 0.5em 1em;
+  border-radius: 8px;
+  background: var(--flight-blue);
+  color: white;
+  font-size: 0.94em;
+  font-weight: 600;
+}
+.open-ticket-btn:hover {
+  background: var(--flight-ink);
 }
 .page-end {
   text-align: right;

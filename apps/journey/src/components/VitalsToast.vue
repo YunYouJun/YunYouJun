@@ -72,7 +72,7 @@ const showMpGhost = computed(() => !props.reduced && mpDropping.value && mpGhost
         <span v-if="showHpGhost" class="ghost" :style="{ transform: `scaleX(${hpGhost / 100})` }" />
         <span class="fill hp" :style="{ transform: `scaleX(${hpLive / 100})` }" />
       </span>
-      <span class="val">{{ Math.round(hpLive) }}</span>
+      <span class="val">{{ moment.tone === 'home' ? '∞' : Math.round(hpLive) }}</span>
     </div>
 
     <div class="bar-row" aria-hidden="true">
@@ -84,10 +84,10 @@ const showMpGhost = computed(() => !props.reduced && mpDropping.value && mpGhost
         <span v-if="showMpGhost" class="ghost" :style="{ transform: `scaleX(${mpGhost / 100})` }" />
         <span class="fill mp" :style="{ transform: `scaleX(${mpLive / 100})` }" />
       </span>
-      <span class="val">{{ Math.round(mpLive) }}</span>
+      <span class="val">{{ moment.tone === 'home' ? '∞' : Math.round(mpLive) }}</span>
     </div>
 
-    <div class="note-row">
+    <div v-if="moment.note" class="note-row">
       <span class="note">{{ moment.note }}</span>
     </div>
   </aside>

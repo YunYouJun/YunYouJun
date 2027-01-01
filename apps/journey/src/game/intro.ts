@@ -21,6 +21,7 @@ export interface IntroStage {
   percent: number
 }
 
+export const INTRO_PROLOGUE = '一台吹不出风的空调，一锅乱炖的食材，一架折了十年的纸飞机。'
 export const INTRO_MIN_HOLD_MS = 760
 export const INTRO_FOLD_PACE_MS = 620
 export const INTRO_3D_FOLD_DURATION_MS = 1320
@@ -151,6 +152,18 @@ export function shouldShowBoopHint(
   return !failed && !leaving && taps <= 0 && elapsedMs >= 850
 }
 
+export function shouldPauseForIntroChoice(opts: {
+  preview: boolean
+  autoplay: boolean
+  introPreview: boolean
+  cleanCapture: boolean
+  hasIncomingPlane: boolean
+}): boolean {
+  if (opts.preview || opts.autoplay || opts.introPreview || opts.cleanCapture)
+    return false
+  return true
+}
+
 export function introCaption(elapsedMs: number, failed: boolean, offline: boolean): IntroCaption {
   if (failed) {
     return {
@@ -162,14 +175,14 @@ export function introCaption(elapsedMs: number, failed: boolean, offline: boolea
   }
   if (elapsedMs >= 2800) {
     return {
-      primary: '这架飞机，2018 年就开始折了。',
-      secondary: '向右，然后向前',
-      slowNote: '非确定无限状态机 · 存档位：无',
+      primary: '这架纸飞机，一折就是十年。',
+      secondary: INTRO_PROLOGUE,
+      slowNote: '再等一小会儿，海风快到了',
     }
   }
   return {
     primary: '正在折一架纸飞机。',
-    secondary: '向右，然后向前',
+    secondary: INTRO_PROLOGUE,
   }
 }
 

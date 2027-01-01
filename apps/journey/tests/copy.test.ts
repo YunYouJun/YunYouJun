@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert'
 import { readFile } from 'node:fs/promises'
 // eslint-disable-next-line test/no-import-node-test -- Match the journey test runner.
 import { test } from 'node:test'
-import { birthMemories, decisionStayedText, easterEggs, hospitalLines, landmarks, memories, narrativeCopy, resolveEggLinks, resolveMemory, resolveXiaoyunNote, seaMemories } from '../src/game/copy'
+import { birthMemories, decisionStayedText, decisionWhisperAt, easterEggs, homeInteractCopy, hospitalLines, landmarks, memories, narrativeCopy, resolveEggLinks, resolveMemory, resolveXiaoyunNote, seaMemories } from '../src/game/copy'
 import { landmarkSpots, propsX, seaStart, stations } from '../src/game/layout'
 
 const indexFor = (x: number) => memories.findIndex(entry => entry.x === x)
@@ -129,4 +129,16 @@ test('resolveXiaoyunNote splits retro vs alongside marginalia and preserves 2025
     assert.ok([...entry.text].length <= 46)
     assert.equal('href' in entry, false)
   }
+
+  assert.equal(decisionWhisperAt(1), '这个选项，是我后来补上去的。')
+  assert.equal(decisionWhisperAt(2), '补晚了十一年。')
+  assert.equal(decisionWhisperAt(3), '嗯。我也想知道。')
+  assert.equal(decisionWhisperAt(8), '嗯。我也想知道。')
+  assert.match(homeInteractCopy.homeEnter.text, /椅子/)
+  assert.equal(memories[0].text.includes('说说'), false)
+  assert.equal(decisionStayedText.includes('说说'), false)
+  assert.equal(decisionStayedText.includes('室友'), false)
+  assert.equal(easterEggs.bbq?.text.includes('室友'), false)
+  const mayEntry = memories.find(entry => entry.x === stations.template)
+  assert.equal(mayEntry?.href?.includes('advjs'), false)
 })

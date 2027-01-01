@@ -1,6 +1,6 @@
 import type { Form } from './journey'
 import type { AchievementId, WorldlineEdgeId } from './layout'
-import { gradHollow, landmarkSpots, propsX, seaStart, start, stations } from './layout'
+import { gradHollow, landmarkSpots, propsX, seaStart, start, stations, storyStops } from './layout'
 
 // Only these story actions require a jump. Both the path and the guided
 // playback use the same take-off points as the on-screen prompts.
@@ -25,7 +25,7 @@ export const homeVideoUrl = 'https://www.bilibili.com/video/BV1d4Uaz9ELG/'
 export const normalPuppyUrl = 'https://www.normalpuppy.com/squishy/'
 export const elementPrUrl = 'https://github.com/ElemeFE/element/pull/9993'
 export const yunlefunUrl = 'https://yunle.fun'
-export const decisionStayedText = '我写下了一些舍不得，最后我和父亲商量好了，留下。'
+export const decisionStayedText = '我写下了好几个「舍不得」，最后和老爸商量好了，不去了。'
 
 export const interactables = [
   { id: 'doraemon', x: propsX.doraemon, radius: 0.9, label: '推开任意门回到旅途' },
@@ -119,15 +119,15 @@ export function resolveEggLinks(egg: Pick<EasterEgg, 'href' | 'hrefLabel' | 'lin
 
 export const hospitalLines = {
   traveller: {
-    title: '云走得真慢。',
-    text: '出院以后，也想给看云留点时间。',
+    title: '窗外的云',
+    text: '那朵云快走出窗户了。出院以后，也想给看云留点时间。',
   },
   xiaoyun: {
-    title: '就拉开这么一点。',
-    text: '刚好晒暖你的脚。你睡吧，我在。',
+    title: '两朵云',
+    text: '外面那朵我可说不准，我在。窗帘就拉开这么一点，刚好晒暖你的脚。',
   },
   cloud: {
-    title: '我往旁边挪挪。',
+    title: '我往旁边挪挪',
     text: '让太阳先抱抱你。等你睡着了，我再来遮光。',
   },
 } satisfies Record<Form, EasterEgg>
@@ -177,7 +177,7 @@ export const easterEggs: Partial<Record<typeof interactables[number]['id'], East
   pixi: { title: '蚂蚁周边 · Tiny.js / PixiJS', text: '在蚂蚁庄园做互动动效时，绕不开的 2D 渲染精灵好帮手。' },
   home03: { title: '03 · 杭州 · 阴森天鹅堡', text: '2023 年 11 月。深色地板、棕色宽移门，卧室里摆着一米八的桃木色办公桌。', href: homeVideoUrl, hrefLabel: '看五个家的 B 站视频 ↗' },
   spine: { title: '蚂蚁周边 · Lottie / Spine', text: '小鸡的一举一动和骨骼动画插件，让 2D 角色在画面里活了起来。' },
-  firstFlight: { title: '2023.09 · 第一次坐飞机', text: '当年差一点就去开飞机，绕了八九年，真正第一次坐上飞机，其实是去杭州出差做亚运项目的时候。' },
+  firstFlight: { title: '2023.09 · 第一次坐飞机', text: '当年差一点就去开飞机，绕了九年，真正第一次坐上飞机是去杭州出差——座位比当年想的，稍微靠后了一点。' },
   galacean: { title: '蚂蚁周边 · Galacean Engine', text: '参与过 Galacean 框架、Lottie/Spine 插件与书法笔触插件的开发——左上角的题字，正是借这段笔顺回放写下的。' },
   saier: { title: '2023.12–2026 · 云绘 Saier', text: '从像素与笔刷到 Rust + wgpu 与 PixiJS v8，一直想把顺手好玩的数字绘画体验做成自己的画板。', href: 'https://saier.yunle.fun', hrefLabel: '打开云绘 Saier ↗' },
   wxCheckout: { title: '微信周边 · 微信支付收银台改造', text: '来到微信后参与了支付收银台改造，每一次干脆利落的付款成功「叮」声背后都有无数细节。' },
@@ -197,7 +197,7 @@ export const easterEggs: Partial<Record<typeof interactables[number]['id'], East
   akui: { title: '小云梦工坊 #01 · ak-ui', text: '七年前咕掉的明日方舟风格 UI，2026 年用 AI 重新复活啦！' },
   yunTodo: { title: '2026 · 云待办 YunTodo', text: '离线优先的跨端待办，还连上了桌面的 Dot. 墨水屏——里面收着「不上班后想做的一百件事」和百余个项目点子，具体条目留给自己，准备未来一个个勾掉。', href: 'https://todo.yunle.fun', hrefLabel: '打开云待办 ↗' },
   yunPad: { title: '2026.12 · 云板 YunPad', text: '冬天冷得不想坐回书桌，干脆把 Mac 投屏到电视、手机当无线触控板和语音输入——躺着也能把代码写完！', href: 'https://pad.yunle.fun', hrefLabel: '了解云板 YunPad ↗' },
-  bbq: { title: '2026.12 圣诞 · 大学室友烧烤局', text: '十一年前写下「舍不得室友」决定留下；2026 年圣诞节，我们又围在炭火炉边撸了一顿热气腾腾的烧烤。' },
+  bbq: { title: '2026.12 圣诞 · 老友烧烤局', text: '圣诞夜和老朋友们围在炭火炉边，撸了一顿热气腾腾的烧烤。' },
 }
 
 export interface CoupletEntry {
@@ -247,8 +247,8 @@ export const vitalsEvents: readonly VitalMoment[] = [
   { id: 'work', x: stations.manor, fromHp: 96, hp: 90, fromMp: 88, mp: 78, note: '久坐，启动！', tone: 'soft' },
   { id: 'ant', x: stations.games, fromHp: 90, hp: 82, fromMp: 78, mp: 62, note: '连轴赶上线，掉蓝了', tone: 'soft' },
   { id: 'wechat', x: stations.wechat, fromHp: 82, hp: 82, fromMp: 62, mp: 88, note: '换个环境，蓝条回血', tone: 'up' },
-  { id: 'surgery', x: stations.hospital, fromHp: 82, hp: 32, fromMp: 88, mp: 80, note: '进厂大修，强制存档', tone: 'amber' },
-  { id: 'scooter', x: stations.scooter, fromHp: 32, hp: 72, fromMp: 80, mp: 94, note: '吹风兜风，慢慢回血', tone: 'up' },
+  { id: 'surgery', x: stations.hospital, fromHp: 82, hp: 32, fromMp: 88, mp: 80, note: '先停下来，看看窗外的云', tone: 'amber' },
+  { id: 'scooter', x: stations.scooter, fromHp: 32, hp: 72, fromMp: 80, mp: 94, note: '这回有风了，慢慢回血', tone: 'up' },
   { id: 'home', landmark: 'house', fromHp: 72, hp: 100, fromMp: 94, mp: 100, note: '到家了，不再计量', tone: 'home' },
 ]
 
@@ -290,49 +290,58 @@ export interface MemoryEntry {
   links?: readonly ExternalLink[]
 }
 
+export const cityMemories: Record<CityId, string> = {
+  town: '名字藏着海与云的地方',
+  shanghai: '宾馆夜谈，和后来念念不忘的夏天',
+  beijing: '出门前得先把椅子推进去的小屋',
+  hangzhou: '放得下一米八桌子的卧室',
+  guangzhou: '只有制冷空调的屋子，和第五个家',
+  home: '退了房，没退收藏夹',
+}
+
 export const memories: readonly MemoryEntry[] = [
-  { x: seaStart, title: '海边小镇  ·  All at sea.', text: '我出生在一座海边小镇，城市名藏着海与云，后来我给自己的网名起叫云游君。', href: 'https://www.yunyoujun.cn/posts/i-and-town-and-home/' },
-  { x: stations.exam, title: '2014  ·  差点去开飞机', text: '高考那年，我很想去学开飞机。体检一路过了，偏偏英语差了两分，后来去了一所与海有关的大学。', href: 'https://www.yunyoujun.cn/posts/memory-about-summer-camp/' },
-  { x: stations.decision, title: '2015  ·  明天还去不去体检？', text: '大二，老爸特地赶到上海陪我再去招飞。第一天检查过了，夜里我俩坐在宾馆床上商量：', href: 'https://www.yunyoujun.cn/posts/a-blessing-in-disguise/' },
-  { x: stations.hamster, title: '2017  ·  先上天的是一只仓鼠', text: '后来，先上天的反而是我小说里的一只仓鼠。写到续篇《仓生》，第一次靠写小说拿了 3000 元奖金，它也踩着一颗恒星哒哒哒地跑了起来。', href: 'https://www.yunyoujun.cn/posts/the-common-hamster/' },
+  { x: seaStart, title: '海边小镇  ·  All at sea.', text: '我出生在一座名字藏着海与云的海边小镇。要是有一年夏天，你在网页上开过一台吹不出风的空调，那我们可能早就见过；没见过也没关系，前面就有一台。', href: 'https://www.yunyoujun.cn/posts/i-and-town-and-home/' },
+  { x: stations.exam, title: '2014  ·  差点去开飞机', text: '高考那年我很想去学开飞机，体检一路过了，偏偏英语差了两分。这两分，后来我在心里给自己补上过好几回。', href: 'https://www.yunyoujun.cn/posts/memory-about-summer-camp/' },
+  { x: stations.decision, title: '2015  ·  明天还去不去？', text: '大二，老爸特地赶到上海陪我再去招飞。第一天检查过了，夜里我俩坐在宾馆床上商量：', href: 'https://www.yunyoujun.cn/posts/a-blessing-in-disguise/' },
+  { x: stations.hamster, title: '2017  ·  先上天的是一只仓鼠', text: '后来，先上天的反而是我小说里的一只仓鼠。它踩着一颗恒星哒哒哒地跑，替我拿了人生第一笔 3000 元稿费。', href: 'https://www.yunyoujun.cn/posts/the-common-hamster/' },
   { x: stations.plane, title: '2018  ·  轮到纸飞机进宇宙', text: '仓鼠都跑那么远了，纸飞机总归也行吧。我也想做个游戏，让它飞进宇宙。', href: 'https://www.yunyoujun.cn/posts/the-birth-of-yunlefun/' },
-  { x: stations.elementPr, title: '2018.03  ·  手滑改了个拼写，开源启程', text: '给 Vue 2 的 Element 文档修了一处色卡响应式布局（#9993）。点下提交的那一刻，我的开源生涯正式开始了。', href: elementPrUrl },
-  { x: stations.launch, title: '2019.04  ·  游戏咕了，摇杆先火了', text: '游戏没做完，拆出来的摇杆倒先被别人用上了。', href: 'https://github.com/YunYouJun/cocos-creator-joystick' },
-  { x: stations.theme, title: '2019.04  ·  给博客缝了件「云」衣', text: '想给博客换身衣服。我自己写了个主题，叫「云」。', href: 'https://github.com/YunYouJun/hexo-theme-yun' },
-  { x: stations.graduate, title: '2019.04  ·  二战上岸，去学动画与游戏', text: '去了那所与动画和游戏相知名的学校，读数字娱乐与动画技术——正好是我最感兴趣的两个方向。', href: 'https://www.yunyoujun.cn/posts/after-2nd-postgraduate-re-exam/' },
-  { x: stations.cooling, title: '2019.08  ·  吹不出风的空调，吹进了面试间', text: '先做了台吹不出风的网页小风扇，后来又用 React 做了台小空调。2021 年面试时，还演示了一遍。', href: 'https://github.com/YunYouJun/air-conditioner' },
-  { x: stations.landing, title: '2020.04  ·  纸飞机里藏了一篇随笔', text: '读研时，我在实验室做前端。闲下来写了篇随笔，题目藏在纸飞机里。', href: essayUrl },
+  { x: stations.elementPr, title: '2018.03  ·  第一个素不相识的人', text: '第一次有个素不相识的人，认真看了我写的东西，还顺手帮我改了格式。开源之旅就这么开始了。', href: elementPrUrl },
+  { x: stations.launch, title: '2019.04  ·  游戏没做完，摇杆先被用上了', text: '游戏没做完，拆出来的摇杆倒先被别人用上了。原来半成品也能帮到人。', href: 'https://github.com/YunYouJun/cocos-creator-joystick' },
+  { x: stations.theme, title: '2019.04  ·  给博客缝了件「云」衣', text: '想给自己的小站换身衣服，我缝了件叫「云」的外套。', href: 'https://github.com/YunYouJun/hexo-theme-yun' },
+  { x: stations.graduate, title: '2019.04  ·  二战上岸，去学动画与游戏', text: '第一次考研没考上，和老爸吃了顿火锅，决定再来一次。第二年春天，去到了最想读的动画与游戏方向。', href: 'https://www.yunyoujun.cn/posts/after-2nd-postgraduate-re-exam/' },
+  { x: stations.cooling, title: '2019.08  ·  吹不出风的小空调', text: '那年夏天写了台网页小风扇，又写了台吹不出风的小空调。没想到后来面试，竟靠它吹进了下一站。', href: 'https://github.com/YunYouJun/air-conditioner' },
+  { x: stations.landing, title: '2020.04  ·  纸飞机里藏了一篇随笔', text: '读研时在实验室写代码，闲下来写了篇随笔《人生不是一场马拉松》，题目就折在纸飞机里。', href: essayUrl },
   {
     x: stations.mirai,
     title: '2020.06  ·  教一只机器人开口说话',
-    text: '我写了 mirai-ts，又在此之上长出 el-bot——从让 QQ 机器人开口说话，一路演进到后来遥控本机 AI。',
+    text: '写了个聊天小机器人，后来一路陪我写到能帮忙干活的小助手。',
     links: [
       { href: 'https://github.com/YunYouJun/mirai-ts', label: 'mirai-ts ↗' },
       { href: 'https://github.com/YunYouJun/el-bot', label: 'el-bot ↗' },
     ],
   },
-  { x: stations.advStart, title: '2020.10  ·  用 ADV.JS 给选择写两句下文', text: '大二那晚选了就不能读档。这回做 ADV.JS，跳还是走，两种走法我都写了下一句。', href: 'https://github.com/YunYouJun/advjs' },
-  { x: stations.element, title: '2021.02  ·  屏幕那头，有人合了我的 Element PR', text: '我给通知组件改了一处类型。屏幕那头，有人合并了我的 PR。', href: 'https://github.com/element-plus/element-plus/pull/1479' },
-  { x: stations.travel, title: '2021.05  ·  把汽车跑过的数据画成图', text: '在智慧出行团队，我把汽车数据画成了一张张图表。' },
-  { x: stations.forest, title: '2021.07  ·  去沙漠种树，让徽章转起来', text: '我做了森林五周年活动，也让神奇动物徽章转了起来。' },
-  { x: stations.starters, title: '2021.07–10  ·  轮到我坐在屏幕这头合 PR', text: '7 月正式成为 Element Plus 团队成员，从提 PR 变成屏幕这头合 PR 的人。秋天又改造了 Vite Starter，建了 Nuxt Starter。', href: 'https://github.com/element-plus/element-plus' },
-  { x: stations.dark, title: '2022.02  ·  夜里看文档太晃眼，顺手关了灯', text: '夜里看文档有点晃眼。我给文档加上了深色样式。', href: 'https://github.com/element-plus/element-plus/pull/6196' },
-  { x: stations.blog, title: '2022.03  ·  改主题改上头，搓出 Valaxy', text: '从写博客主题到写博客框架，这一次，我从头做了 Valaxy。', href: 'https://github.com/YunYouJun/valaxy' },
-  { x: stations.cookStart, title: '2022.04  ·  冰箱只剩番茄和鸡蛋 · Cook', text: '封控在家的春天，冰箱只剩番茄和鸡蛋。我顺手做了《隔离食用手册》（后来叫 Cook），没想到帮到了那么多人。', href: 'https://github.com/YunYouJun/cook' },
-  { x: stations.thesis, title: '2022.06  ·  非确定无限状态机 · 论文致谢', text: '硕士毕业，写完关于 ADV.JS 的毕业论文。我在致谢里写：过去的人与事就像正向动力学的骨骼解算，一节节算出了如今的自己。', href: 'https://github.com/YunYouJun/master-thesis' },
-  { x: stations.manor, title: '2022.07  ·  去庄园，给小鸡盖别墅', text: '毕业后，我主要做蚂蚁庄园前端，给小鸡盖别墅、做年夜饭。' },
+  { x: stations.advStart, title: '2020.10  ·  ADV.JS · 把两个选项都写出来', text: '有个晚上，我只能选一次。后来做 ADV.JS，跳过去还是沿小路走，两个选项我都写了下文。', href: 'https://github.com/YunYouJun/advjs' },
+  { x: stations.element, title: '2021.02  ·  Element · 屏幕那头的陌生人', text: '我给开源组件库改了一处小细节。屏幕那头，有个陌生人点下了合并。', href: 'https://github.com/element-plus/element-plus/pull/1479' },
+  { x: stations.travel, title: '2021.05  ·  把城市里的轨迹画成图', text: '第一次走出校园去实习，把汽车跑过的轨迹画成了一张张图。' },
+  { x: stations.forest, title: '2021.07  ·  去沙漠种树，让徽章转起来', text: '那个夏天参与了蚂蚁森林五周年，也让神奇动物徽章一枚枚转了起来。' },
+  { x: stations.starters, title: '2021.07–10  ·  轮到我坐在屏幕这头', text: '几年后，又有一个陌生人把他的代码交过来。这一回，轮到我坐在屏幕这头认真看了。', href: 'https://github.com/element-plus/element-plus' },
+  { x: stations.dark, title: '2022.02  ·  替夜里看屏幕的人关盏灯', text: '夜里看文档实在太晃眼了，顺手给它加上了深色模式。', href: 'https://github.com/element-plus/element-plus/pull/6196' },
+  { x: stations.blog, title: '2022.03  ·  Valaxy · 给「今天写点什么」搭间屋子', text: '改主题改上头，索性从头写了博客框架 Valaxy——给想记录日子的人留一页纸。', href: 'https://github.com/YunYouJun/valaxy' },
+  { x: stations.cookStart, title: '2022.04  ·  Cook · 冰箱只剩番茄和鸡蛋', text: '封控在家的春天，冰箱只剩番茄和鸡蛋。顺手做了《隔离食用手册》，原来大家每天最愁的，都是今晚吃什么。', href: 'https://github.com/YunYouJun/cook' },
+  { x: stations.thesis, title: '2022.06  ·  走过的路，算出了今天的我', text: '写完硕士毕业论文，在致谢里写下：人生没法存档读档，但过去遇见的所有人和事，就像正向动力学一样，一节节连成了今天的自己。', href: 'https://github.com/YunYouJun/master-thesis' },
+  { x: stations.manor, title: '2022.07  ·  北京第一间小屋，和庄园的小鸡', text: '毕业后先住进了不到十平米的小屋——出门前得先跟椅子商量，把它推进去我才出得来。工作倒很热闹，给蚂蚁庄园的小鸡盖别墅、做年夜饭。' },
   { x: stations.yun, title: '2023.03.23  ·  别着云朵发卡，小云来接我了', text: '这天是小云的生日。她别着一枚云朵发卡，来接我了。', href: 'https://github.com/YunYouJun/yun' },
-  { x: stations.reading, title: '蚂蚁庄园  ·  操心一只鸡每天写什么日记', text: '我还做了小鸡 AI 日记。翻开它，每个人读到的故事都不一样。' },
-  { x: stations.games, title: '2023.09  ·  去亚运开幕式点一把数字火炬', text: '我参与了开幕式数字点火，做了线下 AR 互动小程序。' },
-  { x: stations.couplets, title: '2024.02  ·  让大模型挥毫贴春联', text: '大模型刚火起来，春节前我顺手做了个 AI 写春联。贴上一副红纸彩字，顺带把「福」倒过来。', href: 'https://ai-sfc.yunle.fun/' },
-  { x: stations.wechat, title: '2024.05  ·  一路南下广州，把祝福折进红包', text: '从海边小镇一路绕过上海、北京、杭州，来到另一座海滨城市广州。到了微信，做红包封面和一些基建小工具，把祝福装进去吧。' },
-  { x: stations.maintain, title: '2025.05  ·  写下开源项目的「死与新生」', text: '我把自己和以前的开源经历感悟写进《开源项目的「死与新生」》。', href: 'https://www.yunyoujun.cn/posts/death-and-rebirth-of-open-source-projects' },
-  { x: stations.hospital, title: '2025.11  ·  日常第一次被强行按下暂停', text: '这年冬天住进了医院，做了一个与脑袋有关的手术。日常第一次被强行按下了暂停键，盯着窗外的云，才觉得平平安安才是真。' },
-  { x: stations.scooter, title: '2026.04  ·  有了小家和小电驴，重新迎风出发', text: '2026 年 4 月，有了自己的小家，也添了一辆橙色车架的小电驴，装上短风挡和小熊手机支架。按 R 随时上下车，吹着风继续往前吧。' },
-  { x: stations.template, title: '2026.05  ·  搬进自己的小家，遇见普通小狗', text: '5 月搬进属于自己的小家，遇见了一只会画画的「普通小狗」，还顺手给 ADV.JS 加了新模板。路边正蹲着它，按 E 领养它一起走吧。', href: 'https://github.com/YunYouJun/advjs' },
-  { x: stations.release, title: '2026.10  ·  写了四年，Valaxy 终于 1.0', text: '写了四年，我的博客框架终于发了 1.0。', href: 'https://valaxy.site' },
-  { x: stations.fridge, title: '2026.11  ·  给冰箱拍张照，今晚吃什么？', text: '这一次，给冰箱拍张照，就能在手机上记下食材。', href: 'https://cook.yunle.fun' },
-  { x: stations.yearbook, title: '2026.12  ·  纸飞机飞起来了 · 云游记', text: '八年前想做纸飞机的游戏，结果连我自己也飞进来了。感谢此间登场的变量与关键人物，你们。', href: 'https://github.com/YunYouJun/YunYouJun/tree/master/apps/journey' },
+  { x: stations.reading, title: '蚂蚁庄园  ·  通州到杭州，越换越大的桌子', text: '从床边拼两张小桌的通州开间，搬到终于放得下一米八桌子的杭州。白天操心一只小鸡每天写什么日记，晚上继续折腾自己的小玩意。' },
+  { x: stations.games, title: '2023.09  ·  九年后，终于第一次坐上了飞机', text: '去杭州出差参与亚运数字点火。当年差点去开飞机的人，过了九年终于第一次坐上了飞机——座位比当年想的，稍微靠后了一点。' },
+  { x: stations.couplets, title: '2024.02  ·  给门上贴一副彩字春联', text: '春节前顺手做了个 AI 写春联。红纸彩字贴上门，顺带把「福」倒过来。', href: 'https://ai-sfc.yunle.fun/' },
+  { x: stations.wechat, title: '2024.05  ·  一路南下广州，把祝福折进红包', text: '从海边小镇绕过上海、北京、杭州，来到另一座海滨城市广州，住进只有制冷空调的第四间小屋。在微信做红包封面，把祝福折进去送给更多人。' },
+  { x: stations.maintain, title: '2025  ·  慢下来的一段平常日子', text: '走过好几年热闹，也把对开源的感悟写进了《开源项目的「死与新生」》。日子按部就班往前走，直到冬天悄悄来敲门。', href: 'https://www.yunyoujun.cn/posts/death-and-rebirth-of-open-source-projects' },
+  { x: stations.hospital, title: '2025.11  ·  日常第一次被强行按下了暂停', text: '这年冬天住了回院，做了个与脑袋有关的手术。盯着窗外慢慢挪动的云，才觉得能照常出门、吃饭、吹风，平平安安才是真。' },
+  { x: stations.scooter, title: '2026.04  ·  这回有风了', text: '2019 年写了台没有风的空调；这一年添了辆橙色车架的小电驴，迎面吹来的风是真的——得骑起来才有。按 R 随时上下车，吹着风继续往前吧。' },
+  { x: stations.template, title: '2026.05  ·  搬进第五个家，遇见普通小狗', text: '搬进属于自己的小家时数了数，第五个了。前四个偶尔也想回去看看，好在我会做网页。同一个五月，还遇见了路边戴草莓贝雷帽的普通小狗。', href: homeVideoUrl },
+  { x: stations.release, title: '2026.10  ·  写了四年，终于交卷', text: '写了四年的 Valaxy 终于发了 1.0。慢一点，原来也能走到。', href: 'https://valaxy.site' },
+  { x: stations.fridge, title: '2026.11  ·  给冰箱拍张照，今晚吃什么？', text: '把当年的《隔离食用手册》继续写下去——现在给冰箱拍张照，就能在手机上记下食材。', href: 'https://cook.yunle.fun' },
+  { x: stations.yearbook, title: '2026.12  ·  这架纸飞机，终于飞起来了', text: '绕了这么大一圈，今年把自己写进了游戏里。谢谢你陪这架纸飞机飞了这一程。', href: 'https://github.com/YunYouJun/YunYouJun/tree/master/apps/journey' },
 ]
 
 export const birthMemories = {
@@ -368,7 +377,7 @@ export const seaMemories = {
 export const narrativeCopy = {
   edge: {
     title: '小云',
-    traveller: '一路都在向右走。要不要试试往前？',
+    traveller: '往右，倒是走到头了。',
     xiaoyun: '接下来，我想自己选方向。',
   },
   advChoice: {
@@ -380,11 +389,21 @@ export const narrativeCopy = {
   decision: {
     tryGo: '明天继续去体检',
     stay: '不去了，留下来',
-    whisper: '人生不会像 ADV 一样可以存档读档。',
+    whisper: '这个选项，是我后来补上去的。',
+    whispers: [
+      '这个选项，是我后来补上去的。',
+      '补晚了十一年。',
+      '嗯。我也想知道。',
+    ],
   },
   recovering: '回到岸边啦，再来一次吧。',
   fanHint: '山谷太宽跳不过去！先按 E 打开小风扇，借风飞过去吧。',
 } as const
+
+export function decisionWhisperAt(count: number): string {
+  const list = narrativeCopy.decision.whispers
+  return list[Math.min(Math.max(1, count), list.length) - 1]
+}
 
 export function memoryForForm(chapter: number, isYun: boolean) {
   const entry = memories[chapter]
@@ -401,7 +420,7 @@ export function memoryForForm(chapter: number, isYun: boolean) {
   if (entry.x === stations.couplets && isYun)
     return { ...entry, title: '2024.02  ·  小云的批注', text: '这副春联是我帮你挑的！按一下互动键，还能把福字倒过来。' }
   if (entry.x === stations.hospital && isYun)
-    return { ...entry, title: '2025.11  ·  小云的批注', text: '那几天我帮你把窗帘拉开一点，晒晒太阳。以后可要好好吃饭、按时睡觉呀。' }
+    return { ...entry, title: '2025.11  ·  小云的批注', text: '「睡一觉起来，云还在吗？」「外面那朵我可说不准。我在。」' }
   if (entry.x === stations.scooter && isYun)
     return { ...entry, title: '2026.04  ·  小云的批注', text: '这辆车我有印象！车把上还蹲着两只小熊。按 R 让我也载你兜一圈吧。' }
   if (entry.x === stations.yun && isYun)
@@ -463,6 +482,14 @@ export function resolveXiaoyunNote(state: ResolveMemoryInput): XiaoyunNote | nul
   return { text: yun.text, era: retro ? 'retro' : 'alongside' }
 }
 
+export const yearbookMoments = [
+  { month: '04', title: '橙色小电驴', text: '终于吹到了迎面的风——得骑起来才有。', x: storyStops.scooter },
+  { month: '05', title: '第五个家', text: '退了房，没退收藏夹。这回出门不用先推椅子了。', x: stations.template },
+  { month: '05', title: '普通小狗', text: '戴着草莓贝雷帽，跟着我们一起走。', x: propsX.puppy - 0.5 },
+  { month: '10', title: 'Valaxy 1.0', text: '写了四年，终于交卷。慢一点也能走到。', x: stations.release },
+  { month: '12', title: '纸飞机飞起来了', text: '把这十年的路折进网页里。谢谢你来过。', x: stations.yearbook },
+] as const
+
 export const yearbook = [
   { month: '05', mark: 'adv', name: 'ADV.JS', text: '加了个模板，敲一行命令就能开始写文字冒险。', x: stations.adv - 2, href: 'https://github.com/YunYouJun/advjs' },
   { month: '10', mark: 'valaxy', name: 'Valaxy 1.0', text: '写了四年，我的博客框架终于发了 1.0 版。', x: stations.blog + 1.25, href: 'https://valaxy.site' },
@@ -478,6 +505,7 @@ const landmarkCopy = {
 } as const
 
 export const homeInteractCopy = {
+  homeEnter: { title: '05 · 广州 · 自己的小家', text: '哦。这回出门，不用先把椅子推进去了。' },
   enterHome: { label: '走进自己的小家' },
   exitHome: { label: '走出小家，回到旷野' },
   homeWatermelon: { label: '切块客厅冰镇西瓜', title: '客厅茶几 · 冰镇西瓜', text: '把路上的冰镇西瓜搬进了自己的客厅茶几，吹着空调吃瓜最惬意啦。' },
