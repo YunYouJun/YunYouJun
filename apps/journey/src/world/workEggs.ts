@@ -539,16 +539,23 @@ function kiosk(m: Models, root: Group) {
 export function buildWatermelonPlatter(m: Models, root: Group) {
   m.mesh(root, new CylinderGeometry(0.49, 0.37, 0.09, 24), cream, [0, 0.045, 0], [1, 1, 0.68])
   m.mesh(root, new TorusGeometry(0.48, 0.024, 6, 24), '#ffdaaa', [0, 0.09, 0], [1, 0.68, 1]).rotation.x = Math.PI / 2
-  // Nested half-ellipses share a cut edge. Each layer stands slightly proud.
-  for (const [i, color] of ['#39956a', '#e4f6b7', '#ff666e'].entries()) {
-    const arc: [number, number][] = []
+  // Disjoint half-ellipse bands avoid coplanar Z-fighting across the cut face and front/back walls.
+  const arcs: [number, number][][] = [0, 1, 2].map((i) => {
+    const pts: [number, number][] = []
     for (let j = 0; j <= 18; j++) {
       const a = Math.PI * j / 18
-      arc.push([(0.44 - i * 0.043) * Math.cos(a), -(0.41 - i * 0.043) * Math.sin(a)])
+      pts.push([(0.44 - i * 0.043) * Math.cos(a), -(0.41 - i * 0.043) * Math.sin(a)])
     }
-    const depth = 0.23 + i * 0.012
-    m.mesh(root, panel(arc, depth), color, [0, 0.496, -depth / 2])
-  }
+    return pts
+  })
+  const depth = 0.254
+  const layers: [string, [number, number][]][] = [
+    ['#39956a', [...arcs[0], ...[...arcs[1]].reverse()]],
+    ['#e4f6b7', [...arcs[1], ...[...arcs[2]].reverse()]],
+    ['#ff666e', arcs[2]],
+  ]
+  for (const [color, outline] of layers)
+    m.mesh(root, panel(outline, depth), color, [0, 0.496, -depth / 2])
   const seed = panel([[0, 0.038], [0.018, -0.009], [0.013, -0.024], [0, -0.029], [-0.013, -0.024], [-0.018, -0.009]], 0.012)
   for (const x of [-2, -1, 0, 1, 2])
     m.mesh(root, seed, '#563847', [x * 0.115, 0.3 + x * x * 0.031, 0.126]).rotation.z = x * 0.34

@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert'
 import { registerHooks } from 'node:module'
 // eslint-disable-next-line test/no-import-node-test -- Match the journey test runner.
 import { test } from 'node:test'
-import { AdditiveBlending, Box3, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, SphereGeometry, Sprite, Texture, Vector3 } from 'three'
+import { AdditiveBlending, Box3, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, SphereGeometry, Sprite, Texture, Triangle, Vector3 } from 'three'
 import { Journey } from '../src/game/journey'
 import { meadowTodoSpot, propsX, stars, stations } from '../src/game/level'
 import { buildAkui } from '../src/world/akui'
@@ -14,7 +14,7 @@ import { Models } from '../src/world/models'
 import { makePrologue } from '../src/world/prologue'
 import { desktopQuality, mobileQuality } from '../src/world/quality'
 import { makeTrail } from '../src/world/trail'
-import { buildGzCockroach, buildYunLeFunLogo, buildYunTodoStand } from '../src/world/workEggs'
+import { buildGzCockroach, buildWatermelonPlatter, buildYunLeFunLogo, buildYunTodoStand } from '../src/world/workEggs'
 
 test('wish flight starts at either stand, leaves a bounded wake and restarts cleanly', async () => {
   const hooks = registerHooks({
@@ -370,4 +370,124 @@ test('prologue LampGlow sits behind lampshade and homeInterior uses volumetric l
     assert.equal((sphere.material as MeshBasicMaterial).depthWrite, false)
   }
   disposeWorld(homeRoot, {} as Art)
+})
+
+test('buildWatermelonPlatter builds disjoint outward-wound layers with no coplanar overlapping faces', () => {
+  const models = new Models(desktopQuality)
+  const root = new Group()
+  buildWatermelonPlatter(models, root)
+  root.updateMatrixWorld(true)
+
+  const layerColors = new Set(['39956a', 'e4f6b7', 'ff666e'])
+  const foundColors = new Set<string>()
+  const tris: {
+    meshIdx: number
+    color: string
+    tri: Triangle
+    centroid: Vector3
+    normal: Vector3
+    d: number
+    min: Vector3
+    max: Vector3
+  }[] = []
+  const topIntervals: { color: string, minX: number, maxX: number }[] = []
+
+  let meshIdx = 0
+  root.traverse((obj) => {
+    if (!(obj instanceof Mesh))
+      return
+    const mat = obj.material as { color?: { getHexString?: () => string } }
+    const color = mat.color?.getHexString?.() ?? ''
+    const isLayer = layerColors.has(color)
+    if (isLayer)
+      foundColors.add(color)
+    const geo = obj.geometry
+    const pos = geo.attributes.position
+    const norm = geo.attributes.normal
+    const index = geo.index
+    const count = index ? index.count / 3 : pos.count / 3
+    for (let i = 0; i < count; i++) {
+      const i0 = index ? index.getX(i * 3) : i * 3
+      const i1 = index ? index.getX(i * 3 + 1) : i * 3 + 1
+      const i2 = index ? index.getX(i * 3 + 2) : i * 3 + 2
+      const a = new Vector3().fromBufferAttribute(pos, i0).applyMatrix4(obj.matrixWorld)
+      const b = new Vector3().fromBufferAttribute(pos, i1).applyMatrix4(obj.matrixWorld)
+      const c = new Vector3().fromBufferAttribute(pos, i2).applyMatrix4(obj.matrixWorld)
+      for (const v of [a, b, c])
+        assert.ok(Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z), `non-finite vertex on ${color}`)
+      const tri = new Triangle(a, b, c)
+      const normal = new Vector3()
+      tri.getNormal(normal)
+      if (normal.lengthSq() < 1e-10)
+        continue
+      if (isLayer && norm) {
+        const vn = new Vector3().fromBufferAttribute(norm, i0).transformDirection(obj.matrixWorld)
+        assert.ok(normal.dot(vn) > 0.9, `inverted winding on watermelon layer #${color}`)
+      }
+      const centroid = a.clone().add(b).add(c).multiplyScalar(1 / 3)
+      const min = a.clone().min(b).min(c)
+      const max = a.clone().max(b).max(c)
+      tris.push({ meshIdx, color, tri, centroid, normal, d: normal.dot(a), min, max })
+      if (isLayer && normal.y > 0.99 && Math.abs(a.y - 0.496) < 1e-4)
+        topIntervals.push({ color, minX: min.x, maxX: max.x })
+    }
+    meshIdx++
+  })
+
+  assert.equal(foundColors.size, 3, 'expected all three watermelon layer colors')
+
+  // Check zero coplanar/near-coplanar overlapping triangle pairs across different meshes.
+  const eps = 1e-4
+  for (let i = 0; i < tris.length; i++) {
+    const t1 = tris[i]
+    for (let j = i + 1; j < tris.length; j++) {
+      const t2 = tris[j]
+      if (t1.meshIdx === t2.meshIdx)
+        continue
+      if (t1.normal.dot(t2.normal) < 0.995)
+        continue
+      if (Math.abs(t1.d - t2.d) > 0.01)
+        continue
+      const ox = Math.abs(t1.normal.x) > 0.99 || (t1.max.x > t2.min.x + eps && t2.max.x > t1.min.x + eps)
+      const oy = Math.abs(t1.normal.y) > 0.99 || (t1.max.y > t2.min.y + eps && t2.max.y > t1.min.y + eps)
+      const oz = Math.abs(t1.normal.z) > 0.99 || (t1.max.z > t2.min.z + eps && t2.max.z > t1.min.z + eps)
+      if (!ox || !oy || !oz)
+        continue
+      assert.ok(
+        !t2.tri.containsPoint(t1.centroid) && !t1.tri.containsPoint(t2.centroid),
+        `coplanar overlapping faces between #${t1.color} and #${t2.color}`,
+      )
+    }
+  }
+
+  // Merge contiguous top-cut X intervals per color and verify disjoint coverage of [-0.44, 0.44].
+  const topColors = new Set(topIntervals.map(seg => seg.color))
+  assert.deepEqual(topColors, layerColors, 'expected all three layer colors on top cut face')
+  const sorted = topIntervals.slice().sort((a, b) => a.minX - b.minX)
+  let coveredEnd = sorted[0].minX
+  assert.ok(Math.abs(coveredEnd - (-0.44)) < 1e-3, `top cut should start at -0.44, got ${coveredEnd}`)
+  for (let i = 0; i < sorted.length; i++) {
+    const seg = sorted[i]
+    if (i > 0) {
+      const prev = sorted[i - 1]
+      if (seg.color !== prev.color)
+        assert.ok(seg.minX >= prev.maxX - 1e-4, `top cut intervals overlap between #${prev.color} and #${seg.color}`)
+    }
+    coveredEnd = Math.max(coveredEnd, seg.maxX)
+  }
+  assert.ok(Math.abs(coveredEnd - 0.44) < 1e-3, `top cut should end at 0.44, got ${coveredEnd}`)
+
+  const batched = models.batch(root)
+  assert.ok(batched, 'expected batched watermelon mesh')
+  const batchedPos = batched.geometry.attributes.position
+  assert.ok(batchedPos.count > 0)
+  for (let i = 0; i < batchedPos.count; i++) {
+    assert.ok(
+      Number.isFinite(batchedPos.getX(i))
+      && Number.isFinite(batchedPos.getY(i))
+      && Number.isFinite(batchedPos.getZ(i)),
+      'non-finite vertex in batched watermelon geometry',
+    )
+  }
+  disposeWorld(root, {} as Art)
 })
