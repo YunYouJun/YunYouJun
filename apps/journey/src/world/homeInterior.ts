@@ -1,11 +1,12 @@
 import type { Group } from 'three'
 import type { Journey } from '../game/journey'
 import type { Models } from './models'
-import { CanvasTexture, CylinderGeometry, ExtrudeGeometry, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, Shape, ShapeGeometry, SRGBColorSpace } from 'three'
+import { AdditiveBlending, CanvasTexture, CylinderGeometry, ExtrudeGeometry, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, Shape, ShapeGeometry, SphereGeometry, SRGBColorSpace } from 'three'
 import { homeInteractSpots, homeWallSegments } from '../game/layout'
 import { freezeStaticSubtree } from './matrixUpdate'
 import { group } from './models'
 import { acBody, halo } from './parts'
+import { featherLightShell } from './softLight'
 import { buildWatermelonPlatter, buildYunTodoStand } from './workEggs'
 
 const oak = '#e2c9a6'
@@ -196,7 +197,7 @@ function office(m: Models, parent: Group, glass: MeshLambertMaterial) {
   m.box(room, '#617786', [x, 0.73, -2.26], [0.55, 0.56, 0.11], 0.055)
   m.box(room, walnut, [x, 1.66, -3.53], [1.84, 0.72, 0.06], 0.022)
   m.mesh(parent, new PlaneGeometry(1.74, 0.62), signature(), [x, 1.66, -3.495]).userData.keepColor = true
-  const aura = glow(m, parent, x, 1.66, -3.54, 1.55)
+  const aura = glow(m, parent, x, 1.66, -3.562, 1.55)
   aura.scale.y = 0.47
   const deskTodo = group(parent, 0.02, 0.76, -3.02)
   deskTodo.userData.dynamicSubtree = true
@@ -391,7 +392,18 @@ export function makeHomeInterior(m: Models, parent: Group): (t: number, game: Jo
   const lamps = [[-0.98, 2.28, -0.4, 0.26], [4.21, 0.89, 1.72, 0.15]].map(([x, y, z, r]) => {
     const lamp = m.mesh(parent, new CylinderGeometry(r * 0.52, r, r, 20), shade, [x, y, z])
     lamp.userData.keepColor = true
-    return glow(m, parent, x, y, z, r * 3.4)
+    const lampGlowMat = featherLightShell(new MeshBasicMaterial({
+      color: '#ffbf55',
+      transparent: true,
+      opacity: 0.12,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    }), 2.4)
+    const lampGlow = m.mesh(parent, new SphereGeometry(r * 2.15, 20, 14), lampGlowMat, [x, y, z])
+    lampGlow.castShadow = lampGlow.receiveShadow = false
+    lampGlow.renderOrder = 2
+    lampGlow.userData.keepColor = true
+    return lampGlow
   })
   freezeStaticSubtree(parent)
   return (t, game) => {
@@ -402,7 +414,7 @@ export function makeHomeInterior(m: Models, parent: Group): (t: number, game: Jo
     shade.emissiveIntensity = 0.12 + night * (0.65 + 0.2 * breathe)
     screen.emissiveIntensity = 0.14 + night * (0.36 + 0.1 * breathe)
     for (const lamp of lamps)
-      lamp.material.opacity = 0.12 + night * (0.47 + 0.16 * breathe)
+      lamp.material.opacity = 0.12 + night * (0.42 + 0.14 * breathe)
     leaves.rotation.z = Math.sin(t * 1.45) * 0.048
     leaves.rotation.x = Math.cos(t * 1.08) * 0.025
     watermelon(game.pulse('homeWatermelon', 1), t)

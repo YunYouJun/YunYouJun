@@ -105,6 +105,7 @@ const previewStops = new Map([
   ['asianar', stations.torch + 1.1],
   ['couplets', storyStops.couplets],
   ['openart', propsX.openArtFork],
+  ['cockroach', propsX.gzCockroach - 0.32],
   ['wechatprops', propsX.wxIcons],
   ['eva', stations.maintain + 1.1],
   ['valley', propsX.hospital - 0.8],
@@ -114,6 +115,7 @@ const previewStops = new Map([
   ['aicodex', propsX.aiCodexClaude],
   ['puppy', propsX.puppy - 0.5],
   ['aigemini', propsX.aiGemini],
+  ['akui', propsX.akui - 0.55],
   ['yuntodo', propsX.yunTodo - 0.48],
   ['yunpad', propsX.yunPad],
   ['bbq', propsX.bbq],
@@ -250,6 +252,7 @@ const toolsBottomPx = shallowRef<number | undefined>(undefined)
 const toolsRowBottomPx = shallowRef<number | undefined>(undefined)
 const quickActionsWidthPx = shallowRef<number | undefined>(undefined)
 const narrativeRightPx = shallowRef<number | undefined>(undefined)
+const narrativeBottomPx = shallowRef<number | undefined>(undefined)
 const heroHeadBucketY = shallowRef<number | null>(null)
 let hudResizeObserver: ResizeObserver | null = null
 let stopHudObserveWatch: (() => void) | null = null
@@ -598,20 +601,6 @@ const interactSubdued = computed(() =>
 const showWish = computed(() =>
   wishActive.value && Boolean(wishText.value) && !turning.value && !bareCapture && !bagOpen.value && !ticketOpen.value,
 )
-function handleFrameAnchors(anchors: FrameAnchors) {
-  const wishP = game.wishTimer > 0 && game.wishDuration > 0
-    ? Math.min(1, Math.max(0, 1 - game.wishTimer / game.wishDuration))
-    : 0
-  spatialHud.value?.updateAnchors(anchors, wishP)
-  if (anchors.hero.visible && Number.isFinite(anchors.hero.y)) {
-    const bucket = Math.round(anchors.hero.y / 24) * 24
-    if (heroHeadBucketY.value === null || Math.abs(bucket - heroHeadBucketY.value) >= 24)
-      heroHeadBucketY.value = bucket
-  }
-  else if (heroHeadBucketY.value !== null) {
-    heroHeadBucketY.value = null
-  }
-}
 const showDecision = computed(() =>
   !meadow.value
   && !turning.value
@@ -645,6 +634,28 @@ const hudReading = computed(() => resolveHudReadingState({
   narrativeRight: narrativeRightPx.value,
   heroHeadY: heroHeadBucketY.value,
 }))
+function handleFrameAnchors(anchors: FrameAnchors) {
+  const wishP = game.wishTimer > 0 && game.wishDuration > 0
+    ? Math.min(1, Math.max(0, 1 - game.wishTimer / game.wishDuration))
+    : 0
+  const avoidRect = !meadow.value
+    && !inHome.value
+    && !turning.value
+    && !hudReading.value.yieldMemory
+    && narrativeRightPx.value != null
+    && narrativeBottomPx.value != null
+    ? { right: narrativeRightPx.value, bottom: narrativeBottomPx.value }
+    : null
+  spatialHud.value?.updateAnchors(anchors, wishP, avoidRect)
+  if (anchors.hero.visible && Number.isFinite(anchors.hero.y)) {
+    const bucket = Math.round(anchors.hero.y / 24) * 24
+    if (heroHeadBucketY.value === null || Math.abs(bucket - heroHeadBucketY.value) >= 24)
+      heroHeadBucketY.value = bucket
+  }
+  else if (heroHeadBucketY.value !== null) {
+    heroHeadBucketY.value = null
+  }
+}
 const canCollapseStoryCard = computed(() =>
   hudReading.value.storyMode === 'expanded'
   && (
@@ -2071,12 +2082,18 @@ function measureHudChrome() {
   quickActionsWidthPx.value = actionsRect && actionsRect.width > 0 ? actionsRect.width : undefined
   if (meadow.value || inHome.value) {
     narrativeRightPx.value = undefined
+    narrativeBottomPx.value = undefined
   }
-  else if (hudReading.value.storyDock !== 'reading-slot') {
+  else {
     const el = narrativeRef.value
     if (el && !el.classList.contains('hidden') && !el.classList.contains('is-yielded')) {
       const narrativeRect = el.getBoundingClientRect()
       narrativeRightPx.value = narrativeRect.width > 0 ? narrativeRect.right : undefined
+      narrativeBottomPx.value = narrativeRect.height > 0 ? narrativeRect.bottom : undefined
+    }
+    else {
+      narrativeRightPx.value = undefined
+      narrativeBottomPx.value = undefined
     }
   }
 }
@@ -2090,7 +2107,7 @@ function onCoarseChange(event: MediaQueryListEvent) {
   measureHudChrome()
 }
 
-vueWatch([toolsRef, toolsRowRef, quickActionsRef, narrativeRef, hasQuickActions, entered, meadow, inHome], () => {
+vueWatch([toolsRef, toolsRowRef, quickActionsRef, narrativeRef, hasQuickActions, entered, meadow, inHome, chapter, isYun, showDecision, showYearbookCta, hudReading], () => {
   void nextTick(measureHudChrome)
 })
 

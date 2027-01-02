@@ -228,16 +228,33 @@ export function resolveHudReadingState(input: HudReadingInput): HudReadingState 
   }
 }
 
+export interface AvoidRect {
+  right: number
+  bottom: number
+}
+
+export interface BubbleSize {
+  width: number
+  height: number
+}
+
 export interface ScreenPromptLayout {
   interactX: number
   interactY: number
   heroX: number
   heroY: number
+  bubbleDetached: boolean
 }
 
 export function layoutScreenPrompts(
   anchors: FrameAnchors,
-  opts: { hasInteract: boolean, hasBubble: boolean, compact: boolean },
+  opts: {
+    hasInteract: boolean
+    hasBubble: boolean
+    compact: boolean
+    avoidRect?: AvoidRect | null
+    bubbleSize?: BubbleSize | null
+  },
 ): ScreenPromptLayout {
   const { width, height } = anchors
   const padX = clamp(opts.compact ? 84 : 112, 48, width * 0.34)
@@ -274,7 +291,7 @@ export function layoutScreenPrompts(
     }
   }
 
-  const heroX = clamp(rawHx, bubblePadX, Math.max(bubblePadX, width - bubblePadX))
+  let heroX = clamp(rawHx, bubblePadX, Math.max(bubblePadX, width - bubblePadX))
   let heroY = clamp(rawHy, bubbleTop, bubbleBottom)
 
   if (opts.hasInteract && opts.hasBubble) {
@@ -283,7 +300,36 @@ export function layoutScreenPrompts(
       heroY = clamp(interactY - 64, bubbleTop, bubbleBottom)
   }
 
-  return { interactX, interactY, heroX, heroY }
+  let bubbleDetached = false
+  if (opts.hasBubble && opts.avoidRect && opts.avoidRect.right > 0 && opts.avoidRect.bottom > 0) {
+    const halfW = opts.bubbleSize?.width ? opts.bubbleSize.width / 2 : (opts.compact ? 128 : 168)
+    const estH = opts.bubbleSize?.height || (opts.compact ? 94 : 108)
+    const gap = 12
+    const overlapsCard = heroX - halfW < opts.avoidRect.right + gap && heroY - estH < opts.avoidRect.bottom + gap
+    if (overlapsCard) {
+      const minSafeY = opts.avoidRect.bottom + gap + estH
+      const maxClearY = opts.hasInteract && Math.abs(interactX - heroX) < (opts.compact ? 140 : 175)
+        ? interactY - 46
+        : bubbleBottom
+      if (minSafeY <= maxClearY && minSafeY <= bubbleBottom) {
+        heroY = minSafeY
+      }
+      else {
+        const rightTargetX = opts.avoidRect.right + gap + halfW
+        const maxX = Math.max(bubblePadX, width - bubblePadX)
+        if (rightTargetX <= maxX) {
+          heroX = rightTargetX
+          bubbleDetached = Math.abs(heroX - rawHx) > halfW * 0.55
+        }
+        else {
+          heroY = clamp(minSafeY, bubbleTop, bubbleBottom)
+          bubbleDetached = true
+        }
+      }
+    }
+  }
+
+  return { interactX, interactY, heroX, heroY, bubbleDetached }
 }
 
 export function layoutWishRibbon(

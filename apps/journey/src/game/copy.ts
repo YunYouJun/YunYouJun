@@ -79,6 +79,7 @@ export const interactables = [
   { id: 'torch', x: stations.torch + 2.43, radius: 1.35, label: '旺一下火炬' },
   { id: 'couplets', x: propsX.couplets - 0.85, radius: 1.45, label: '换一副 AI 春联' },
   { id: 'mailbox', x: stations.envelope, radius: 1.15, label: '晃晃邮筒' },
+  { id: 'gzCockroach', x: propsX.gzCockroach, radius: 0.56, label: '拨开看看晃动的前须' },
   { id: 'wxCheckout', x: propsX.wxCheckout, radius: 0.85, label: '试试微信支付收银台' },
   { id: 'home04', x: propsX.home04, radius: 1.1, label: '看看这间小屋' },
   { id: 'wxIcons', x: propsX.wxIcons, radius: 0.72, label: '翻翻图标库' },
@@ -180,6 +181,10 @@ export const easterEggs: Partial<Record<typeof interactables[number]['id'], East
   firstFlight: { title: '2023.09 · 第一次坐飞机', text: '当年差一点就去开飞机，绕了九年，真正第一次坐上飞机是去杭州出差——座位比当年想的，稍微靠后了一点。' },
   galacean: { title: '蚂蚁周边 · Galacean Engine', text: '参与过 Galacean 框架、Lottie/Spine 插件与书法笔触插件的开发——左上角的题字，正是借这段笔顺回放写下的。' },
   saier: { title: '2023.12–2026 · 云绘 Saier', text: '从像素与笔刷到 Rust + wgpu 与 PixiJS v8，一直想把顺手好玩的数字绘画体验做成自己的画板。', href: 'https://saier.yunle.fun', hrefLabel: '打开云绘 Saier ↗' },
+  gzCockroach: {
+    title: '2024 · 广州初印象 · 广东大蟑螂',
+    text: '刚到广州那会儿第一次见到这么大的蟑螂——平时只露两根老长的前须试探，一惊动居然直接张开翅膀飞起来了！',
+  },
   wxCheckout: { title: '微信周边 · 微信支付收银台改造', text: '来到微信后参与了支付收银台改造，每一次干脆利落的付款成功「叮」声背后都有无数细节。' },
   home04: { title: '04 · 广州 · 商场藏身处', text: '2024 年 5 月。来到另一座海滨城市广州，落地窗外是商场，房间里只有制冷的空调。', href: homeVideoUrl, hrefLabel: '看五个家的 B 站视频 ↗' },
   wxIcons: { title: '微信周边 · 图标库', text: '把散落的业务图标收进统一的图标库，强迫症看了直呼舒爽。' },

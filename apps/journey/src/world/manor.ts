@@ -288,7 +288,7 @@ function feastTable(m: Models, scene: Group) {
   m.batch(lantern)
   const lanternBody = m.ball(lantern, new MeshBasicMaterial({ color: '#ff5a43' }), [0, -0.18, 0], [0.092, 0.082, 0.092])
   lanternBody.userData.keepColor = true
-  const lanternGlow = halo(m, lantern, 0, -0.18, 0.44, '#ff9848')
+  const lanternGlow = halo(m, lantern, 0, -0.18, 0.44, '#ff9848', -0.11)
   lanternGlow.userData.keepColor = true
 
   // Rotating lazy-susan turntable carrying the centerpiece hotpot and 4 New Year dishes.

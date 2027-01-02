@@ -214,7 +214,7 @@ svg {
 .memory {
   margin: clamp(8px, 0.9 * var(--u), 16px) 0 0 0;
   width: fit-content;
-  max-width: min(46vw, 32em);
+  max-width: min(52vw, 36.5em);
   --hud-card-padding: 0.62em 0.98em 0.72em;
   --hud-card-bg: var(--hud-glass);
   --hud-card-shadow: var(--hud-shadow);
@@ -311,9 +311,11 @@ svg {
 
 .memory h2,
 .postcard h2 {
-  font-size: clamp(19px, 1.86 * var(--u), 47px);
+  font-size: clamp(17px, 1.52 * var(--u), 36px);
   font-weight: 650;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  text-wrap: balance;
   white-space: pre-wrap;
   line-height: 1.32;
 }
@@ -356,7 +358,7 @@ svg {
 
 .memory p,
 .postcard p {
-  font-size: clamp(15px, 1.39 * var(--u), 36px);
+  font-size: clamp(14.5px, 1.24 * var(--u), 30px);
   font-weight: 550;
   letter-spacing: 0.03em;
   line-height: 1.58;
@@ -1181,6 +1183,10 @@ dialog::backdrop {
   border-bottom: 1.5px solid #2b6cb038;
   transform: translate(-50%, -5px) rotate(45deg);
   pointer-events: none;
+}
+
+.speech-cloud[data-detached='1'] .speech-cloud__body::after {
+  display: none;
 }
 
 .speech-cloud.form-xiaoyun .speech-cloud__body {
@@ -2054,7 +2060,7 @@ dialog.pause-dialog {
   }
 
   .memory h2 {
-    font-size: 19px;
+    font-size: 17px;
   }
 
   .memory p {

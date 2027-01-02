@@ -364,6 +364,7 @@ test('interactables respond to poke, decay smoothly, auto-stay at 2015, and rese
     [propsX.firstFlight, 'firstFlight', /第一次坐飞机/, undefined],
     [propsX.galacean, 'galacean', /Galacean/, undefined],
     [propsX.saier, 'saier', /Saier/, /saier\.yunle\.fun/],
+    [propsX.gzCockroach, 'gzCockroach', /广东大蟑螂/, undefined],
     [propsX.wxCheckout, 'wxCheckout', /微信支付收银台/, undefined],
     [propsX.home04, 'home04', /商场藏身处/, undefined],
     [propsX.wxIcons, 'wxIcons', /图标库/, undefined],
@@ -404,6 +405,7 @@ test('interactables respond to poke, decay smoothly, auto-stay at 2015, and rese
   assert.ok(joystickItem.x - joystickItem.radius > yunlefunItem.x + yunlefunItem.radius)
   assert.ok(propsX.spine < propsX.firstFlight && propsX.firstFlight < propsX.galacean)
   assert.ok(propsX.couplets < propsX.openArtFork && propsX.openArtFork < propsX.wechatLogo)
+  assert.ok(stations.envelope < propsX.gzCockroach && propsX.gzCockroach < propsX.wxCheckout)
   assert.ok(stations.manor < propsX.diyPc && propsX.diyPc < propsX.littleCloud)
   assert.ok(propsX.scooter < propsX.aiCodexClaude && propsX.aiCodexClaude < propsX.puppy)
   assert.ok(stations.fridge <= propsX.aiGemini && propsX.aiGemini < propsX.akui)
@@ -416,6 +418,19 @@ test('interactables respond to poke, decay smoothly, auto-stay at 2015, and rese
 
   planeGame.visit(propsX.openArtFork)
   assert.notEqual(planeGame.interactable?.id, 'openArtFork')
+
+  const roachSounds: string[] = []
+  const roachGame = new Journey(event => roachSounds.push(event))
+  roachGame.visit(propsX.gzCockroach)
+  assert.equal(roachGame.interactable?.id, 'gzCockroach')
+  assert.equal(roachGame.interactable?.label, '拨开看看晃动的前须')
+  assert.equal(roachGame.interact(), 'gzCockroach')
+  assert.ok(roachSounds.includes('wind'))
+  assert.equal(resolveEggDisplay(roachGame.egg, roachGame.eggId)?.mode, 'card')
+  assert.equal(roachGame.interactable?.label, '再惊动一下广东大蟑螂')
+  roachGame.restart()
+  roachGame.visit(propsX.gzCockroach)
+  assert.equal(roachGame.interactable?.label, '拨开看看晃动的前须')
 
   planeGame.visit(propsX.littleCloud)
   assert.equal(planeGame.interactable?.id, 'littleCloud')

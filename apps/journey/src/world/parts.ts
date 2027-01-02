@@ -95,7 +95,7 @@ export function panel(points: [number, number][], depth: number) {
 }
 
 // Fade to transparent at the rim without a texture or a light on the player.
-export function halo(m: Models, parent: Group, x: number, y: number, radius: number, color = '#ffca4c') {
+export function halo(m: Models, parent: Group, x: number, y: number, radius: number, color = '#ffca4c', z = -0.04) {
   const disc = new RingGeometry(0, radius, 32, 10)
   const pos = disc.attributes.position
   const colours = []
@@ -105,7 +105,7 @@ export function halo(m: Models, parent: Group, x: number, y: number, radius: num
   }
   disc.setAttribute('color', new Float32BufferAttribute(colours, 4))
   const light = new MeshBasicMaterial({ color, transparent: true, vertexColors: true, depthWrite: false })
-  const glow = m.mesh(parent, disc, light, [x, y, -0.04])
+  const glow = m.mesh(parent, disc, light, [x, y, z])
   glow.castShadow = glow.receiveShadow = false
   return glow
 }

@@ -135,6 +135,7 @@ export const propsX = {
   couplets: stations.couplets + 1.65,
   openArtFork: 18.88,
   wechatLogo: 20.22,
+  gzCockroach: 21.88,
   wxCheckout: 22.65,
   wxAward1: 23.62,
   home04: 24.41,

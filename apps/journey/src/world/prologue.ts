@@ -580,7 +580,7 @@ function bedside(m: Models, scene: Group) {
   lamp.userData.keepColor = true
   const shade = new MeshLambertMaterial({ color: '#ffd073', emissive: '#ffad32' })
   m.mesh(lamp, new CylinderGeometry(0.26, 0.44, 0.473, 16), shade, [0, 1.524, 0]).scale.z = 0.68
-  const glow = halo(m, lamp, 0, 1.47, 1.04)
+  const glow = halo(m, lamp, 0, 1.47, 1.04, undefined, -0.32)
   glow.name = 'LampGlow'
   const sign = group(room, 0.52)
   sign.name = 'DecisionSign'
@@ -660,7 +660,7 @@ function hamster(m: Models, scene: Group) {
   m.batch(sun)
   const fire = new MeshLambertMaterial({ color: '#ffcf4a', emissive: '#ff7615', emissiveIntensity: 0.56 })
   m.mesh(sun, new SphereGeometry(0.535, 24, 18), fire, [0, 0, 0], [1, 1, 0.58])
-  const glow = halo(m, orbit, 0, 0, 1.06)
+  const glow = halo(m, orbit, 0, 0, 1.06, undefined, -0.34)
   const motes = group(orbit)
   for (let i = 0; i < 7; i++) {
     const a = i * Math.PI * 2 / 7

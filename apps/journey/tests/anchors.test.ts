@@ -200,6 +200,77 @@ test('layoutScreenPrompts clamps safely, falls back to hero, and separates nearb
   const wishArcStart = layoutWishRibbon({ x: 0, y: 0, visible: false }, 1280, 720, 0)
   const wishArcEnd = layoutWishRibbon({ x: 0, y: 0, visible: false }, 1280, 720, 1)
   assert.ok(wishArcEnd.x > wishArcStart.x)
+
+  // Avoid top-left chapter card: shift vertically when room exists below card.
+  const shiftDown = layoutScreenPrompts(
+    {
+      interact: { x: 820, y: 520, visible: true },
+      hero: { x: 380, y: 260, visible: true },
+      wish: { x: 0, y: 0, visible: false },
+      width: 1280,
+      height: 720,
+    },
+    {
+      hasInteract: true,
+      hasBubble: true,
+      compact: false,
+      avoidRect: { right: 520, bottom: 230 },
+      bubbleSize: { width: 320, height: 100 },
+    },
+  )
+  assert.ok(shiftDown.heroY >= 230 + 12 + 100)
+  assert.equal(shiftDown.bubbleDetached, false)
+
+  // Avoid top-left chapter card: detach right when [E] prompt constrains vertical space (ak-ui 1280x720).
+  const shiftRight = layoutScreenPrompts(
+    {
+      interact: { x: 400, y: 330, visible: true },
+      hero: { x: 380, y: 360, visible: true },
+      wish: { x: 0, y: 0, visible: false },
+      width: 1280,
+      height: 720,
+    },
+    {
+      hasInteract: true,
+      hasBubble: true,
+      compact: false,
+      avoidRect: { right: 520, bottom: 250 },
+      bubbleSize: { width: 320, height: 100 },
+    },
+  )
+  assert.ok(shiftRight.heroX - 160 >= 520 + 12)
+  assert.equal(shiftRight.bubbleDetached, true)
+
+  // Already clear of avoidRect: leave bubble anchored untouched relative to no avoidRect.
+  const baseNoAvoid = layoutScreenPrompts(
+    {
+      interact: { x: 920, y: 420, visible: true },
+      hero: { x: 900, y: 380, visible: true },
+      wish: { x: 0, y: 0, visible: false },
+      width: 1280,
+      height: 720,
+    },
+    { hasInteract: true, hasBubble: true, compact: false },
+  )
+  const clearCard = layoutScreenPrompts(
+    {
+      interact: { x: 920, y: 420, visible: true },
+      hero: { x: 900, y: 380, visible: true },
+      wish: { x: 0, y: 0, visible: false },
+      width: 1280,
+      height: 720,
+    },
+    {
+      hasInteract: true,
+      hasBubble: true,
+      compact: false,
+      avoidRect: { right: 520, bottom: 250 },
+      bubbleSize: { width: 320, height: 100 },
+    },
+  )
+  assert.equal(clearCard.heroX, baseNoAvoid.heroX)
+  assert.equal(clearCard.heroY, baseNoAvoid.heroY)
+  assert.equal(clearCard.bubbleDetached, false)
 })
 
 test('resolveEggDisplay routes short quips to bubble and links, couplets, achievements, divergence, and long text to card', () => {

@@ -861,15 +861,20 @@ export function makeTrail(m: Models, root: Group, art: Art, quality: QualityProf
       pickup(art, item, kind, 1.06)
     }
     const accent = id ? badgeAccents[id] : undefined
-    const glow = new Sprite(new SpriteMaterial({
-      map: art.soft,
-      transparent: true,
-      blending: AdditiveBlending,
-      depthWrite: false,
-      color: accent?.glow ?? '#ff7839',
-    }))
-    glow.scale.set(1.67, 1.67, 1)
+    const glow = new Mesh(
+      new PlaneGeometry(1.67, 1.67),
+      new MeshBasicMaterial({
+        map: art.soft,
+        transparent: true,
+        blending: AdditiveBlending,
+        depthWrite: false,
+        side: DoubleSide,
+        color: accent?.glow ?? '#ff7839',
+      }),
+    )
+    glow.position.z = -0.032
     glow.renderOrder = 1
+    glow.userData.keepColor = true
     item.add(glow)
     const flecks = Array.from({ length: 6 }, (_, j) => {
       const diamond = m.ball(item, accent?.fleck ?? '#fff5a2', [0, 0, 0], [0.016, 0.035, 0.016], true)

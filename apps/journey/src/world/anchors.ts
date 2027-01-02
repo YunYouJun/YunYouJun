@@ -17,6 +17,8 @@ import {
 } from '../game/level'
 
 export {
+  type AvoidRect,
+  type BubbleSize,
   type EggCategory,
   type EggDisplayMeta,
   type EggDisplayMode,
@@ -60,6 +62,7 @@ const trailAnchorOverrides: Partial<Record<InteractableId, readonly [number, num
   mailbox: [1.65, -0.72],
   rebirth: [1.75, -0.72],
   yunTodo: [1.28, -0.6],
+  gzCockroach: [1.18, -0.68],
 }
 
 export function heroHeadWorldAnchor(game: Journey, out: Vector3): Vector3 {

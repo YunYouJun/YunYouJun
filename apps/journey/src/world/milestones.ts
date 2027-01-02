@@ -2,8 +2,9 @@ import type { Group } from 'three'
 import type { Journey } from '../game/journey'
 import type { Models } from './models'
 import type { Art } from './textures'
-import { InstancedMesh, LatheGeometry, MeshBasicMaterial, Object3D, OctahedronGeometry, SplineCurve, TorusGeometry, Vector2 } from 'three'
+import { InstancedMesh, LatheGeometry, MeshBasicMaterial, Object3D, SplineCurve, TorusGeometry, Vector2 } from 'three'
 import { aiCouplets, floorAt, gradHollow, propsX, smooth, start, stations } from '../game/level'
+import { makeAkui } from './akui'
 import { inTrailRange } from './cull'
 import { makeMiniHomes } from './miniHomes'
 import { group } from './models'
@@ -398,40 +399,6 @@ function scooterBay(m: Models, scene: Group) {
   }
 }
 
-function akui(m: Models, scene: Group) {
-  const stand = group(scene, propsX.akui, 0, -0.9)
-  const slate = '#1c2b3a'
-  const cyan = '#2eeaff'
-  m.box(stand, slate, [0.08, 0.186, 0], [0.38, 0.372, 0.32])
-  m.mesh(stand, panel([[-0.35, 0.63], [-0.18, 0.285], [0.23, 0.285], [0.37, 0.63]], 0.37), '#354b60', [0, 0, -0.185])
-  m.box(stand, slate, [0, 0.67, 0], [0.73, 0.096, 0.41])
-  m.box(stand, cyan, [0, 0.723, 0], [0.55, 0.022, 0.32])
-  m.batch(stand)
-  const glow = halo(m, stand, 0, 1.15, 0.71, cyan)
-  const light = new MeshBasicMaterial({ color: cyan })
-  const prism = m.mesh(stand, new OctahedronGeometry(1), light, [0, 1.14, 0], [0.198, 0.316, 0.198])
-  const cage = m.mesh(stand, new OctahedronGeometry(1), new MeshBasicMaterial({ color: '#ddffff', wireframe: true }), [0, 1.14, 0], [0.257, 0.394, 0.257])
-  const bars = [-2, -1, 0, 1, 2].map(i => m.box(stand, light, [0.012 + i * 0.087, 0.468, 0.2], [0.049, 0.1, 0.017]))
-  return (game: Journey, t: number) => {
-    const visible = inTrailRange(game.x, stand.position.x)
-    stand.visible = visible
-    if (!visible && game.time > 0)
-      return
-    const pulse = game.pulse('akui', 1.1)
-    const power = Math.sin(pulse * Math.PI)
-    glow.material.opacity = 0.25 + power * 0.72
-    light.color.set(cyan).multiplyScalar(0.76 + power * 4)
-    glow.position.y = prism.position.y = cage.position.y = 1.2 + 0.056 * Math.sin(t * 2) + power * 1.19
-    const spin = smooth(1 - pulse) * Math.PI * 2
-    prism.rotation.y = t * 0.9 + spin
-    cage.rotation.y = -prism.rotation.y
-    bars.forEach((bar, i) => {
-      bar.scale.y = 0.049 + (0.045 + power * 0.14) * Math.abs(Math.sin(t * 3 + i * 0.91))
-      bar.rotation.z = -0.28 + spin
-    })
-  }
-}
-
 function reunion(m: Models, scene: Group, art: Art) {
   // EVA-inspired "死与新生" monolith: Unit-01 purple/green soft-clay slab,
   // rotating hexagonal amber AT-Field rings, vertical black title plaque, and a green sprout.
@@ -464,7 +431,7 @@ function reunion(m: Models, scene: Group, art: Art) {
   const innerMat = new MeshBasicMaterial({ color: '#ffe07d', transparent: true, opacity: 0.8 })
   const outerHex = m.mesh(field, new TorusGeometry(1.18, 0.048, 6, 6), atMat, [0, 0, 0])
   const innerHex = m.mesh(field, new TorusGeometry(0.84, 0.034, 6, 6), innerMat, [0, 0, 0.06])
-  const coreGlow = halo(m, field, 0, 0, 1.38, '#ff9c38')
+  const coreGlow = halo(m, field, 0, 0, 1.38, '#ff9c38', -0.07)
   const displays = [stations.template, stations.release, stations.fridge].map((x, i) => {
     const sign = group(scene, x + 0.95, floorAt(x + 0.95, 1), -0.76)
     m.box(sign, post, [0, 0.784, 0], [0.114, 1.568, 0.108], 0.024)
@@ -575,7 +542,7 @@ export function makeMilestones(m: Models, scene: Group, art: Art) {
     hospital(m, scene),
     scooterBay(m, scene),
     reunion(m, scene, art),
-    akui(m, scene),
+    makeAkui(m, scene),
     makeMiniHomes(m, scene),
     makeWorkEggs(m, scene, art),
   ]

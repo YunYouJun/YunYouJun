@@ -8,13 +8,14 @@ import { erhuDuration } from '../game/sound'
 import { aiCodexClaude, aiGemini, buildAiGrassCharm } from './aiCharms'
 import { inTrailRange } from './cull'
 import { eggBead as bead, eggCream as cream, glass, eggInk as ink, shinyMaterial, trim, eggTurn as turn, eggWood as wood } from './eggMaterial'
+import { buildGzCockroach } from './gzCockroach'
 import { group } from './models'
 import { halo, panel, starGeometry } from './parts'
 import { elementSculpture } from './workshop'
 import { buildYunLeFunLogo, buildYunPadDiorama } from './yunlefunProps'
 import { buildYunTodoGlassIcon, buildYunTodoStand } from './yuntodoModel'
 
-export { buildAiGrassCharm, buildYunLeFunLogo, buildYunPadDiorama, buildYunTodoGlassIcon, buildYunTodoStand }
+export { buildAiGrassCharm, buildGzCockroach, buildYunLeFunLogo, buildYunPadDiorama, buildYunTodoGlassIcon, buildYunTodoStand }
 
 const jade = '#07c160'
 const ivory = '#f5fff8'
@@ -236,7 +237,7 @@ function galacean(m: Models, root: Group) {
   const tip = new MeshBasicMaterial({ color: '#4cffe1' })
   m.ball(brush, tip, stroke[20].toArray(), [0.058, 0.058, 0.058]).userData.keepColor = true
   trim(brush)
-  const aura = halo(m, tilt, 0, 0, 0.59, '#765cff')
+  const aura = halo(m, tilt, 0, 0, 0.59, '#765cff', -0.6)
   aura.userData.keepColor = true
   return (p: number, t: number) => {
     brush.rotation.y = t * 1.62 + turn * 2 * smooth(1 - p)
@@ -1949,6 +1950,7 @@ export function makeWorkEggs(m: Models, scene: Group, art?: Art): (game: Journey
     ['saier', -0.66, saier],
     ['openArtFork', -0.84, openArtFork],
     ['wechatLogo', -0.72, wechat],
+    ['gzCockroach', -0.68, buildGzCockroach],
     ['wxCheckout', -0.76, checkout],
     ['wxAward1', -0.68, emeraldTrophy(0.32)],
     ['wxAward2', -0.64, emeraldTrophy(-0.26)],
@@ -1973,9 +1975,10 @@ export function makeWorkEggs(m: Models, scene: Group, art?: Art): (game: Journey
       root.visible = visible
       if (!visible && game.time > 0)
         return
+      const duration = key === 'erhu' ? erhuDuration : key === 'gzCockroach' ? 1.8 : 1
       const p = key === 'wxAward1' || key === 'wxAward2' || key === 'wxAward3' || key === 'openArtFork'
         ? 0
-        : game.pulse(key === 'wechatLogo' ? 'mailbox' : key, key === 'erhu' ? erhuDuration : 1)
+        : game.pulse(key === 'wechatLogo' ? 'mailbox' : key, duration)
       const bounce = p * Math.sin((1 - p) * turn * 2)
       root.scale.set(1 - bounce * 0.065, 1 + bounce * 0.135, 1 - bounce * 0.065)
       if (key === 'wxXiaowei')

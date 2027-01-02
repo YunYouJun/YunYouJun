@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ComponentPublicInstance } from 'vue'
 import type { Form } from '../game/journey'
-import type { FrameAnchors } from '../game/screenLayout'
+import type { AvoidRect, FrameAnchors } from '../game/screenLayout'
 import { ref } from 'vue'
 import { layoutScreenPrompts, layoutWishRibbon } from '../game/screenLayout'
 import HudCloseButton from './hud/HudCloseButton.vue'
@@ -45,6 +45,7 @@ const lastAnchors = {
   hx: -999,
   hy: -999,
   hReady: false,
+  hDetached: false,
   wx: -999,
   wy: -999,
   wReady: false,
@@ -84,6 +85,10 @@ function bindSpeechAnchor(el: Element | ComponentPublicInstance | null) {
   if (speechAnchorEl && lastAnchors.hReady) {
     writeTransform(speechAnchorEl, lastAnchors.hx, lastAnchors.hy)
     speechAnchorEl.dataset.ready = '1'
+    if (lastAnchors.hDetached)
+      speechAnchorEl.dataset.detached = '1'
+    else
+      delete speechAnchorEl.dataset.detached
   }
 }
 
@@ -95,7 +100,7 @@ function bindWishAnchor(el: Element | ComponentPublicInstance | null) {
   }
 }
 
-function updateAnchors(anchors: FrameAnchors, wishProgress = props.wishProgress ?? 0) {
+function updateAnchors(anchors: FrameAnchors, wishProgress = props.wishProgress ?? 0, avoidRect?: AvoidRect | null) {
   const hasInteract = props.showWorldInteract
   const hasBubble = props.showSpeechCloud
   const hasWish = props.showWish
@@ -119,15 +124,23 @@ function updateAnchors(anchors: FrameAnchors, wishProgress = props.wishProgress 
     }
     if (lastAnchors.hReady) {
       lastAnchors.hReady = false
-      if (speechAnchorEl)
+      lastAnchors.hDetached = false
+      if (speechAnchorEl) {
         delete speechAnchorEl.dataset.ready
+        delete speechAnchorEl.dataset.detached
+      }
     }
     return
   }
+  const bubbleSize = hasBubble && speechAnchorEl && speechAnchorEl.offsetWidth > 0 && speechAnchorEl.offsetHeight > 0
+    ? { width: speechAnchorEl.offsetWidth, height: speechAnchorEl.offsetHeight }
+    : null
   const laid = layoutScreenPrompts(anchors, {
     hasInteract,
     hasBubble,
     compact: anchors.width <= 720,
+    avoidRect,
+    bubbleSize,
   })
   if (hasInteract) {
     applyAnchorEl(interactAnchorEl, laid.interactX, laid.interactY, true, lastAnchors.ix, lastAnchors.iy, lastAnchors.iReady)
@@ -142,14 +155,24 @@ function updateAnchors(anchors: FrameAnchors, wishProgress = props.wishProgress 
   }
   if (hasBubble) {
     applyAnchorEl(speechAnchorEl, laid.heroX, laid.heroY, true, lastAnchors.hx, lastAnchors.hy, lastAnchors.hReady)
+    if (speechAnchorEl) {
+      if (laid.bubbleDetached)
+        speechAnchorEl.dataset.detached = '1'
+      else
+        delete speechAnchorEl.dataset.detached
+    }
     lastAnchors.hx = laid.heroX
     lastAnchors.hy = laid.heroY
     lastAnchors.hReady = true
+    lastAnchors.hDetached = laid.bubbleDetached
   }
   else {
     lastAnchors.hReady = false
-    if (speechAnchorEl)
+    lastAnchors.hDetached = false
+    if (speechAnchorEl) {
       delete speechAnchorEl.dataset.ready
+      delete speechAnchorEl.dataset.detached
+    }
   }
 }
 

@@ -3,15 +3,18 @@ import { strict as assert } from 'node:assert'
 import { registerHooks } from 'node:module'
 // eslint-disable-next-line test/no-import-node-test -- Match the journey test runner.
 import { test } from 'node:test'
-import { Box3, Group, InstancedMesh, Matrix4, Mesh, PerspectiveCamera, Vector3 } from 'three'
+import { AdditiveBlending, Box3, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, SphereGeometry, Sprite, Texture, Vector3 } from 'three'
 import { Journey } from '../src/game/journey'
-import { meadowTodoSpot, propsX, stations } from '../src/game/level'
+import { meadowTodoSpot, propsX, stars, stations } from '../src/game/level'
+import { buildAkui } from '../src/world/akui'
 import { disposeWorld } from '../src/world/art'
 import { FollowCamera } from '../src/world/camera'
+import { makeHomeInterior } from '../src/world/homeInterior'
 import { Models } from '../src/world/models'
 import { makePrologue } from '../src/world/prologue'
 import { desktopQuality, mobileQuality } from '../src/world/quality'
-import { buildYunLeFunLogo, buildYunTodoStand } from '../src/world/workEggs'
+import { makeTrail } from '../src/world/trail'
+import { buildGzCockroach, buildYunLeFunLogo, buildYunTodoStand } from '../src/world/workEggs'
 
 test('wish flight starts at either stand, leaves a bounded wake and restarts cleanly', async () => {
   const hooks = registerHooks({
@@ -207,4 +210,164 @@ test('buildYunLeFunLogo preserves animated parts after batching, stays compact, 
   update(0, 0, game)
   assert.equal(sparkles.children.every(child => !child.visible), true)
   disposeWorld(root, {} as Art)
+})
+
+test('buildGzCockroach peeks antennae before reveal, flies on poke, perches after, and resets', () => {
+  for (const quality of [desktopQuality, mobileQuality]) {
+    const game = new Journey()
+    game.visit(propsX.gzCockroach)
+    const root = new Group()
+    const models = new Models(quality)
+    const update = buildGzCockroach(models, root)
+    models.batch(root)
+
+    const shelter = root.getObjectByName('GzCockroachShelter')
+    const antennae = root.getObjectByName('GzCockroachAntennae')
+    const body = root.getObjectByName('GzCockroachBody')
+    const wings = root.getObjectByName('GzCockroachWings')
+    const alert = root.getObjectByName('GzCockroachAlert')
+    assert.ok(shelter && antennae && body && wings && alert)
+
+    // Before poking: only shelter + peeking antennae are visible.
+    update(0, 0.5, game)
+    assert.equal(shelter.visible, true)
+    assert.equal(antennae.visible, true)
+    assert.equal(body.visible, false)
+    assert.equal(wings.visible, false)
+    assert.equal(alert.visible, false)
+    const restSize = new Box3().setFromObject(root).getSize(new Vector3())
+    assert.ok(Number.isFinite(restSize.x) && Number.isFinite(restSize.y) && Number.isFinite(restSize.z))
+    assert.ok(restSize.x < 1.3 && restSize.y < 1.4 && restSize.z < 0.9, `rest bounds too large: ${restSize.toArray().join(',')}`)
+
+    // Poke & sample mid-flight (p = 0.5): body, translucent wings, and alert "!" show and lift.
+    assert.equal(game.interact(), 'gzCockroach')
+    update(0.5, 1.2, game)
+    assert.equal(body.visible, true)
+    assert.equal(wings.visible, true)
+    assert.equal(alert.visible, true)
+    root.updateMatrixWorld(true)
+    const midY = body.getWorldPosition(new Vector3()).y
+    assert.ok(midY > 0.65, `expected airborne body y > 0.65, got ${midY}`)
+    const flySize = new Box3().setFromObject(root).getSize(new Vector3())
+    assert.ok(Number.isFinite(flySize.x) && Number.isFinite(flySize.y) && Number.isFinite(flySize.z))
+    assert.ok(flySize.x < 1.5 && flySize.y < 1.75 && flySize.z < 1.1, `flight bounds too large: ${flySize.toArray().join(',')}`)
+
+    // After pulse finishes: roach stays perched on the stone; wings and alert hide.
+    update(0, 3.0, game)
+    assert.equal(body.visible, true)
+    assert.equal(wings.visible, false)
+    assert.equal(alert.visible, false)
+
+    // Restart returns cleanly to hidden peeking state.
+    game.restart()
+    game.visit(propsX.gzCockroach)
+    update(0, 0, game)
+    assert.equal(body.visible, false)
+    assert.equal(wings.visible, false)
+    assert.equal(alert.visible, false)
+    disposeWorld(root, {} as Art)
+  }
+})
+
+test('GitHub achievement medallions keep a coplanar glow strictly behind all medallion parts', () => {
+  const root = new Group()
+  const soft = new Texture()
+  const art = new Proxy({ soft } as Art, { get: (obj, k: keyof Art) => obj[k] ?? new Texture() })
+  makeTrail(new Models(desktopQuality), root, art)
+  for (const star of stars) {
+    const item = root.children.find(
+      child => child instanceof Group
+        && Math.abs(child.position.x - star.x) < 1e-4
+        && Math.abs(child.position.y - star.y) < 1e-4
+        && Math.abs(child.position.z - 0.17) < 1e-4,
+    )
+    assert.ok(item, `expected medallion group for ${star.id}`)
+    const glows = item.children.filter(
+      child => child instanceof Mesh
+        && child.material instanceof MeshBasicMaterial
+        && child.material.map === soft,
+    ) as Mesh[]
+    assert.equal(glows.length, 1, `expected single coplanar glow mesh on ${star.id}`)
+    const [glow] = glows
+    assert.equal(glow instanceof Sprite, false)
+    assert.ok(glow.position.z < -0.025, `expected glow behind backRing on ${star.id}, got z=${glow.position.z}`)
+    assert.equal(glow.userData.keepColor, true)
+    assert.equal((glow.material as MeshBasicMaterial).depthWrite, false)
+  }
+  disposeWorld(root, {} as Art)
+})
+
+test('buildAkui keeps Arknights tactical HUD parts, rear halo clearance, and compact bounds across poke', () => {
+  for (const quality of [desktopQuality, mobileQuality]) {
+    const game = new Journey()
+    game.visit(propsX.akui)
+    const root = new Group()
+    const animate = buildAkui(new Models(quality), root)
+
+    const base = root.getObjectByName('AkuiBase')
+    const bars = root.getObjectByName('AkuiBars')
+    const hudFrame = root.getObjectByName('AkuiHudFrame')
+    const core = root.getObjectByName('AkuiCore')
+    const scanline = root.getObjectByName('AkuiScanline')
+    const glow = root.getObjectByName('AkuiGlow')
+    assert.ok(base && bars && hudFrame && core && scanline && glow)
+    assert.ok(glow.position.z <= -0.34, `expected AkuiGlow strictly behind core, got z=${glow.position.z}`)
+    assert.equal(glow.userData.keepColor, true)
+
+    animate(0, 0, game)
+    const solidBounds = new Box3()
+    for (const child of root.children) {
+      if (child !== glow)
+        solidBounds.expandByObject(child)
+    }
+    const restSize = solidBounds.getSize(new Vector3())
+    assert.ok(Number.isFinite(restSize.x) && Number.isFinite(restSize.y) && Number.isFinite(restSize.z))
+    assert.ok(restSize.x < 1.0 && restSize.y < 1.75 && restSize.z < 0.65, `rest solid bounds too large: ${restSize.toArray().join(',')}`)
+    const restCoreY = core.position.y
+    const restCornerX = Math.abs(hudFrame.children[0].position.x)
+
+    animate(0.5, 0.8, game)
+    assert.ok(core.position.y > restCoreY + 0.18, 'core must hover higher on poke')
+    assert.ok(Math.abs(hudFrame.children[0].position.x) > restCornerX + 0.04, 'HUD brackets must expand outward on poke')
+    const pokeBounds = new Box3()
+    for (const child of root.children) {
+      if (child !== glow)
+        pokeBounds.expandByObject(child)
+    }
+    const pokeSize = pokeBounds.getSize(new Vector3())
+    assert.ok(pokeSize.y < 2.05, `poke solid bounds too tall: ${pokeSize.y}`)
+
+    animate(0, 0, game)
+    assert.ok(Math.abs(core.position.y - restCoreY) < 1e-4)
+    assert.ok(Math.abs(Math.abs(hudFrame.children[0].position.x) - restCornerX) < 1e-4)
+    disposeWorld(root, {} as Art)
+  }
+})
+
+test('prologue LampGlow sits behind lampshade and homeInterior uses volumetric lamp light spheres', () => {
+  const prologueRoot = new Group()
+  makePrologue(new Models(desktopQuality), prologueRoot)
+  const lampGlow = prologueRoot.getObjectByName('LampGlow')
+  assert.ok(lampGlow && lampGlow.position.z <= -0.3, `expected LampGlow z <= -0.3, got ${lampGlow?.position.z}`)
+  disposeWorld(prologueRoot, {} as Art)
+
+  const homeRoot = new Group()
+  makeHomeInterior(new Models(desktopQuality), homeRoot)
+  const lampSpheres: Mesh[] = []
+  homeRoot.traverse((child) => {
+    if (
+      child instanceof Mesh
+      && child.geometry instanceof SphereGeometry
+      && child.material instanceof MeshBasicMaterial
+      && child.material.blending === AdditiveBlending
+    ) {
+      lampSpheres.push(child)
+    }
+  })
+  assert.equal(lampSpheres.length, 2, 'expected two volumetric lamp glow spheres in homeInterior')
+  for (const sphere of lampSpheres) {
+    assert.equal(sphere.userData.keepColor, true)
+    assert.equal((sphere.material as MeshBasicMaterial).depthWrite, false)
+  }
+  disposeWorld(homeRoot, {} as Art)
 })

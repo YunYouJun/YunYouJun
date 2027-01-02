@@ -394,7 +394,7 @@ export function birth1997(m: Models, scene: Group) {
     const angle = 0.9 + k * 0.097
     m.mesh(comet, new CylinderGeometry(0, 0.092, length, 7), k > 0 ? ice : gold, [-length * Math.sin(angle) / 2, length * Math.cos(angle) / 2, -0.059]).rotation.z = angle
   }
-  const aura = halo(m, comet, 0, 0, 0.47, '#6fffff')
+  const aura = halo(m, comet, 0, 0, 0.47, '#6fffff', -0.17)
   aura.material.opacity = 0.74
   for (let i = 0; i < 13; i++) {
     const spark = m.mesh(comet, star, i % 2 ? ice : gold, [-0.18 - i * 0.126, 0.133 + i * 0.102 + 0.19 * Math.sin(i * 4), 0.06])

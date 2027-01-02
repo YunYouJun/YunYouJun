@@ -33,8 +33,7 @@ function theatre(m: Models, scene: Group, art: Art, quality: QualityProfile = de
   m.box(stage, gold, [0, 2.39, 0.16], [0.94, 0.94, 0.119], 0.071)
   m.batch(stage)
   const crest = emblem(m, stage, art.novel, 2.39, 0.23, 0.86, quality.alphaToCoverage)
-  const glow = halo(m, stage, 0, 2.39, 1.35, '#ffe38f')
-  glow.position.z = 0.09
+  const glow = halo(m, stage, 0, 2.39, 1.35, '#ffe38f', -0.15)
   const arrowGeo = roundedArrow({
     left: -0.32,
     neck: 0.05,
