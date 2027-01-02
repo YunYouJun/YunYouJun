@@ -76,6 +76,7 @@ const previewStops = new Map([
   ['hamster', stations.hamster + 0.55],
   ['tatami', propsX.tatami - 0.65],
   ['elementpr', propsX.elementPr - 0.1],
+  ['hotpot', propsX.hotpot - 0.4],
   ['yunlefun', propsX.yunlefun - 0.78],
   ['gap', gradHollow.left - 0.35],
   ['fan', storyStops.fan],

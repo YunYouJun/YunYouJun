@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert'
 import { registerHooks } from 'node:module'
 // eslint-disable-next-line test/no-import-node-test -- Match the journey test runner.
 import { test } from 'node:test'
-import { AdditiveBlending, Box3, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, SphereGeometry, Sprite, Texture, Triangle, Vector3 } from 'three'
+import { AdditiveBlending, Box3, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, SphereGeometry, Sprite, Texture, Triangle, Vector3 } from 'three'
 import { Journey } from '../src/game/journey'
 import { meadowTodoSpot, propsX, stars, stations } from '../src/game/level'
 import { buildAkui } from '../src/world/akui'
@@ -14,7 +14,7 @@ import { Models } from '../src/world/models'
 import { makePrologue } from '../src/world/prologue'
 import { desktopQuality, mobileQuality } from '../src/world/quality'
 import { makeTrail } from '../src/world/trail'
-import { buildGzCockroach, buildWatermelonPlatter, buildYunLeFunLogo, buildYunTodoStand } from '../src/world/workEggs'
+import { buildGzCockroach, buildHotpot, buildWatermelonPlatter, buildYunLeFunLogo, buildYunTodoStand } from '../src/world/workEggs'
 
 test('wish flight starts at either stand, leaves a bounded wake and restarts cleanly', async () => {
   const hooks = registerHooks({
@@ -488,6 +488,324 @@ test('buildWatermelonPlatter builds disjoint outward-wound layers with no coplan
       && Number.isFinite(batchedPos.getZ(i)),
       'non-finite vertex in batched watermelon geometry',
     )
+  }
+  disposeWorld(root, {} as Art)
+})
+
+test('buildHotpot builds visible disjoint yin-yang broths, clean tableware, monotonic steam, and lifts chopsticks', () => {
+  type Pt2 = [number, number]
+  const cross2 = (o: Pt2, a: Pt2, b: Pt2) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+  const clipPolyByEdge = (poly: Pt2[], a: Pt2, b: Pt2): Pt2[] => {
+    const out: Pt2[] = []
+    for (let i = 0; i < poly.length; i++) {
+      const curr = poly[i]
+      const prev = poly[(i + poly.length - 1) % poly.length]
+      const dc = cross2(a, b, curr)
+      const dp = cross2(a, b, prev)
+      if (dc >= -1e-9) {
+        if (dp < -1e-9) {
+          const t = dp / (dp - dc)
+          out.push([prev[0] + t * (curr[0] - prev[0]), prev[1] + t * (curr[1] - prev[1])])
+        }
+        out.push(curr)
+      }
+      else if (dp >= -1e-9) {
+        const t = dp / (dp - dc)
+        out.push([prev[0] + t * (curr[0] - prev[0]), prev[1] + t * (curr[1] - prev[1])])
+      }
+    }
+    return out
+  }
+  const polyArea = (poly: Pt2[]) => {
+    let sum = 0
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i]
+      const b = poly[(i + 1) % poly.length]
+      sum += a[0] * b[1] - b[0] * a[1]
+    }
+    return Math.abs(sum) * 0.5
+  }
+  const ensureCCW = (tri: Pt2[]): Pt2[] => cross2(tri[0], tri[1], tri[2]) < 0 ? [tri[0], tri[2], tri[1]] : tri
+  const triOverlapArea = (a: [Pt2, Pt2, Pt2], b: [Pt2, Pt2, Pt2]): number => {
+    let poly: Pt2[] = ensureCCW(a)
+    const clip = ensureCCW(b)
+    for (let i = 0; i < 3; i++) {
+      poly = clipPolyByEdge(poly, clip[i], clip[(i + 1) % 3])
+      if (poly.length < 3)
+        return 0
+    }
+    return polyArea(poly)
+  }
+  const projectTri2D = (tri: Triangle, normal: Vector3): [Pt2, Pt2, Pt2] => {
+    const ax = Math.abs(normal.x)
+    const ay = Math.abs(normal.y)
+    const az = Math.abs(normal.z)
+    const pick = (v: Vector3): Pt2 => (ax >= ay && ax >= az) ? [v.y, v.z] : (ay >= az ? [v.x, v.z] : [v.x, v.y])
+    return [pick(tri.a), pick(tri.b), pick(tri.c)]
+  }
+  const countCoplanarOverlaps = (aTris: { tri: Triangle, normal: Vector3, d: number, min: Vector3, max: Vector3 }[], bTris: { tri: Triangle, normal: Vector3, d: number, min: Vector3, max: Vector3 }[]) => {
+    let hits = 0
+    const eps = 1e-4
+    for (const t1 of aTris) {
+      for (const t2 of bTris) {
+        if (Math.abs(t1.normal.dot(t2.normal)) < 0.995)
+          continue
+        if (Math.abs(t1.d - (t1.normal.dot(t2.normal) > 0 ? t2.d : -t2.d)) > 1e-3)
+          continue
+        const ax = Math.abs(t1.normal.x)
+        const ay = Math.abs(t1.normal.y)
+        const az = Math.abs(t1.normal.z)
+        const skipX = ax >= ay && ax >= az
+        const skipY = !skipX && ay >= az
+        const skipZ = !skipX && !skipY
+        if (!skipX && (t1.max.x <= t2.min.x + eps || t2.max.x <= t1.min.x + eps))
+          continue
+        if (!skipY && (t1.max.y <= t2.min.y + eps || t2.max.y <= t1.min.y + eps))
+          continue
+        if (!skipZ && (t1.max.z <= t2.min.z + eps || t2.max.z <= t1.min.z + eps))
+          continue
+        if (triOverlapArea(projectTri2D(t1.tri, t1.normal), projectTri2D(t2.tri, t1.normal)) > 1e-7)
+          hits++
+      }
+    }
+    return hits
+  }
+
+  for (const quality of [desktopQuality, mobileQuality]) {
+    const game = new Journey()
+    game.visit(propsX.hotpot)
+    const root = new Group()
+    const models = new Models(quality)
+    const update = buildHotpot(models, root)
+    models.batch(root)
+
+    const table = root.getObjectByName('HotpotTable')
+    const deck = root.getObjectByName('HotpotDeck')
+    const stove = root.getObjectByName('HotpotStove')
+    const burner = root.getObjectByName('HotpotBurner')
+    const pot = root.getObjectByName('HotpotPot')
+    const redBroth = root.getObjectByName('HotpotRedBroth')
+    const whiteBroth = root.getObjectByName('HotpotWhiteBroth')
+    const divider = root.getObjectByName('HotpotDivider')
+    const ingredients = root.getObjectByName('HotpotIngredients')
+    const chopsticks = root.getObjectByName('HotpotChopsticks')
+    const morsel = root.getObjectByName('HotpotMorsel')
+    const sparkles = root.getObjectByName('HotpotSparkles')
+    const steam = root.getObjectByName('HotpotSteam')
+    const glow = root.getObjectByName('HotpotGlow')
+    assert.ok(table && deck && stove && burner && pot && redBroth && whiteBroth && divider && ingredients && chopsticks && morsel && sparkles && steam && glow)
+    assert.ok(glow.position.z <= -0.4, `expected HotpotGlow z <= -0.4, got ${glow.position.z}`)
+    assert.equal(glow.userData.keepColor, true)
+    assert.ok(redBroth instanceof Mesh && whiteBroth instanceof Mesh)
+
+    // Verify finite vertices, upward deck-local top normals, and exact 2D disjointness of broths.
+    root.updateMatrixWorld(true)
+    const extractMeshTris = (mesh: Mesh, offsetX = 0, useLocalToDeck = false) => {
+      const geo = mesh.geometry
+      const pos = geo.attributes.position
+      const index = geo.index
+      const count = index ? index.count / 3 : pos.count / 3
+      const shift = new Matrix4().makeTranslation(offsetX, 0, 0)
+      const mat = useLocalToDeck ? new Matrix4().multiplyMatrices(shift, mesh.matrix) : new Matrix4().multiplyMatrices(shift, mesh.matrixWorld)
+      const list: { tri: Triangle, normal: Vector3, d: number, min: Vector3, max: Vector3 }[] = []
+      let topCount = 0
+      for (let i = 0; i < count; i++) {
+        const i0 = index ? index.getX(i * 3) : i * 3
+        const i1 = index ? index.getX(i * 3 + 1) : i * 3 + 1
+        const i2 = index ? index.getX(i * 3 + 2) : i * 3 + 2
+        const a = new Vector3().fromBufferAttribute(pos, i0).applyMatrix4(mat)
+        const b = new Vector3().fromBufferAttribute(pos, i1).applyMatrix4(mat)
+        const c = new Vector3().fromBufferAttribute(pos, i2).applyMatrix4(mat)
+        for (const v of [a, b, c])
+          assert.ok(Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z), 'non-finite vertex')
+        const tri = new Triangle(a, b, c)
+        const normal = new Vector3()
+        tri.getNormal(normal)
+        if (normal.lengthSq() < 1e-10)
+          continue
+        if (useLocalToDeck && Math.abs(a.y - 0.182) < 1e-3 && Math.abs(b.y - 0.182) < 1e-3 && Math.abs(c.y - 0.182) < 1e-3) {
+          assert.ok(normal.y > 0.9, `expected upward local top normal on ${mesh.name}, got ${normal.y}`)
+          topCount++
+        }
+        const min = a.clone().min(b).min(c)
+        const max = a.clone().max(b).max(c)
+        list.push({ tri, normal, d: normal.dot(a), min, max })
+      }
+      if (useLocalToDeck)
+        assert.ok(topCount > 0, `expected top triangles on ${mesh.name}`)
+      return list
+    }
+
+    const redLocal = extractMeshTris(redBroth, 0, true)
+    const whiteLocal = extractMeshTris(whiteBroth, 0, true)
+    assert.equal(countCoplanarOverlaps(redLocal, whiteLocal), 0, 'broths must not overlap at dx=0')
+
+    // Self-check in the same deck-local horizontal coordinate system: +0.009 shift MUST trigger overlap detection.
+    const redShiftedLocal = extractMeshTris(redBroth, 0.009, true)
+    assert.ok(countCoplanarOverlaps(redShiftedLocal, whiteLocal) > 0, 'overlap detector must catch 0.009 deck-local shift')
+
+    // Verify deck tabletop bowls have zero differently colored coplanar upward cap overlaps.
+    const deckTableGroup = deck.children[0]
+    const deckTableMesh = deckTableGroup?.children.find(child => child instanceof Mesh) as Mesh | undefined
+    assert.ok(deckTableMesh, 'expected batched deck table mesh')
+    const colAttr = deckTableMesh.geometry.attributes.color
+    const posAttr = deckTableMesh.geometry.attributes.position
+    const upCapTris: { tri: Triangle, normal: Vector3, d: number, min: Vector3, max: Vector3, colorKey: string }[] = []
+    for (let i = 0; i < posAttr.count; i += 3) {
+      const a = new Vector3().fromBufferAttribute(posAttr, i)
+      const b = new Vector3().fromBufferAttribute(posAttr, i + 1)
+      const c = new Vector3().fromBufferAttribute(posAttr, i + 2)
+      const tri = new Triangle(a, b, c)
+      const normal = new Vector3()
+      tri.getNormal(normal)
+      if (normal.y < 0.99)
+        continue
+      const colorKey = `${colAttr.getX(i).toFixed(3)},${colAttr.getY(i).toFixed(3)},${colAttr.getZ(i).toFixed(3)}`
+      upCapTris.push({ tri, normal, d: normal.dot(a), min: a.clone().min(b).min(c), max: a.clone().max(b).max(c), colorKey })
+    }
+    for (let i = 0; i < upCapTris.length; i++) {
+      for (let j = i + 1; j < upCapTris.length; j++) {
+        if (upCapTris[i].colorKey === upCapTris[j].colorKey)
+          continue
+        assert.equal(countCoplanarOverlaps([upCapTris[i]], [upCapTris[j]]), 0, 'coplanar differently colored upward cap overlap in HotpotDeck')
+      }
+    }
+
+    // Raycast along the production trail camera viewing pitch (0.081 rad downward from +Z):
+    // BOTH red and white broths must be visibly hit at rest (t=0).
+    update(0, 0, game)
+    root.updateMatrixWorld(true)
+    const dir = new Vector3(0, -Math.sin(0.081), -Math.cos(0.081)).normalize()
+    const raycaster = new Raycaster()
+    const solidTargets: Mesh[] = []
+    root.traverse((obj) => {
+      if (obj instanceof Mesh && obj !== glow && !steam.children.includes(obj) && obj.visible)
+        solidTargets.push(obj)
+    })
+    let redHits = 0
+    let whiteHits = 0
+    for (let ix = -28; ix <= 28; ix++) {
+      for (let iy = -18; iy <= 18; iy++) {
+        const target = new Vector3(ix * 0.011, 0.56 + iy * 0.014, 0)
+        const origin = target.clone().addScaledVector(dir, -4)
+        raycaster.set(origin, dir)
+        const hits = raycaster.intersectObjects(solidTargets, false)
+        if (hits[0]?.object === redBroth)
+          redHits++
+        else if (hits[0]?.object === whiteBroth)
+          whiteHits++
+      }
+    }
+    assert.ok(redHits > 5, `expected trail camera rays to hit red broth, got ${redHits}`)
+    assert.ok(whiteHits > 5, `expected trail camera rays to hit white broth, got ${whiteHits}`)
+
+    // Compact finite bounds at rest and peak poke.
+    const solidBounds = () => {
+      const box = new Box3()
+      for (const child of root.children) {
+        if (child !== glow)
+          box.expandByObject(child)
+      }
+      return box.getSize(new Vector3())
+    }
+
+    update(0, 0.5, game)
+    assert.equal(morsel.visible, false)
+    assert.equal(sparkles.visible, false)
+    const restChopY = chopsticks.position.y
+    const restSize = solidBounds()
+    assert.ok(restSize.x < 1.15 && restSize.y < 1.55 && restSize.z < 1.05, `rest bounds too large: ${restSize.toArray().join(',')}`)
+
+    update(0.5, 1.2, game)
+    assert.equal(morsel.visible, true)
+    assert.equal(sparkles.visible, true)
+    assert.ok(chopsticks.position.y > restChopY + 0.35, `expected chopsticks lifted on poke, got ${chopsticks.position.y}`)
+    const pokeSize = solidBounds()
+    assert.ok(pokeSize.x < 1.15 && pokeSize.y < 1.55 && pokeSize.z < 1.05, `poke bounds too large: ${pokeSize.toArray().join(',')}`)
+
+    // Monotonic ingredient-side & divider-clearance check in deck-local space.
+    const downRay = new Raycaster()
+    const downDir = new Vector3(0, -1, 0).applyQuaternion(deck.quaternion).normalize()
+    const potTargets: Mesh[] = [redBroth, whiteBroth, divider as Mesh]
+    for (const child of ingredients.children) {
+      const expectRed = child.name.startsWith('HotpotRed_')
+      const expectWhite = child.name.startsWith('HotpotWhite_')
+      assert.ok(expectRed || expectWhite, `ingredient ${child.name} must indicate broth side`)
+      const targetMesh = child instanceof Mesh ? child : (child.children[0] as Mesh)
+      const gPos = targetMesh.geometry.attributes.position
+      for (let i = 0; i < gPos.count; i++) {
+        const wPt = new Vector3().fromBufferAttribute(gPos, i).applyMatrix4(targetMesh.matrixWorld)
+        const origin = wPt.clone().addScaledVector(downDir, -0.35)
+        downRay.set(origin, downDir)
+        const downHits = downRay.intersectObjects(potTargets, false)
+        const hitName = downHits[0]?.object.name
+        assert.ok(hitName, `${child.name} vertex ${i} missed pot`)
+        assert.notEqual(hitName, 'HotpotDivider', `${child.name} vertex ${i} overlaps HotpotDivider`)
+        if (expectRed)
+          assert.equal(hitName, 'HotpotRedBroth', `${child.name} vertex ${i} landed on ${hitName}`)
+        else
+          assert.equal(hitName, 'HotpotWhiteBroth', `${child.name} vertex ${i} landed on ${hitName}`)
+      }
+    }
+
+    // Monotonic steam phase test across initial poke AND repeated poke mid-pulse with real game.time progression.
+    game.time = 20.0
+    update(0, 20.0, game)
+    const ys0 = steam.children.map(puff => puff.position.y)
+    game.time = 20.1
+    update(0.93, 20.1, game)
+    const ys1 = steam.children.map(puff => puff.position.y)
+    game.time = 20.2
+    update(0.86, 20.2, game)
+    const ys2 = steam.children.map(puff => puff.position.y)
+    game.time = 20.5
+    update(0.5, 20.5, game)
+    const ysMid = steam.children.map(puff => puff.position.y)
+    game.time = 20.55
+    update(0.99, 20.55, game)
+    const ysRepeat = steam.children.map(puff => puff.position.y)
+    game.time = 20.65
+    update(0.92, 20.65, game)
+    const ysAfter = steam.children.map(puff => puff.position.y)
+    for (let i = 0; i < ys0.length; i++) {
+      if (ys1[i] > ys0[i] - 0.3)
+        assert.ok(ys1[i] > ys0[i], `steam puff ${i} moved backward at poke start: ${ys0[i]} -> ${ys1[i]}`)
+      if (ys2[i] > ys1[i] - 0.3)
+        assert.ok(ys2[i] > ys1[i], `steam puff ${i} moved backward during poke: ${ys1[i]} -> ${ys2[i]}`)
+      if (ysRepeat[i] > ysMid[i] - 0.3)
+        assert.ok(ysRepeat[i] > ysMid[i], `steam puff ${i} jumped downward on repeated poke: ${ysMid[i]} -> ${ysRepeat[i]}`)
+      if (ysAfter[i] > ysRepeat[i] - 0.3)
+        assert.ok(ysAfter[i] > ysRepeat[i], `steam puff ${i} moved backward after repeated poke: ${ysRepeat[i]} -> ${ysAfter[i]}`)
+    }
+
+    game.time = 22.0
+    update(0, 22.0, game)
+    assert.equal(morsel.visible, false)
+    assert.equal(sparkles.visible, false)
+    assert.equal(chopsticks.position.y, restChopY)
+    disposeWorld(root, {} as Art)
+  }
+})
+
+test('foxtails beside stations.launch clear the raised cliff wall across wind sway', () => {
+  const root = new Group()
+  const update = makePrologue(new Models(desktopQuality), root)
+  const game = new Journey()
+  game.visit(propsX.foxtail)
+  const launchTufts = root.children.filter(child => child.position.x > propsX.hotpot && child.position.x < stations.launch)
+  assert.equal(launchTufts.length, 2, 'expected two foxtail tufts between hotpot and launch')
+  for (const t of [0, 0.5, 1.0, 1.5, 2.0, 2.5]) {
+    game.time = t
+    update(game, t)
+    root.updateMatrixWorld(true)
+    for (const tuft of launchTufts) {
+      const box = new Box3()
+      for (const child of tuft.children) {
+        if ((child instanceof Mesh && !(child instanceof InstancedMesh)) || child instanceof Group)
+          box.expandByObject(child)
+      }
+      assert.ok(box.max.x < stations.launch, `foxtail at x=${tuft.position.x} clipped launch cliff at t=${t}: max.x=${box.max.x}`)
+    }
   }
   disposeWorld(root, {} as Art)
 })

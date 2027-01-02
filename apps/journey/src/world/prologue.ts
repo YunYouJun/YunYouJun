@@ -981,7 +981,7 @@ function foxtail(m: Models, scene: Group, x: number, y: number, size: number) {
   const root = group(scene, x, y, -0.61)
   const tuft = group(root)
   tuft.scale.setScalar(size)
-  if (x > gradHollow.right - 0.36)
+  if (x > gradHollow.right - 0.36 || (x > propsX.hotpot && x < stations.launch))
     tuft.rotation.y = Math.PI
   const head = new SphereGeometry(1, 7, 6)
   const bristle = new CylinderGeometry(0, 0.019, 0.084, 4)
@@ -1083,7 +1083,7 @@ export function makePrologue(m: Models, scene: Group) {
     foxtail(m, scene, -92.2, 0, 0.69),
     foxtail(m, scene, -91.91, 0, 0.5),
     foxtail(m, scene, propsX.foxtail, 0, 1),
-    foxtail(m, scene, -89.6, 0, 0.63),
+    foxtail(m, scene, -89.26, 0, 0.55),
     foxtail(m, scene, -80.58, gradHollow.y - 0.24, 0.53),
     foxtail(m, scene, -79.88, gradHollow.y - 0.24, 0.48),
   ]

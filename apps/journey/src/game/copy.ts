@@ -25,6 +25,7 @@ export const homeVideoUrl = 'https://www.bilibili.com/video/BV1d4Uaz9ELG/'
 export const normalPuppyUrl = 'https://www.normalpuppy.com/squishy/'
 export const elementPrUrl = 'https://github.com/ElemeFE/element/pull/9993'
 export const yunlefunUrl = 'https://yunle.fun'
+export const hotpotPostUrl = 'https://www.yunyoujun.cn/posts/eat-hot-pot-together/'
 export const decisionStayedText = '我写下了好几个「舍不得」，最后和老爸商量好了，不去了。'
 
 export const interactables = [
@@ -44,7 +45,8 @@ export const interactables = [
   { id: 'hamster', x: propsX.hamster, radius: 1.15, label: '给仓鼠加速' },
   { id: 'tatami', x: propsX.tatami, radius: 0.85, label: '转一圈四叠半' },
   { id: 'elementPr', x: propsX.elementPr, radius: 1.25, label: '修复色卡响应式布局' },
-  { id: 'foxtail', x: propsX.foxtail, radius: 0.72, label: '拂过狗尾巴草' },
+  { id: 'hotpot', x: propsX.hotpot, radius: 0.48, label: '一起吃火锅吧' },
+  { id: 'foxtail', x: propsX.foxtail, radius: 0.42, label: '拂过狗尾巴草' },
   { id: 'yunlefun', x: propsX.yunlefun, radius: 0.85, label: '点亮云乐坊 · yunle.fun' },
   { id: 'joystick', x: stations.joystick + 1.33, radius: 1.9, label: '拨动摇杆' },
   { id: 'graduate', x: stations.graduate + 1.65, radius: 1.6, label: '展开通知书' },
@@ -147,6 +149,12 @@ export const easterEggs: Partial<Record<typeof interactables[number]['id'], East
   phpVue: { title: '大二大三 · PHP & Vue', text: '写过 PHP，也一头扎进了 Vue 的世界——也是这个时候，喜欢上了所见即所得的前端开发。' },
   tatami: { title: '大四彩蛋 · 四叠半神话大系', text: '「根本不存在什么玫瑰色的校园生活。为什么？因为这个世界根本不是玫瑰色的，而是由各种杂乱的颜色混在一起的。」' },
   elementPr: { title: '2018.03 · 第一个 Element PR (#9993)', text: '给 Vue 2 的 Element 提了「Color: fix demo-color-box in docs respnsive layout」，合并那天，开源之旅正式启程。', href: elementPrUrl, hrefLabel: '查看 PR #9993 ↗' },
+  hotpot: {
+    title: '2018.03 · 大家一起吃火锅吧',
+    text: '一战复试线差了一分，像麦兜念叨着今天麻辣、明天猪骨头火锅那样——也许成不了什么社会栋梁，只愿想吃火锅的时候，还能和重要的人围坐一桌，认真又随意地过好每一天。',
+    href: hotpotPostUrl,
+    hrefLabel: '阅读《大家一起吃火锅吧》 ↗',
+  },
   foxtail: { title: '2018 · 狗尾巴草', text: '在家的那一年，总爱路过随风摇晃的狗尾巴草。风吹弯了草穗，明天还是会重新抬起头。' },
   yunlefun: {
     title: '2018 · 云乐坊 YunLeFun',

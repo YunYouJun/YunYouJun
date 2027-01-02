@@ -347,6 +347,7 @@ test('interactables respond to poke, decay smoothly, auto-stay at 2015, and rese
     [propsX.phpVue, 'phpVue', /PHP & Vue/, undefined],
     [propsX.foxtail, 'foxtail', /狗尾巴草/, undefined],
     [propsX.yunlefun, 'yunlefun', /云乐坊/, /https:\/\/yunle\.fun/],
+    [propsX.hotpot, 'hotpot', /吃火锅/, /eat-hot-pot-together/],
     [propsX.sponsors, 'sponsors', /冰镇西瓜/, /sponsors\.yunyoujun\.cn/],
     [propsX.fishing, 'fishing', /give-me-money/, undefined],
     [stations.mirai + 2.38, 'bot', /el-bot/, [/YunYouJun\/mirai-ts/, /YunYouJun\/el-bot/]],
@@ -396,13 +397,35 @@ test('interactables respond to poke, decay smoothly, auto-stay at 2015, and rese
   assert.equal(game.interact(), 'wxXiaowei')
   assert.ok(game.pulse('wxXiaowei', 1) > 0)
 
+  assert.ok(stations.elementPr < propsX.hotpot && propsX.hotpot < propsX.foxtail && propsX.foxtail < stations.launch)
   assert.ok(stations.launch < propsX.yunlefun && propsX.yunlefun < stations.joystick)
+  assert.equal(floorAt(propsX.hotpot, 1), 0)
   assert.equal(floorAt(propsX.yunlefun, 1), 0.88)
   const foxtailItem = interactables.find(item => item.id === 'foxtail')!
   const yunlefunItem = interactables.find(item => item.id === 'yunlefun')!
   const joystickItem = interactables.find(item => item.id === 'joystick')!
   assert.ok(yunlefunItem.x - yunlefunItem.radius > foxtailItem.x + foxtailItem.radius)
   assert.ok(joystickItem.x - joystickItem.radius > yunlefunItem.x + yunlefunItem.radius)
+  const hotpotGame = new Journey()
+  for (const [id, x] of [
+    ['elementPr', propsX.elementPr],
+    ['elementPr', propsX.elementPr - 0.94],
+    ['hotpot', propsX.hotpot],
+    ['hotpot', propsX.hotpot - 0.4],
+    ['foxtail', propsX.foxtail],
+    ['yunlefun', propsX.yunlefun],
+  ] as const) {
+    hotpotGame.visit(x)
+    assert.equal(hotpotGame.interactable?.id, id)
+  }
+  hotpotGame.visit(propsX.hotpot)
+  assert.equal(memories[hotpotGame.chapter].x, stations.elementPr)
+  assert.equal(hotpotGame.interact(), 'hotpot')
+  assert.deepEqual(resolveEggDisplay(hotpotGame.egg, hotpotGame.eggId), {
+    mode: 'card',
+    category: 'story',
+    stamp: '云游明信片',
+  })
   assert.ok(propsX.spine < propsX.firstFlight && propsX.firstFlight < propsX.galacean)
   assert.ok(propsX.couplets < propsX.openArtFork && propsX.openArtFork < propsX.wechatLogo)
   assert.ok(stations.envelope < propsX.gzCockroach && propsX.gzCockroach < propsX.wxCheckout)

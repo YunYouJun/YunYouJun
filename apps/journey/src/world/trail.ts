@@ -767,6 +767,7 @@ export function makeTrail(m: Models, root: Group, art: Art, quality: QualityProf
   const projects = makeProjects(m, root, art, quality)
   const contacts = [
     [propsX.hamster, -0.8, 1.58],
+    [propsX.hotpot, -0.66, 0.96],
     [propsX.electricFan, -0.56, 1.48],
     [stations.kitchen - 0.44, -0.68, 1.12],
     [stations.kitchen + 0.53, -0.69, 1.22],

@@ -9,6 +9,7 @@ import { aiCodexClaude, aiGemini, buildAiGrassCharm } from './aiCharms'
 import { inTrailRange } from './cull'
 import { eggBead as bead, eggCream as cream, glass, eggInk as ink, shinyMaterial, trim, eggTurn as turn, eggWood as wood } from './eggMaterial'
 import { buildGzCockroach } from './gzCockroach'
+import { buildHotpot } from './hotpot'
 import { group } from './models'
 import { halo, panel, starGeometry } from './parts'
 import { buildWatermelonPlatter } from './watermelon'
@@ -16,7 +17,7 @@ import { elementSculpture } from './workshop'
 import { buildYunLeFunLogo, buildYunPadDiorama } from './yunlefunProps'
 import { buildYunTodoGlassIcon, buildYunTodoStand } from './yuntodoModel'
 
-export { buildAiGrassCharm, buildGzCockroach, buildWatermelonPlatter, buildYunLeFunLogo, buildYunPadDiorama, buildYunTodoGlassIcon, buildYunTodoStand }
+export { buildAiGrassCharm, buildGzCockroach, buildHotpot, buildWatermelonPlatter, buildYunLeFunLogo, buildYunPadDiorama, buildYunTodoGlassIcon, buildYunTodoStand }
 
 const jade = '#07c160'
 const ivory = '#f5fff8'
@@ -1913,6 +1914,7 @@ export function makeWorkEggs(m: Models, scene: Group, art?: Art): (game: Journey
     ['rhinoBird', -0.62, rhinoBird],
     ['offerChoice', -0.76, offerChoice],
     ['elementPr', -0.82, element],
+    ['hotpot', -0.66, buildHotpot],
     ['sponsors', -0.68, sponsors],
     ['augma', -0.74, augma],
     ['nnrm', -0.74, nnrm],
@@ -1951,7 +1953,7 @@ export function makeWorkEggs(m: Models, scene: Group, art?: Art): (game: Journey
       root.visible = visible
       if (!visible && game.time > 0)
         return
-      const duration = key === 'erhu' ? erhuDuration : key === 'gzCockroach' ? 1.8 : 1
+      const duration = key === 'erhu' ? erhuDuration : key === 'gzCockroach' ? 1.8 : key === 'hotpot' ? 1.4 : 1
       const p = key === 'wxAward1' || key === 'wxAward2' || key === 'wxAward3' || key === 'openArtFork'
         ? 0
         : game.pulse(key === 'wechatLogo' ? 'mailbox' : key, duration)

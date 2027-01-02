@@ -44,6 +44,7 @@ const interactableX = new Map<InteractableId, number>(
 const trailAnchorOverrides: Partial<Record<InteractableId, readonly [number, number]>> = {
   doraemon: [1.85, -0.68],
   yunlefun: [1.34, -0.72],
+  hotpot: [1.32, -0.66],
   fan: [1.9, -0.72],
   theatre: [2.15, -0.72],
   xiaoyun: [1.98, -0.68],
