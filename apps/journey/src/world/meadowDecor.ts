@@ -20,6 +20,7 @@ import { roundedArrow } from './parts'
 import { desktopQuality } from './quality'
 import { bakeBeamFade, featherLightShell } from './softLight'
 import { makeFoliage } from './stylizedFoliage'
+import { buildWatermelonSlice } from './watermelon'
 
 export const meadowDecorSpots = [
   { id: 'camp', x: 60.6, z: 15.2, radius: 3.4 },
@@ -172,9 +173,8 @@ function buildCampVignette(
   addOwnedCylinder(m, staticPart, 0.56, 0.56, 0.05, 12, '#e2be8d', [1.12, 0.46, 0.55])
   addOwnedCylinder(m, staticPart, 0.09, 0.08, 0.16, 10, '#fffdf6', [0.88, 0.56, 0.42])
   addOwnedCylinder(m, staticPart, 0.09, 0.08, 0.16, 10, '#89c7f2', [1.34, 0.56, 0.64])
-  // Sliced watermelon wedge.
-  m.box(staticPart, '#4a9b4e', [1.12, 0.52, 0.52], [0.34, 0.08, 0.14], 0.03)
-  m.box(staticPart, '#ff5c6c', [1.12, 0.58, 0.52], [0.28, 0.12, 0.1], 0.03)
+  // Sliced watermelon wedge reused from shared watermelon module.
+  buildWatermelonSlice(m, staticPart, { detail: 'mini', platter: false, position: [1.12, 0.485, 0.52], scale: 0.42 })
   // Cute wooden stools.
   for (const [sx, sz] of [[1.82, 0.25], [0.65, 1.24]] as const) {
     addOwnedCylinder(m, staticPart, 0.24, 0.22, 0.07, 10, '#c78c57', [sx, 0.28, sz])

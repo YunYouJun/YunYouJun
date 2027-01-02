@@ -5,6 +5,7 @@
   "scripts": {
     "assets": "node scripts/assets.mjs",
     "export:hero": "tsx scripts/export-hero.mjs",
+    "export:home": "tsx scripts/export-home.mjs",
     "dev": "pnpm assets && vite",
     "build": "pnpm assets && vue-tsc --noEmit && vite build",
     "build:offline": "pnpm assets && node scripts/standalone.mjs",

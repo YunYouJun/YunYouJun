@@ -11,11 +11,12 @@ import { eggBead as bead, eggCream as cream, glass, eggInk as ink, shinyMaterial
 import { buildGzCockroach } from './gzCockroach'
 import { group } from './models'
 import { halo, panel, starGeometry } from './parts'
+import { buildWatermelonPlatter } from './watermelon'
 import { elementSculpture } from './workshop'
 import { buildYunLeFunLogo, buildYunPadDiorama } from './yunlefunProps'
 import { buildYunTodoGlassIcon, buildYunTodoStand } from './yuntodoModel'
 
-export { buildAiGrassCharm, buildGzCockroach, buildYunLeFunLogo, buildYunPadDiorama, buildYunTodoGlassIcon, buildYunTodoStand }
+export { buildAiGrassCharm, buildGzCockroach, buildWatermelonPlatter, buildYunLeFunLogo, buildYunPadDiorama, buildYunTodoGlassIcon, buildYunTodoStand }
 
 const jade = '#07c160'
 const ivory = '#f5fff8'
@@ -534,38 +535,6 @@ function kiosk(m: Models, root: Group) {
       }
     })
   }
-}
-
-export function buildWatermelonPlatter(m: Models, root: Group) {
-  m.mesh(root, new CylinderGeometry(0.49, 0.37, 0.09, 24), cream, [0, 0.045, 0], [1, 1, 0.68])
-  m.mesh(root, new TorusGeometry(0.48, 0.024, 6, 24), '#ffdaaa', [0, 0.09, 0], [1, 0.68, 1]).rotation.x = Math.PI / 2
-  // Disjoint half-ellipse bands avoid coplanar Z-fighting across the cut face and front/back walls.
-  const arcs: [number, number][][] = [0, 1, 2].map((i) => {
-    const pts: [number, number][] = []
-    for (let j = 0; j <= 18; j++) {
-      const a = Math.PI * j / 18
-      pts.push([(0.44 - i * 0.043) * Math.cos(a), -(0.41 - i * 0.043) * Math.sin(a)])
-    }
-    return pts
-  })
-  const depth = 0.254
-  const layers: [string, [number, number][]][] = [
-    ['#39956a', [...arcs[0], ...[...arcs[1]].reverse()]],
-    ['#e4f6b7', [...arcs[1], ...[...arcs[2]].reverse()]],
-    ['#ff666e', arcs[2]],
-  ]
-  for (const [color, outline] of layers)
-    m.mesh(root, panel(outline, depth), color, [0, 0.496, -depth / 2])
-  const seed = panel([[0, 0.038], [0.018, -0.009], [0.013, -0.024], [0, -0.029], [-0.013, -0.024], [-0.018, -0.009]], 0.012)
-  for (const x of [-2, -1, 0, 1, 2])
-    m.mesh(root, seed, '#563847', [x * 0.115, 0.3 + x * x * 0.031, 0.126]).rotation.z = x * 0.34
-  const ice = group(root)
-  const frost = glass('#a3f5ff', 0.64)
-  for (const k of [-1, 1]) {
-    m.box(ice, frost, [k * 0.27, 0.17, 0.132], [0.15, 0.15, 0.15], 0.032).rotation.set(0.12, k * 0.45, k * 0.16)
-    m.box(ice, ivory, [k * 0.262, 0.201, 0.216], [0.042, 0.012, 0.009]).rotation.z = 0.48
-  }
-  trim(ice)
 }
 
 function sponsors(m: Models, root: Group) {

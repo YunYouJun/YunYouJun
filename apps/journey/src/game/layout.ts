@@ -1,3 +1,5 @@
+import { MY_HOME_SPEC } from '../world/myHomePlan'
+
 export const start = -109.5
 export const seaEdge = start - 3.4
 export const birthIsland = { left: start - 20.5, right: start - 13.8, y: 0 } as const
@@ -483,52 +485,18 @@ export const divergenceReadings = [
 ] as const
 
 // 05 my-home real 2-bedroom apartment geometry (1060 x 723 cm, centered at origin).
-export const homeSpawn = { x: -2.15, z: -2.45, facing: 0 } as const
-export const homeBounds = { minX: -5.22, maxX: 5.18, minZ: -3.55, maxZ: 3.42 } as const
+export const homeSpawn = MY_HOME_SPEC.spawn
+export const homeBounds = MY_HOME_SPEC.bounds
 
 export const homeInteractSpots = [
-  { id: 'exitHome', x: -2.48, z: -3.22, radius: 1.05 },
-  { id: 'homeWatermelon', x: -1.24, z: 0.525, radius: 1.2 },
-  { id: 'homeSignature', x: -0.88, z: -2.75, radius: 1.25 },
+  { id: 'exitHome', x: MY_HOME_SPEC.anchors.entryDoor.x, z: MY_HOME_SPEC.anchors.entryDoor.z, radius: MY_HOME_SPEC.anchors.entryDoor.radius },
+  { id: 'homeWatermelon', x: MY_HOME_SPEC.anchors.coffeeTable.x, z: MY_HOME_SPEC.anchors.coffeeTable.z, radius: MY_HOME_SPEC.anchors.coffeeTable.radius },
+  { id: 'homeSignature', x: MY_HOME_SPEC.anchors.signatureWall.x, z: MY_HOME_SPEC.anchors.signatureWall.interactZ, radius: MY_HOME_SPEC.anchors.signatureWall.radius },
 ] as const
 
 export type HomeInteractId = typeof homeInteractSpots[number]['id']
 
-export const homeWallSegments: readonly (readonly [number, number, number, number])[] = [
-  // Outer perimeter walls.
-  [-5.30, 2.035, -5.30, -2.195],
-  [-5.30, -2.195, -2.98, -2.195],
-  [-2.98, -2.195, -2.98, -3.615],
-  [-2.98, -3.615, 4.50, -3.615],
-  [4.50, -3.615, 4.50, -2.325],
-  [4.50, -2.325, 5.25, -2.325],
-  [5.25, -2.325, 5.25, -1.095],
-  [5.25, -1.095, 4.50, -1.095],
-  [4.50, -1.095, 4.50, 2.035],
-  [-5.30, 2.035, -1.75, 2.035],
-  [1.10, 2.035, 2.57, 2.035],
-  [2.57, 2.035, 2.57, 2.755],
-  [2.57, 2.755, 3.99, 2.755],
-  [3.99, 2.755, 3.99, 2.035],
-  [3.99, 2.035, 4.50, 2.035],
-  // Balcony rail (curved south-east corner approximated by 4 chords).
-  [-3.50, 2.035, -3.50, 3.495],
-  [-3.50, 3.495, 0.46, 3.495],
-  [0.46, 3.495, 0.743, 3.439],
-  [0.743, 3.439, 0.983, 3.278],
-  [0.983, 3.278, 1.144, 3.038],
-  [1.144, 3.038, 1.20, 2.755],
-  [1.20, 2.755, 1.20, 2.035],
-  // Interior partitions (split cleanly around open doorways).
-  [-3.68, -2.195, -3.68, -1.36],
-  [-3.68, -0.46, -3.68, -0.365],
-  [-5.30, -0.365, -3.65, -0.365],
-  [-2.98, -0.365, -2.98, 2.035],
-  [1.17, -3.615, 1.17, -1.96],
-  [1.17, -1.06, 1.17, -0.88],
-  [1.17, 0.02, 1.17, 2.035],
-  [1.17, -0.985, 4.50, -0.985],
-]
+export const homeWallSegments: readonly (readonly [number, number, number, number])[] = MY_HOME_SPEC.wallSegments
 
 export function resolveHomeWalls(x: number, z: number, radius = 0.34) {
   let px = clamp(x, homeBounds.minX + radius, homeBounds.maxX - radius)

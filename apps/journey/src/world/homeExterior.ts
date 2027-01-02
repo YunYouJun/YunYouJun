@@ -16,6 +16,7 @@ import { cottageBounds } from '../game/level'
 import { mergeStaticMeshesByMaterial } from './batch'
 import { group } from './models'
 import { acBody, halo } from './parts'
+import { buildWatermelonSlice } from './watermelon'
 
 const plaster = '#f8efe0'
 const plasterDim = '#ede2cf'
@@ -258,10 +259,8 @@ export function buildMyHomeExterior(m: Models, root: Group): { house: Group, roo
   m.box(house, '#fff6e6', [-0.52, 0.78, 0.87], [0.22, 0.22, 0.09], 0.03)
   m.box(house, '#ffc68e', [-0.1, 0.77, 0.88], [0.2, 0.2, 0.08], 0.03)
   m.box(house, oak, [0.18, 0.42, 1.06], [0.5, 0.08, 0.24], 0.02)
-  // Tiny watermelon platter echo from homeInterior.ts
-  m.beam(house, '#fffdfa', [0.2, 0.46, 1.06], [0.2, 0.49, 1.06], 0.095)
-  m.ball(house, '#e85a4f', [0.18, 0.51, 1.06], [0.065, 0.036, 0.05])
-  m.ball(house, '#5d9e59', [0.23, 0.5, 1.07], [0.05, 0.028, 0.04])
+  // Mini watermelon platter reused from shared watermelon module.
+  buildWatermelonSlice(m, house, { detail: 'mini', platter: true, position: [0.2, 0.46, 1.06], scale: 0.22 })
   m.beam(house, iron, [-0.04, 1.88, 1.02], [-0.04, 2.22, 1.02], 0.014)
   preserveMesh(m.ball(glassGroup, lampMat, [-0.04, 1.8, 1.02], [0.135, 0.095, 0.135]))
 
