@@ -7,19 +7,22 @@ import type { Form, Phase } from './game/journey'
 import type { VitalMoment, WorldlineEdgeId } from './game/level'
 import type { ActiveLyric, LyricTrackId } from './game/lyrics'
 import type { PaperPlaneMessage } from './game/paperPlane'
-import type { FrameAnchors } from './game/screenLayout'
+import type { FrameAnchors, StoryCardUserMode } from './game/screenLayout'
 import type { PersonaId } from './game/ticket'
 import type { JourneyScriptProgress } from './story/journeyScript'
 import type { TheatreContext, TheatreCue, TheatreStageState } from './story/theatre'
 import type { Art, StagedArt } from './world/textures'
 import type { Xiaoyun } from './world/xiaoyun'
-import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, ref, shallowRef, watchEffect } from 'vue'
+import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, ref, shallowRef, watch as vueWatch, watchEffect } from 'vue'
 import lettering from './art/essay.svg'
 import ghArctic from './art/gh-arctic.webp'
 import ghPullShark from './art/gh-pull-shark.webp'
 import ghStarstruck from './art/gh-starstruck.webp'
 import Backpack from './components/Backpack.vue'
 import HairpinPicker from './components/HairpinPicker.vue'
+import HudLinkChip from './components/hud/HudLinkChip.vue'
+import MemoryCard from './components/hud/MemoryCard.vue'
+import StoryCard from './components/hud/StoryCard.vue'
 import IntroLoading from './components/IntroLoading.vue'
 import JourneyTicket from './components/JourneyTicket.vue'
 import LyricBar from './components/LyricBar.vue'
@@ -40,7 +43,7 @@ import { Journey } from './game/journey'
 import { cities, cityIndexAt, decisionWhisperAt, essay, fieldStart, gradHollow, ground, homeInteractSpots, homeVideoUrl, landmarks, meadowTodoSpot, memories, narrativeCopy, propsX, resolveMemory, resolveXiaoyunNote, stars, stations, storyStops, vitalDuration, worldlineCopy } from './game/level'
 import { lyricTracks, resolveLyricAt } from './game/lyrics'
 import { parsePaperPlaneHash } from './game/paperPlane'
-import { resolveEggDisplay } from './game/screenLayout'
+import { resolveEggDisplay, resolveHudReadingState } from './game/screenLayout'
 import { Sounds } from './game/sound'
 import { buildJourneyTicket, nextPersonaId } from './game/ticket'
 import { CRITICAL_ART_KEYS, DEFERRED_ART_KEYS, TOTAL_ART_KEYS } from './world/artKeys'
@@ -232,8 +235,24 @@ const pokedCount = ref(0)
 const worldline = ref(game.divergenceValue)
 const journeySeconds = ref(0)
 const spatialHud = ref<InstanceType<typeof SpatialHud>>()
+const storyCardRef = shallowRef<InstanceType<typeof StoryCard> | null>(null)
+const toolsRef = ref<HTMLElement>()
+const toolsRowRef = ref<HTMLElement>()
+const quickActionsRef = ref<HTMLElement>()
+const narrativeRef = ref<HTMLElement>()
 const titleRef = ref<InstanceType<typeof TitleCalligraphy>>()
 const vitalsRef = ref<InstanceType<typeof VitalsToast>>()
+const coarseQuery = matchMedia('(pointer: coarse)')
+const viewportWidth = shallowRef(window.innerWidth)
+const viewportHeight = shallowRef(window.innerHeight)
+const coarsePointer = shallowRef(coarseQuery.matches)
+const toolsBottomPx = shallowRef<number | undefined>(undefined)
+const toolsRowBottomPx = shallowRef<number | undefined>(undefined)
+const quickActionsWidthPx = shallowRef<number | undefined>(undefined)
+const narrativeRightPx = shallowRef<number | undefined>(undefined)
+const heroHeadBucketY = shallowRef<number | null>(null)
+let hudResizeObserver: ResizeObserver | null = null
+let stopHudObserveWatch: (() => void) | null = null
 let stickThumbEl: HTMLElement | null = null
 const worldReady = ref(false)
 const ready = worldReady
@@ -352,6 +371,7 @@ const furthest = ref(game.furthest)
 const titleSnap = ref(Boolean(preview))
 const titleReplaySeq = ref(0)
 const titleResetSeq = ref(0)
+let pendingTitleReplay = false
 const titleProgress = computed(() => titleProgressAt(furthest.value, phase.value))
 const titleVisibility = ref(titleVisibilityAt(game.x, game.phase))
 const cityBanner = shallowRef<{ name: string, years: string } | null>(null)
@@ -391,12 +411,23 @@ const location = shallowRef(game.landmark)
 const egg = shallowRef(game.egg)
 const eggId = ref<Journey['eggId']>(game.eggId)
 const eggProgress = shallowRef(game.eggProgress)
+let latestEggProgress = game.eggProgress
 const eggPaused = shallowRef(false)
+const storyUserMode = shallowRef<StoryCardUserMode>('auto')
 let eggHovered = false
 let eggFocused = false
 
+function bindStoryCardRef(el: Element | ComponentPublicInstance | null) {
+  const inst = el && typeof el === 'object' && 'setProgress' in el
+    ? (el as InstanceType<typeof StoryCard>)
+    : null
+  storyCardRef.value = inst
+  if (inst)
+    inst.setProgress(latestEggProgress)
+}
+
 function syncEggPause() {
-  const pausedNow = Boolean(game.eggId) && (eggHovered || eggFocused)
+  const pausedNow = Boolean(game.eggId) && (eggHovered || eggFocused || storyUserMode.value === 'expanded')
   game.eggPaused = pausedNow
   eggPaused.value = pausedNow
 }
@@ -404,15 +435,29 @@ function syncEggPause() {
 function clearEggPause() {
   eggHovered = false
   eggFocused = false
+  storyUserMode.value = 'auto'
+  syncEggPause()
+}
+
+function expandStoryCard() {
+  storyUserMode.value = 'expanded'
+  syncEggPause()
+}
+
+function collapseStoryCard() {
+  storyUserMode.value = 'compact'
+  eggFocused = false
   syncEggPause()
 }
 
 function dismissEgg() {
   eggHovered = false
   eggFocused = false
+  storyUserMode.value = 'auto'
   game.dismissEgg()
   egg.value = undefined
   eggId.value = null
+  latestEggProgress = 0
   eggProgress.value = 0
   eggPaused.value = false
 }
@@ -558,6 +603,14 @@ function handleFrameAnchors(anchors: FrameAnchors) {
     ? Math.min(1, Math.max(0, 1 - game.wishTimer / game.wishDuration))
     : 0
   spatialHud.value?.updateAnchors(anchors, wishP)
+  if (anchors.hero.visible && Number.isFinite(anchors.hero.y)) {
+    const bucket = Math.round(anchors.hero.y / 24) * 24
+    if (heroHeadBucketY.value === null || Math.abs(bucket - heroHeadBucketY.value) >= 24)
+      heroHeadBucketY.value = bucket
+  }
+  else if (heroHeadBucketY.value !== null) {
+    heroHeadBucketY.value = null
+  }
 }
 const showDecision = computed(() =>
   !meadow.value
@@ -567,6 +620,59 @@ const showDecision = computed(() =>
   && memories[chapter.value].x === stations.decision
   && !stayed.value,
 )
+const showYearbookCta = computed(() =>
+  !meadow.value && memories[chapter.value].x === stations.yearbook && !atEdge.value,
+)
+const hasQuickActions = computed(() =>
+  (unlocked.value || cloudObtained.value || scooterUnlocked.value) && !turning.value && !playback.value,
+)
+const hasMandatoryMemoryControls = computed(() => showDecision.value || showYearbookCta.value)
+const hudReading = computed(() => resolveHudReadingState({
+  viewportWidth: viewportWidth.value,
+  viewportHeight: viewportHeight.value,
+  coarsePointer: coarsePointer.value,
+  meadow: meadow.value,
+  inHome: inHome.value,
+  playback: Boolean(playback.value),
+  showStoryCard: showStoryCard.value,
+  storyCategory: eggDisplay.value?.category ?? null,
+  storyUserMode: storyUserMode.value,
+  hasMandatoryMemoryControls: hasMandatoryMemoryControls.value,
+  hasQuickActions: hasQuickActions.value,
+  toolsBottom: toolsBottomPx.value,
+  toolsRowBottom: toolsRowBottomPx.value,
+  quickActionsWidth: quickActionsWidthPx.value,
+  narrativeRight: narrativeRightPx.value,
+  heroHeadY: heroHeadBucketY.value,
+}))
+const canCollapseStoryCard = computed(() =>
+  hudReading.value.storyMode === 'expanded'
+  && (
+    hasMandatoryMemoryControls.value
+    || (Boolean(playback.value) && eggDisplay.value?.category === 'achievement')
+    || (hudReading.value.compactViewport && !meadow.value && !inHome.value)
+  ),
+)
+const journeyHudStyle = computed(() => {
+  const vars: Record<string, string> = {}
+  if (toolsBottomPx.value != null)
+    vars['--hud-tools-bottom'] = `${Math.round(toolsBottomPx.value)}px`
+  if (toolsRowBottomPx.value != null)
+    vars['--hud-tools-row-bottom'] = `${Math.round(toolsRowBottomPx.value)}px`
+  if (quickActionsWidthPx.value != null)
+    vars['--hud-actions-offset'] = `${Math.round(quickActionsWidthPx.value + 14)}px`
+  return vars
+})
+vueWatch([showStoryCard, showSpeechCloud, () => eggDisplay.value?.mode], ([card, bubble]) => {
+  if (card)
+    eggProgress.value = game.eggProgress
+  if (!card && !bubble && (eggHovered || eggFocused || storyUserMode.value !== 'auto' || eggPaused.value))
+    clearEggPause()
+})
+vueWatch(() => eggDisplay.value?.mode, (next, prev) => {
+  if (prev && next !== prev && (eggHovered || eggFocused || storyUserMode.value !== 'auto'))
+    clearEggPause()
+})
 const activeVital = computed(() =>
   meadow.value
     ? (vital.value?.id === 'home' ? vital.value : null)
@@ -679,8 +785,12 @@ function syncInteractable() {
 }
 
 function syncEgg() {
-  if (eggId.value !== game.eggId)
+  if (eggId.value !== game.eggId) {
     eggId.value = game.eggId
+    eggProgress.value = game.eggProgress
+    storyUserMode.value = 'auto'
+    syncEggPause()
+  }
   const next = game.egg
   const prev = egg.value
   if (
@@ -693,7 +803,8 @@ function syncEgg() {
   ) {
     egg.value = next
   }
-  spatialHud.value?.setEggProgress(game.eggProgress)
+  latestEggProgress = game.eggProgress
+  storyCardRef.value?.setProgress(latestEggProgress)
 }
 
 function resetTicketState() {
@@ -712,6 +823,7 @@ function watch(fromStart: boolean) {
     activeLyric.value = null
     trailVital.value = null
     resetTicketState()
+    pendingTitleReplay = false
     game.restart()
     furthest.value = game.furthest
     titleVisibility.value = titleVisibilityAt(game.x, game.phase)
@@ -1336,8 +1448,12 @@ function interact() {
     prizeLabel.value = game.prizeLabel
     prizeActive.value = game.prizeTimer > 0
     prizeSeq.value = game.prizeSeq
-    if (hit === 'galacean')
-      titleReplaySeq.value++
+    if (hit === 'galacean') {
+      if (hudReading.value.yieldMemory || hudReading.value.collapseTitle)
+        pendingTitleReplay = true
+      else
+        titleReplaySeq.value++
+    }
     if (hit === 'theatre')
       void openTheatreOverlay()
     if (hit === 'yunTodo' || hit === 'meadowTodo')
@@ -1802,6 +1918,7 @@ function replay(preview: boolean) {
     usedShortcut = false
     titleSnap.value = false
     resetTicketState()
+    pendingTitleReplay = false
     game.restart()
   }
   lastCityIndex = cityIndexAt(game.phase, game.x)
@@ -1930,21 +2047,92 @@ function onMotionChange(event: MediaQueryListEvent) {
   }
 }
 
+vueWatch(
+  () => [hudReading.value.yieldMemory, hudReading.value.collapseTitle, meadow.value, inHome.value] as const,
+  ([yielded, collapsed, isMeadow, isHome]) => {
+    if (pendingTitleReplay && !yielded && !collapsed && !isMeadow && !isHome) {
+      pendingTitleReplay = false
+      void nextTick(() => {
+        titleReplaySeq.value++
+      })
+    }
+  },
+)
+
+function measureHudChrome() {
+  viewportWidth.value = window.innerWidth
+  viewportHeight.value = window.innerHeight
+  coarsePointer.value = coarseQuery.matches
+  const toolsRect = toolsRef.value?.getBoundingClientRect()
+  toolsBottomPx.value = toolsRect && toolsRect.height > 0 ? toolsRect.bottom + 8 : undefined
+  const rowRect = toolsRowRef.value?.getBoundingClientRect()
+  toolsRowBottomPx.value = rowRect && rowRect.height > 0 ? rowRect.bottom + 10 : undefined
+  const actionsRect = quickActionsRef.value?.getBoundingClientRect()
+  quickActionsWidthPx.value = actionsRect && actionsRect.width > 0 ? actionsRect.width : undefined
+  if (meadow.value || inHome.value) {
+    narrativeRightPx.value = undefined
+  }
+  else if (hudReading.value.storyDock !== 'reading-slot') {
+    const el = narrativeRef.value
+    if (el && !el.classList.contains('hidden') && !el.classList.contains('is-yielded')) {
+      const narrativeRect = el.getBoundingClientRect()
+      narrativeRightPx.value = narrativeRect.width > 0 ? narrativeRect.right : undefined
+    }
+  }
+}
+
+function onViewportResize() {
+  measureHudChrome()
+}
+
+function onCoarseChange(event: MediaQueryListEvent) {
+  coarsePointer.value = event.matches
+  measureHudChrome()
+}
+
+vueWatch([toolsRef, toolsRowRef, quickActionsRef, narrativeRef, hasQuickActions, entered, meadow, inHome], () => {
+  void nextTick(measureHudChrome)
+})
+
 onMounted(() => {
   document.addEventListener('visibilitychange', visibility)
   window.addEventListener('online', onOnline)
   window.addEventListener('hashchange', onHashChange)
+  window.addEventListener('resize', onViewportResize)
   motionQuery.addEventListener('change', onMotionChange)
+  coarseQuery.addEventListener('change', onCoarseChange)
+  if (typeof ResizeObserver === 'function') {
+    hudResizeObserver = new ResizeObserver(measureHudChrome)
+    stopHudObserveWatch = vueWatch([toolsRef, toolsRowRef, quickActionsRef, narrativeRef], (els, _prev, onCleanup) => {
+      for (const el of els) {
+        if (el)
+          hudResizeObserver?.observe(el)
+      }
+      onCleanup(() => {
+        for (const el of els) {
+          if (el)
+            hudResizeObserver?.unobserve(el)
+        }
+      })
+    }, { immediate: true })
+  }
+  measureHudChrome()
 })
 onUnmounted(() => {
   unmounted = true
   artAbort.abort()
   stopIntroTimers()
   appPreloader.dispose()
+  stopHudObserveWatch?.()
+  stopHudObserveWatch = null
+  hudResizeObserver?.disconnect()
+  hudResizeObserver = null
   document.removeEventListener('visibilitychange', visibility)
   window.removeEventListener('online', onOnline)
   window.removeEventListener('hashchange', onHashChange)
+  window.removeEventListener('resize', onViewportResize)
   motionQuery.removeEventListener('change', onMotionChange)
+  coarseQuery.removeEventListener('change', onCoarseChange)
   disposeFanVoice()
   sounds.dispose()
 })
@@ -1952,7 +2140,10 @@ onUnmounted(() => {
 
 <template>
   <main
-    class="journey" :class="{ ready, entered, turning, airborne, meadow, 'in-home': inHome, paused, 'night': nightMode, 'packing': bagOpen, 'has-actions': (unlocked || cloudObtained || scooterUnlocked) && !turning && !playback }" :data-phase="phase" :data-form="form" :data-riding="riding ? '1' : undefined" :data-mode="playback ? 'watch' : 'play'"
+    class="journey"
+    :class="{ ready, entered, turning, airborne, meadow, 'in-home': inHome, paused, 'night': nightMode, 'packing': bagOpen, 'has-actions': hasQuickActions }"
+    :style="journeyHudStyle"
+    :data-phase="phase" :data-form="form" :data-riding="riding ? '1' : undefined" :data-mode="playback ? 'watch' : 'play'"
     :data-night="nightMode ? '1' : undefined"
     :data-egg="showStoryCard ? eggId : undefined"
     :data-pin="isYun ? pin : undefined" aria-label="云游记" @contextmenu.prevent @pointerdown.capture="unlock"
@@ -1997,91 +2188,83 @@ onUnmounted(() => {
       <div v-if="inHome && !cleanCapture" class="home-pill" role="status">
         05 · 广州 · 自己的小家
       </div>
-      <header v-else-if="!inHome && !bareCapture" class="narrative" :class="{ ending: meadow, hidden: turning || (meadow && !showTitle) }">
-        <h1>
-          <template v-if="meadow">
-            <img :src="lettering" :alt="essay">
-            <UnfinishedSeal class="ending-seal" variant="sky" size="md" />
-            <svg class="contrail" viewBox="0 0 216 91" aria-hidden="true">
-              <path stroke-width="2.6" stroke-dasharray="8 7" d="M3 82c60 11 97-16 95-32s-32-12-26 4c7 21 57 9 90-16" />
-              <path stroke-width="3.2" stroke-linejoin="round" d="M154 21 209 6 188 39 154 21Zm55-15-39 24v11l9-7" />
-            </svg>
-          </template>
-          <TitleCalligraphy
-            v-else
-            ref="titleRef"
-            :progress="titleProgress"
-            :visibility="titleVisibility"
-            :reduced="reduced"
-            :replay-seq="titleReplaySeq"
-            :reset-seq="titleResetSeq"
-            :snap="titleSnap"
-          />
-        </h1>
-        <p v-if="meadow" class="ending-motto">
-          向右，然后向前
-        </p>
-        <div v-if="!meadow" class="memory" aria-live="polite">
-          <div :key="memory.text" class="lines">
-            <h2>
-              <a
-                v-if="memory.href" :href="memory.href" target="_blank" rel="noopener noreferrer"
-                class="memory-link" @pointerdown.stop
-              >
-                {{ memory.title }}<span class="memory-link-arrow" aria-hidden="true">↗</span>
-              </a>
-              <template v-else>
-                {{ memory.title }}
-              </template>
-            </h2>
-            <p>{{ memory.text }}</p>
-            <div v-if="memory.links?.length" class="memory-links">
-              <a
-                v-for="link in memory.links" :key="link.href" :href="link.href" target="_blank" rel="noopener noreferrer"
-                class="memory-chip-link" @pointerdown.stop
-              >
-                {{ link.label }}
-              </a>
-            </div>
-            <div v-if="showDecision" class="decision-choices" role="group" aria-label="2015 年的选择">
-              <button
-                type="button" class="decision-btn locked" :class="{ shake: refusedTick > 0 }"
-                :data-shake="refusedTick % 2" aria-disabled="true" @pointerdown.stop @click="tryGo"
-              >
-                {{ narrativeCopy.decision.tryGo }}
-              </button>
-              <button type="button" class="decision-btn stay" @pointerdown.stop @click="chooseStay">
-                {{ narrativeCopy.decision.stay }}
-              </button>
-            </div>
-            <p v-if="showDecision && refused" class="decision-whisper" role="status">
-              {{ decisionWhisperAt(refusedDecisionCount) }}
-            </p>
-            <button v-if="memories[chapter].x === stations.yearbook && !atEdge" class="read-year" type="button" @click="openBook">
-              翻开年终手记 →
-            </button>
-          </div>
-          <aside
-            v-if="yunNote"
-            :key="yunNote.text"
-            class="yun-slip"
-            :data-era="yunNote.era"
-            :data-still="reduced || undefined"
-          >
-            <span class="yun-byline">
-              <svg viewBox="0 0 38 22" aria-hidden="true">
-                <g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M9 14 32 7c5-1 6 5 1 6L6 19" />
-                  <path fill="var(--cloud-fill, #fff)" d="M7 16a5 5 0 0 1-.4-10 7 7 0 0 1 13 1 4.6 4.6 0 1 1 .4 9Z" />
-                </g>
-                <circle cx="32" cy="10" r="1.6" fill="#c43a31" stroke="none" />
+      <div
+        v-if="!bareCapture"
+        class="reading-hud"
+        :data-compact-viewport="hudReading.compactViewport ? '1' : undefined"
+        :data-story-dock="hudReading.storyDock"
+        :data-story-mode="hudReading.storyMode"
+      >
+        <header
+          v-if="!inHome"
+          ref="narrativeRef"
+          class="narrative"
+          :class="{
+            'ending': meadow,
+            'hidden': turning || (meadow && (!showTitle || (hudReading.storyDock === 'reading-slot' && hudReading.storyMode === 'expanded'))),
+            'is-title-collapsed': entered && !meadow && hudReading.collapseTitle,
+            'is-yielded': hudReading.yieldMemory,
+          }"
+        >
+          <h1>
+            <template v-if="meadow">
+              <img :src="lettering" :alt="essay">
+              <UnfinishedSeal class="ending-seal" variant="sky" size="md" />
+              <svg class="contrail" viewBox="0 0 216 91" aria-hidden="true">
+                <path stroke-width="2.6" stroke-dasharray="8 7" d="M3 82c60 11 97-16 95-32s-32-12-26 4c7 21 57 9 90-16" />
+                <path stroke-width="3.2" stroke-linejoin="round" d="M154 21 209 6 188 39 154 21Zm55-15-39 24v11l9-7" />
               </svg>
-              {{ yunNote.era === 'retro' ? '小云 · 翻旧页' : '小云 · 并肩回音' }}
-            </span>
-            {{ yunNote.text }}
-          </aside>
-        </div>
-      </header>
+            </template>
+            <TitleCalligraphy
+              v-else
+              ref="titleRef"
+              :progress="titleProgress"
+              :visibility="titleVisibility"
+              :reduced="reduced"
+              :replay-seq="titleReplaySeq"
+              :reset-seq="titleResetSeq"
+              :snap="titleSnap"
+            />
+          </h1>
+          <p v-if="meadow" class="ending-motto">
+            向右，然后向前
+          </p>
+          <MemoryCard
+            v-if="!meadow && !hudReading.yieldMemory"
+            :memory="memory"
+            :yun-note="yunNote"
+            :reduced="reduced"
+            :show-decision="showDecision"
+            :refused="refused"
+            :refused-tick="refusedTick"
+            :refused-whisper="decisionWhisperAt(refusedDecisionCount)"
+            :try-go-label="narrativeCopy.decision.tryGo"
+            :stay-label="narrativeCopy.decision.stay"
+            :show-yearbook="showYearbookCta"
+            @try-go="tryGo"
+            @choose-stay="chooseStay"
+            @open-book="openBook"
+          />
+        </header>
+        <StoryCard
+          v-if="showStoryCard && egg && eggDisplay && hudReading.storyMode !== 'hidden'"
+          :ref="bindStoryCardRef"
+          :egg="egg"
+          :display="eggDisplay"
+          :mode="hudReading.storyMode"
+          :dock="hudReading.storyDock"
+          :paused="eggPaused"
+          :can-collapse="canCollapseStoryCard"
+          :initial-progress="eggProgress"
+          @dismiss="dismissEgg"
+          @expand="expandStoryCard"
+          @collapse="collapseStoryCard"
+          @pointer-enter="onEggPointerEnter"
+          @pointer-leave="onEggPointerLeave"
+          @focus-in="onEggFocusIn"
+          @focus-out="onEggFocusOut"
+        />
+      </div>
       <div v-if="cityBanner && !turning && !bareCapture" :key="cityBanner.name" class="city-banner" role="status">
         <strong>{{ cityBanner.name }}</strong>
         <span>{{ cityBanner.years }}</span>
@@ -2101,58 +2284,60 @@ onUnmounted(() => {
         :reduced="reduced"
       />
 
-      <nav v-if="!cleanCapture" class="tools" aria-label="游戏选项">
-        <div v-if="!openWorld && !turning && !isHospitalQuiet" class="score" :aria-label="`已收集 ${count} 枚 GitHub 成就，共 ${stars.length} 枚`">
-          <span class="score-badges" aria-hidden="true">
-            <img
-              v-for="(badge, i) in badgeAssets"
-              :key="badge.id"
-              :data-badge="badge.id"
-              :src="badge.src"
-              :title="badge.label"
-              :class="{ earned: earnedBadges[i] }"
-              class="score-badge"
-              alt=""
-            >
-          </span>
-          <span class="score-count">{{ count }} / {{ stars.length }}</span>
+      <nav v-if="!cleanCapture" ref="toolsRef" class="tools" aria-label="游戏选项">
+        <div ref="toolsRowRef" class="tools-row">
+          <div v-if="!openWorld && !turning && !isHospitalQuiet" class="score" :aria-label="`已收集 ${count} 枚 GitHub 成就，共 ${stars.length} 枚`">
+            <span class="score-badges" aria-hidden="true">
+              <img
+                v-for="(badge, i) in badgeAssets"
+                :key="badge.id"
+                :data-badge="badge.id"
+                :src="badge.src"
+                :title="badge.label"
+                :class="{ earned: earnedBadges[i] }"
+                class="score-badge"
+                alt=""
+              >
+            </span>
+            <span class="score-count">{{ count }} / {{ stars.length }}</span>
+          </div>
+          <button class="round" type="button" aria-label="打开背包" aria-keyshortcuts="B" title="背包 · B" @click="toggleBag">
+            <svg viewBox="0 0 28 28" aria-hidden="true">
+              <path d="M10 6V5a4 3 0 0 1 8 0v1M5 23V12q0-6 6-6h6q6 0 6 6v11q0 2-2 2H7q-2 0-2-2ZM8 15h12m-10 0-1 4" />
+            </svg>
+          </button>
+          <button type="button" class="round journal-link" aria-label="2026 年终手记" title="2026 年终手记" @click="openBook">
+            <svg viewBox="0 0 28 28" aria-hidden="true">
+              <path d="M14 8q-4-4-11-2v16q7-2 11 1 4-3 11-1V6Q18 4 14 8v15" />
+              <path d="M19 6v7l2-2 2 1V6" fill="currentColor" stroke="none" />
+            </svg>
+            <span>2026 手记</span>
+          </button>
+          <button
+            v-if="nightUnlocked" class="round night-toggle" type="button"
+            :aria-label="nightMode ? '切换到白天' : '切换到夜晚'"
+            :title="nightMode ? '切回白天' : '切到夜晚'"
+            @mousedown.prevent @click="toggleNight"
+          >
+            <svg viewBox="0 0 28 28" aria-hidden="true">
+              <path v-if="nightMode" d="M14 5v3m0 12v3M5 14h3m12 0h3m-15.4-6.4 2.1 2.1m9.6 9.6 2.1 2.1m0-13.8-2.1 2.1M9.7 18.3l-2.1 2.1M14 9a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z" />
+              <path v-else d="M21 17.5A8 8 0 1 1 10.5 7a6.5 6.5 0 0 0 10.5 10.5Z" />
+            </svg>
+          </button>
+          <button class="round" type="button" :aria-label="muted ? '打开声音' : '关闭声音'" @mousedown.prevent @click="toggleSound">
+            <svg viewBox="0 0 28 28" aria-hidden="true">
+              <path fill="currentColor" stroke="none" d="M2 11q0-1.5 1.5-1.5H8l6-5q1.8-1 1.8 1v17q0 2-1.8 1l-6-5H3.5Q2 18.5 2 17Z" />
+              <path v-if="muted" d="m20 11 6 6m0-6-6 6" />
+              <path v-else d="M19.5 9.5a6 6 0 0 1 0 9M22 5.8a10.3 10.3 0 0 1 0 16.4" />
+            </svg>
+          </button>
+          <button class="round pause-control" type="button" aria-label="暂停" aria-keyshortcuts="Escape" title="暂停 · Esc" @mousedown.prevent @click="togglePause">
+            <svg viewBox="0 0 28 28" aria-hidden="true">
+              <path stroke-width="4.7" d="M9 7v14M19 7v14" />
+            </svg>
+          </button>
         </div>
-        <button class="round" type="button" aria-label="打开背包" aria-keyshortcuts="B" title="背包 · B" @click="toggleBag">
-          <svg viewBox="0 0 28 28" aria-hidden="true">
-            <path d="M10 6V5a4 3 0 0 1 8 0v1M5 23V12q0-6 6-6h6q6 0 6 6v11q0 2-2 2H7q-2 0-2-2ZM8 15h12m-10 0-1 4" />
-          </svg>
-        </button>
-        <button type="button" class="round journal-link" aria-label="2026 年终手记" title="2026 年终手记" @click="openBook">
-          <svg viewBox="0 0 28 28" aria-hidden="true">
-            <path d="M14 8q-4-4-11-2v16q7-2 11 1 4-3 11-1V6Q18 4 14 8v15" />
-            <path d="M19 6v7l2-2 2 1V6" fill="currentColor" stroke="none" />
-          </svg>
-          <span>2026 手记</span>
-        </button>
-        <button
-          v-if="nightUnlocked" class="round night-toggle" type="button"
-          :aria-label="nightMode ? '切换到白天' : '切换到夜晚'"
-          :title="nightMode ? '切回白天' : '切到夜晚'"
-          @mousedown.prevent @click="toggleNight"
-        >
-          <svg viewBox="0 0 28 28" aria-hidden="true">
-            <path v-if="nightMode" d="M14 5v3m0 12v3M5 14h3m12 0h3m-15.4-6.4 2.1 2.1m9.6 9.6 2.1 2.1m0-13.8-2.1 2.1M9.7 18.3l-2.1 2.1M14 9a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z" />
-            <path v-else d="M21 17.5A8 8 0 1 1 10.5 7a6.5 6.5 0 0 0 10.5 10.5Z" />
-          </svg>
-        </button>
-        <button class="round" type="button" :aria-label="muted ? '打开声音' : '关闭声音'" @mousedown.prevent @click="toggleSound">
-          <svg viewBox="0 0 28 28" aria-hidden="true">
-            <path fill="currentColor" stroke="none" d="M2 11q0-1.5 1.5-1.5H8l6-5q1.8-1 1.8 1v17q0 2-1.8 1l-6-5H3.5Q2 18.5 2 17Z" />
-            <path v-if="muted" d="m20 11 6 6m0-6-6 6" />
-            <path v-else d="M19.5 9.5a6 6 0 0 1 0 9M22 5.8a10.3 10.3 0 0 1 0 16.4" />
-          </svg>
-        </button>
-        <button class="round pause-control" type="button" aria-label="暂停" aria-keyshortcuts="Escape" title="暂停 · Esc" @mousedown.prevent @click="togglePause">
-          <svg viewBox="0 0 28 28" aria-hidden="true">
-            <path stroke-width="4.7" d="M9 7v14M19 7v14" />
-          </svg>
-        </button>
-        <div v-if="(unlocked || cloudObtained || scooterUnlocked) && !turning && !playback" class="quick-actions">
+        <div v-if="hasQuickActions" ref="quickActionsRef" class="quick-actions">
           <button
             v-if="unlocked" class="transform" type="button" aria-keyshortcuts="F"
             :disabled="!xiaoyun && !unavailable" @pointerdown="transformWhileWalking" @mousedown.prevent @click="transform"
@@ -2187,16 +2372,18 @@ onUnmounted(() => {
         </div>
       </nav>
 
-      <div v-if="(location || recovering || fanHint) && !bareCapture" class="postcard" role="status">
+      <div v-if="(location || recovering || fanHint) && !bareCapture && !hudReading.suppressPostcard" class="postcard" role="status">
         <template v-if="location">
           <h2>{{ location.title }}</h2>
           <p>{{ location.text }}</p>
-          <a
-            v-if="location.id === 'house'" :href="homeVideoUrl" target="_blank" rel="noopener noreferrer"
-            class="video-link" @pointerdown.stop
+          <HudLinkChip
+            v-if="location.id === 'house'"
+            :href="homeVideoUrl"
+            variant="accent"
+            class="postcard-link"
           >
             看五个家的 B 站视频 ↗
-          </a>
+          </HudLinkChip>
         </template>
         <p v-else-if="fanHint">
           {{ narrativeCopy.fanHint }}
@@ -2218,11 +2405,7 @@ onUnmounted(() => {
         :fan-talking="fanTalking"
         :show-speech-cloud="showSpeechCloud"
         :speech-content="speechContent"
-        :show-story-card="showStoryCard"
-        :egg="egg"
-        :egg-display="eggDisplay"
         :egg-paused="eggPaused"
-        :egg-progress="eggProgress"
         :show-wish="showWish"
         :wish-seq="wishSeq"
         :wish-text="wishText"

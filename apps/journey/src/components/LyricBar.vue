@@ -3,6 +3,7 @@ import type { ComponentPublicInstance } from 'vue'
 import type { ActiveLyric } from '../game/lyrics'
 import { watch } from 'vue'
 import { computeWordProgress } from '../game/lyrics'
+import HudCloseButton from './hud/HudCloseButton.vue'
 
 const props = defineProps<{
   lyric: ActiveLyric | null
@@ -110,18 +111,15 @@ defineExpose({ syncTime })
           </template>
         </p>
       </Transition>
-      <button
+      <HudCloseButton
         v-if="lyric"
-        type="button"
         class="lyric-close"
-        aria-label="关闭歌词显示"
+        size="sm"
+        tone="glass"
+        label="关闭歌词显示"
         title="关闭歌词（可在暂停菜单重新开启）"
-        @pointerdown.stop
-        @mousedown.prevent
-        @click="emit('disable')"
-      >
-        ×
-      </button>
+        @close="emit('disable')"
+      />
     </div>
   </div>
 </template>
@@ -249,30 +247,13 @@ defineExpose({ syncTime })
   color: #ffe38fd9;
 }
 
-.lyric-close {
+.lyric-bar__inner .lyric-close {
   position: absolute;
   right: -0.35em;
   top: 50%;
   transform: translate(100%, -50%);
-  width: 20px;
-  height: 20px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: rgba(8, 34, 62, 0.52);
-  color: rgba(255, 255, 255, 0.86);
-  font-size: 13px;
-  line-height: 1;
   opacity: 0;
   pointer-events: none;
-  transition:
-    opacity 0.18s ease,
-    background-color 0.18s ease;
-}
-
-.lyric-close:hover {
-  background: rgba(8, 34, 62, 0.78);
-  color: #fff;
 }
 
 .lyric-line-enter-active {

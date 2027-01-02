@@ -6,6 +6,7 @@ import { defaultTrailBgmUrl, defaultTurnClimaxUrl, resolveTrailBgmUrl, resolveTu
 import { Autoplay } from '../src/game/autoplay'
 import { Journey } from '../src/game/journey'
 import { aiCouplets, birthIsland, cities, cityIndexAt, floorAt, gradHollow, hospitalLines, interactables, jumps, landmarks, memories, memoryForForm, propsX, resolveEggLinks, seaEdge, seaLevel, seaStart, start, stations, vitalDuration, vitalsEvents, yearbook } from '../src/game/level'
+import { resolveEggDisplay, resolveHudReadingState } from '../src/game/screenLayout'
 
 for (const fps of [7, 12, 30, 60, 120]) {
   test(`hands-free playback reaches each scene and the meadow at ${fps} fps`, () => {
@@ -881,4 +882,43 @@ test('Cook stall and newspaper interactables stay distinct and follow Cook -> ne
 
   assert.ok(stations.cook < propsX.newspaper)
   assert.ok(propsX.newspaper < stations.thesis)
+})
+
+test('autoplay on 390x600 portrait never hides any chapter narrative behind achievement cards', () => {
+  const game = new Journey()
+  const guide = new Autoplay(game)
+  const totalFrames = new Map<number, number>()
+  const visibleFrames = new Map<number, number>()
+  const fps = 60
+
+  for (let frame = 0; frame < fps * 168 && !guide.finished; frame++) {
+    if (game.phase === 'trail') {
+      const ch = game.chapter
+      totalFrames.set(ch, (totalFrames.get(ch) ?? 0) + 1)
+      const display = resolveEggDisplay(game.egg, game.eggId)
+      const hud = resolveHudReadingState({
+        viewportWidth: 390,
+        viewportHeight: 600,
+        coarsePointer: true,
+        meadow: false,
+        inHome: false,
+        playback: true,
+        showStoryCard: Boolean(game.egg && display?.mode === 'card'),
+        storyCategory: display?.category ?? null,
+        storyUserMode: 'auto',
+        hasMandatoryMemoryControls: memories[ch].x === stations.decision || memories[ch].x === stations.yearbook,
+        hasQuickActions: false,
+      })
+      if (!hud.yieldMemory)
+        visibleFrames.set(ch, (visibleFrames.get(ch) ?? 0) + 1)
+    }
+    game.advance(1 / fps, guide.read(game, true), false, true)
+  }
+
+  assert.equal(totalFrames.size, memories.length)
+  for (let ch = 0; ch < memories.length; ch++) {
+    const total = totalFrames.get(ch) ?? 0
+    const visible = visibleFrames.get(ch) ?? 0
+    assert.equal(visible, total, `chapter ${ch} (${memories[ch].title}) should remain visible in autoplay (${visible}/${total})`)
+  }
 })

@@ -20,12 +20,19 @@ export {
   type EggCategory,
   type EggDisplayMeta,
   type EggDisplayMode,
+  formatStoryCardTitle,
   type FrameAnchors,
+  type HudReadingInput,
+  type HudReadingState,
   layoutScreenPrompts,
   layoutWishRibbon,
   resolveEggDisplay,
+  resolveHudReadingState,
   type ScreenAnchor,
   type ScreenPromptLayout,
+  type StoryCardDock,
+  type StoryCardMode,
+  type StoryCardUserMode,
 } from '../game/screenLayout'
 
 const interactableX = new Map<InteractableId, number>(

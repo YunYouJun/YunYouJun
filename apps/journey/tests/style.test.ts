@@ -77,11 +77,9 @@ test('no unscoped base rule overrides an earlier @media rule across journey styl
   const files: { name: string, css: string }[] = [
     { name: 'src/style.css', css: await readFile(new URL('../src/style.css', import.meta.url), 'utf8') },
   ]
-  const compDir = new URL('../src/components/', import.meta.url)
-  for (const name of (await readdir(compDir)).filter(f => f.endsWith('.vue')).sort()) {
-    const content = await readFile(new URL(name, compDir), 'utf8')
+  for (const { name, content } of await listVueFiles(new URL('../src/', import.meta.url))) {
     for (const match of content.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g))
-      files.push({ name: `src/components/${name}`, css: match[1] })
+      files.push({ name, css: match[1] })
   }
 
   for (const { name, css } of files) {
@@ -176,4 +174,34 @@ test('night-mode speech-cloud overrides form-xiaoyun and form-cloud backgrounds 
     assert.ok(matched.some(r => r.props.has('background')), `expected background on ${selector}`)
     assert.ok(matched.some(r => r.props.has('color')), `expected color on ${selector}`)
   }
+})
+
+test('intro choice buttons center their content vertically', async () => {
+  const source = await readFile(new URL('../src/components/IntroLoading.vue', import.meta.url), 'utf8')
+  const styleMatch = source.match(/<style[^>]*>([\s\S]*?)<\/style>/)
+  assert.ok(styleMatch, 'expected <style> block in IntroLoading.vue')
+  const { rules } = parseCss(styleMatch[1])
+  const btnRule = rules.find(r => r.media === null && r.selector === '.intro-choice-btn')
+  assert.ok(btnRule, 'expected .intro-choice-btn rule')
+  assert.equal(btnRule.props.get('align-items'), 'center')
+  assert.equal(btnRule.props.get('line-height'), '1.2')
+})
+
+test('global stylesheet scopes .journey.paused and removes hardcoded puppy egg placement hacks', async () => {
+  const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8')
+  const { rules } = parseCss(css)
+  assert.equal(
+    rules.some(r => r.selector === '.paused'),
+    false,
+    'use .journey.paused instead of bare .paused so component states never inherit touch-action: auto',
+  )
+  assert.ok(rules.some(r => r.selector === '.journey.paused'))
+  assert.equal(
+    /data-egg\s*=\s*['"]puppy['"]/.test(css),
+    false,
+    'hardcoded data-egg=puppy positioning should be handled by the unified reading slot',
+  )
+  const toolsRules = rules.filter(r => r.media === null && r.selector === '.tools')
+  assert.ok(toolsRules.some(r => r.props.get('pointer-events') === 'none'), '.tools wrapper must let clicks pass through to cards docked beside quick actions')
+  assert.ok(rules.some(r => r.media === null && r.selector === '.reading-hud[data-story-dock=\'reading-slot\']:not([data-story-mode=\'hidden\']) > .narrative.ending.hidden'))
 })

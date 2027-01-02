@@ -6,12 +6,14 @@ import { aiCouplets, easterEggs, githubAchievements } from '../src/game/copy'
 import { Journey } from '../src/game/journey'
 import { fieldStart, homeInteractSpots, interactables, landmarks, meadowTodoSpot, propsX, stations } from '../src/game/level'
 import {
+  formatStoryCardTitle,
   heroHeadWorldAnchor,
   interactableWorldAnchor,
   layoutScreenPrompts,
   layoutWishRibbon,
   projectWorldToScreen,
   resolveEggDisplay,
+  resolveHudReadingState,
 } from '../src/world/anchors'
 import { projectCamera } from '../src/world/camera'
 
@@ -250,4 +252,253 @@ test('resolveEggDisplay routes short quips to bubble and links, couplets, achiev
   const game = new Journey()
   game.visit(stations.yun)
   assert.ok(propsX.yunTodo > stations.yearbook)
+})
+
+test('formatStoryCardTitle strips only an exact leading stamp prefix', () => {
+  assert.equal(formatStoryCardTitle('GitHub 成就 · Arctic Code Vault', 'GitHub 成就'), 'Arctic Code Vault')
+  assert.equal(formatStoryCardTitle('GitHub 成就 · Pull Shark ×4', 'GitHub 成就'), 'Pull Shark ×4')
+  assert.equal(formatStoryCardTitle('云之彼端 · 1.048596%', '世界线观测'), '云之彼端 · 1.048596%')
+  assert.equal(formatStoryCardTitle('AI 春联 · 甲 · 乙', 'AI 春联'), '甲 · 乙')
+  assert.equal(formatStoryCardTitle('旅途手记 · ', '旅途手记'), '旅途手记 · ')
+  assert.equal(formatStoryCardTitle('GitHub 成就 · Arctic', ''), 'GitHub 成就 · Arctic')
+})
+
+test('resolveHudReadingState keeps chapter narrative, controls, and 3D stage clear across viewports', () => {
+  // Portrait 390x600 autoplay achievement compacts into reading slot so .memory stays visible.
+  assert.deepEqual(
+    resolveHudReadingState({
+      viewportWidth: 390,
+      viewportHeight: 600,
+      coarsePointer: true,
+      meadow: false,
+      inHome: false,
+      playback: true,
+      showStoryCard: true,
+      storyCategory: 'achievement',
+      storyUserMode: 'auto',
+      hasMandatoryMemoryControls: false,
+      hasQuickActions: false,
+    }),
+    {
+      compactViewport: true,
+      storyMode: 'compact',
+      storyDock: 'reading-slot',
+      yieldMemory: false,
+      collapseTitle: true,
+      suppressPostcard: false,
+    },
+  )
+
+  // User expanding an autoplay achievement yields .memory cleanly into same sky slot.
+  const expandedAchievement = resolveHudReadingState({
+    viewportWidth: 390,
+    viewportHeight: 600,
+    coarsePointer: true,
+    meadow: false,
+    inHome: false,
+    playback: true,
+    showStoryCard: true,
+    storyCategory: 'achievement',
+    storyUserMode: 'expanded',
+    hasMandatoryMemoryControls: false,
+    hasQuickActions: false,
+  })
+  assert.equal(expandedAchievement.storyMode, 'expanded')
+  assert.equal(expandedAchievement.yieldMemory, true)
+
+  // Portrait 390x600 manual puppy card yields .memory cleanly into same sky slot.
+  assert.deepEqual(
+    resolveHudReadingState({
+      viewportWidth: 390,
+      viewportHeight: 600,
+      coarsePointer: true,
+      meadow: false,
+      inHome: false,
+      playback: false,
+      showStoryCard: true,
+      storyCategory: 'story',
+      storyUserMode: 'auto',
+      hasMandatoryMemoryControls: false,
+      hasQuickActions: false,
+    }),
+    {
+      compactViewport: true,
+      storyMode: 'expanded',
+      storyDock: 'reading-slot',
+      yieldMemory: true,
+      collapseTitle: true,
+      suppressPostcard: true,
+    },
+  )
+
+  // User collapsing a manual egg switches to compact and restores .memory immediately.
+  const collapsedManual = resolveHudReadingState({
+    viewportWidth: 390,
+    viewportHeight: 600,
+    coarsePointer: true,
+    meadow: false,
+    inHome: false,
+    playback: false,
+    showStoryCard: true,
+    storyCategory: 'story',
+    storyUserMode: 'compact',
+    hasMandatoryMemoryControls: false,
+    hasQuickActions: false,
+  })
+  assert.equal(collapsedManual.storyMode, 'compact')
+  assert.equal(collapsedManual.yieldMemory, false)
+
+  // Mandatory memory controls (2015 decision / 2026 yearbook) keep card compact until expanded.
+  const decision = resolveHudReadingState({
+    viewportWidth: 390,
+    viewportHeight: 844,
+    coarsePointer: true,
+    meadow: false,
+    inHome: false,
+    playback: false,
+    showStoryCard: true,
+    storyCategory: 'story',
+    storyUserMode: 'auto',
+    hasMandatoryMemoryControls: true,
+    hasQuickActions: false,
+  })
+  assert.equal(decision.storyMode, 'compact')
+  assert.equal(decision.yieldMemory, false)
+
+  // Short landscape docks side-by-side in top-right without hiding .memory when space allows.
+  const landscape = resolveHudReadingState({
+    viewportWidth: 844,
+    viewportHeight: 390,
+    coarsePointer: true,
+    meadow: false,
+    inHome: false,
+    playback: false,
+    showStoryCard: true,
+    storyCategory: 'story',
+    storyUserMode: 'auto',
+    hasMandatoryMemoryControls: false,
+    hasQuickActions: true,
+    toolsBottom: 120,
+  })
+  assert.equal(landscape.storyDock, 'top-right')
+  assert.equal(landscape.yieldMemory, false)
+
+  // Short landscape with a tall quick-actions stack moves beside actions or to reading-slot to preserve card height.
+  const crampedLandscape = resolveHudReadingState({
+    viewportWidth: 812,
+    viewportHeight: 375,
+    coarsePointer: true,
+    meadow: false,
+    inHome: false,
+    playback: false,
+    showStoryCard: true,
+    storyCategory: 'story',
+    storyUserMode: 'auto',
+    hasMandatoryMemoryControls: false,
+    hasQuickActions: true,
+    toolsBottom: 264,
+    toolsRowBottom: 52,
+    quickActionsWidth: 160,
+    narrativeRight: 300,
+  })
+  assert.equal(crampedLandscape.storyDock, 'top-right-beside-actions')
+
+  const narrowCrampedLandscape = resolveHudReadingState({
+    viewportWidth: 720,
+    viewportHeight: 375,
+    coarsePointer: true,
+    meadow: false,
+    inHome: false,
+    playback: false,
+    showStoryCard: true,
+    storyCategory: 'story',
+    storyUserMode: 'auto',
+    hasMandatoryMemoryControls: false,
+    hasQuickActions: true,
+    toolsBottom: 264,
+    toolsRowBottom: 52,
+    quickActionsWidth: 200,
+    narrativeRight: 320,
+  })
+  assert.equal(narrowCrampedLandscape.storyDock, 'reading-slot')
+  assert.equal(narrowCrampedLandscape.yieldMemory, true)
+
+  // Desktop docks top-right (never bottom-right) when vertical sky space clears the hero.
+  const desktop = resolveHudReadingState({
+    viewportWidth: 1280,
+    viewportHeight: 720,
+    coarsePointer: false,
+    meadow: false,
+    inHome: false,
+    playback: false,
+    showStoryCard: true,
+    storyCategory: 'story',
+    storyUserMode: 'auto',
+    hasMandatoryMemoryControls: false,
+    hasQuickActions: false,
+    toolsBottom: 72,
+    heroHeadY: 360,
+  })
+  assert.equal(desktop.storyDock, 'top-right')
+  assert.equal(desktop.yieldMemory, false)
+
+  // Tall quick actions on desktop fall beside actions when horizontally clear of narrative.
+  const beside = resolveHudReadingState({
+    viewportWidth: 1440,
+    viewportHeight: 720,
+    coarsePointer: false,
+    meadow: false,
+    inHome: false,
+    playback: false,
+    showStoryCard: true,
+    storyCategory: 'story',
+    storyUserMode: 'auto',
+    hasMandatoryMemoryControls: false,
+    hasQuickActions: true,
+    toolsBottom: 260,
+    toolsRowBottom: 72,
+    quickActionsWidth: 190,
+    narrativeRight: 520,
+    heroHeadY: 350,
+  })
+  assert.equal(beside.storyDock, 'top-right-beside-actions')
+
+  // If neither top-right dock clears hero & narrative, desktop falls back cleanly to reading-slot.
+  const narrowDesktop = resolveHudReadingState({
+    viewportWidth: 820,
+    viewportHeight: 620,
+    coarsePointer: false,
+    meadow: false,
+    inHome: false,
+    playback: false,
+    showStoryCard: true,
+    storyCategory: 'story',
+    storyUserMode: 'auto',
+    hasMandatoryMemoryControls: false,
+    hasQuickActions: true,
+    toolsBottom: 260,
+    toolsRowBottom: 72,
+    quickActionsWidth: 200,
+    narrativeRight: 420,
+    heroHeadY: 300,
+  })
+  assert.equal(narrowDesktop.storyDock, 'reading-slot')
+  assert.equal(narrowDesktop.yieldMemory, true)
+
+  // Meadow and home never yield .memory (no .memory exists there); expanded portrait suppresses postcard.
+  const meadowPortrait = resolveHudReadingState({
+    viewportWidth: 390,
+    viewportHeight: 600,
+    coarsePointer: true,
+    meadow: true,
+    inHome: false,
+    playback: false,
+    showStoryCard: true,
+    storyCategory: 'divergence',
+    storyUserMode: 'auto',
+    hasMandatoryMemoryControls: false,
+    hasQuickActions: true,
+  })
+  assert.equal(meadowPortrait.yieldMemory, false)
+  assert.equal(meadowPortrait.suppressPostcard, true)
 })

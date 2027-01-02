@@ -43,6 +43,191 @@ export function resolveEggDisplay(
   return { mode: 'bubble', category: 'story', stamp: '' }
 }
 
+export function formatStoryCardTitle(title: string, stamp: string): string {
+  const trimmedStamp = stamp.trim()
+  if (!trimmedStamp)
+    return title
+  const prefix = `${trimmedStamp} · `
+  if (!title.startsWith(prefix))
+    return title
+  const stripped = title.slice(prefix.length).trim()
+  return stripped || title
+}
+
+export type StoryCardMode = 'hidden' | 'compact' | 'expanded'
+export type StoryCardUserMode = 'auto' | 'compact' | 'expanded'
+export type StoryCardDock = 'reading-slot' | 'top-right' | 'top-right-beside-actions'
+
+export interface HudReadingInput {
+  viewportWidth: number
+  viewportHeight: number
+  coarsePointer: boolean
+  meadow: boolean
+  inHome: boolean
+  playback: boolean
+  showStoryCard: boolean
+  storyCategory: EggCategory | null
+  storyUserMode: StoryCardUserMode
+  hasMandatoryMemoryControls: boolean
+  hasQuickActions: boolean
+  toolsBottom?: number
+  toolsRowBottom?: number
+  quickActionsWidth?: number
+  narrativeRight?: number
+  heroHeadY?: number | null
+}
+
+export interface HudReadingState {
+  compactViewport: boolean
+  storyMode: StoryCardMode
+  storyDock: StoryCardDock
+  yieldMemory: boolean
+  collapseTitle: boolean
+  suppressPostcard: boolean
+}
+
+export function resolveHudReadingState(input: HudReadingInput): HudReadingState {
+  const shortLandscape = input.viewportHeight <= 520 && input.viewportWidth >= 700
+  const compactViewport
+    = input.viewportWidth <= 720
+      || input.viewportHeight <= 520
+      || (input.coarsePointer && input.viewportWidth <= 900 && input.viewportHeight > input.viewportWidth)
+
+  let storyMode: StoryCardMode = 'hidden'
+  if (input.showStoryCard && input.storyCategory) {
+    if (input.storyUserMode === 'expanded')
+      storyMode = 'expanded'
+    else if (input.storyUserMode === 'compact')
+      storyMode = 'compact'
+    else if (input.hasMandatoryMemoryControls)
+      storyMode = 'compact'
+    else if (input.playback && input.storyCategory === 'achievement')
+      storyMode = 'compact'
+    else
+      storyMode = 'expanded'
+  }
+
+  if (storyMode === 'hidden') {
+    return {
+      compactViewport,
+      storyMode,
+      storyDock: 'reading-slot',
+      yieldMemory: false,
+      collapseTitle: false,
+      suppressPostcard: false,
+    }
+  }
+
+  // Short wide landscape: keep narrative top-left and story card top-right side-by-side
+  // when there is readable vertical room below tools; otherwise move beside actions or reading-slot.
+  if (shortLandscape) {
+    const rightPad = clamp(input.viewportWidth * 0.019, 16, 52)
+    const topPad = Math.max(9, input.viewportHeight * 0.022)
+    const minCardHeight = storyMode === 'compact' ? 40 : 112
+    const toolsBottom = input.toolsBottom ?? (topPad + (input.hasQuickActions ? 120 : 48))
+    const maxBottom = input.viewportHeight - 82
+    if (toolsBottom + minCardHeight <= maxBottom) {
+      return {
+        compactViewport,
+        storyMode,
+        storyDock: 'top-right',
+        yieldMemory: false,
+        collapseTitle: false,
+        suppressPostcard: input.meadow && storyMode === 'expanded',
+      }
+    }
+    if (input.hasQuickActions) {
+      const toolsRowBottom = input.toolsRowBottom ?? (topPad + 48)
+      const quickActionsWidth = input.quickActionsWidth ?? 160
+      const cardWidth = Math.min(input.viewportWidth * 0.36, 300)
+      const narrativeRight = input.narrativeRight ?? input.viewportWidth * 0.46
+      const besideLeftEdge = input.viewportWidth - rightPad - quickActionsWidth - 12 - cardWidth
+      if (besideLeftEdge >= narrativeRight + 12 && toolsRowBottom + minCardHeight <= maxBottom) {
+        return {
+          compactViewport,
+          storyMode,
+          storyDock: 'top-right-beside-actions',
+          yieldMemory: false,
+          collapseTitle: false,
+          suppressPostcard: input.meadow && storyMode === 'expanded',
+        }
+      }
+    }
+    return {
+      compactViewport,
+      storyMode,
+      storyDock: 'reading-slot',
+      yieldMemory: storyMode === 'expanded' && !input.meadow && !input.inHome && !input.hasMandatoryMemoryControls,
+      collapseTitle: true,
+      suppressPostcard: input.meadow && storyMode === 'expanded',
+    }
+  }
+
+  // Portrait / narrow compact: single normal-flow sky slot beneath measured tools.
+  if (compactViewport) {
+    const isExpanded = storyMode === 'expanded'
+    return {
+      compactViewport,
+      storyMode,
+      storyDock: 'reading-slot',
+      yieldMemory: isExpanded && !input.meadow && !input.inHome,
+      collapseTitle: isExpanded
+        ? (input.viewportHeight <= 700 || input.hasQuickActions)
+        : (input.viewportHeight <= 640 || input.hasQuickActions),
+      suppressPostcard: isExpanded,
+    }
+  }
+
+  // Desktop: always dock inside upper sky band (never bottom-right, where reverse walk places the hero).
+  const rightPad = clamp(input.viewportWidth * 0.019, 16, 52)
+  const topPad = Math.max(14, input.viewportHeight * 0.022)
+  const estimatedCardHeight = storyMode === 'compact' ? 44 : 155
+  const toolsBottom = input.toolsBottom ?? (topPad + (input.hasQuickActions ? 132 : 56))
+  const heroSafeCeiling = input.heroHeadY != null ? input.heroHeadY - 24 : input.viewportHeight * 0.48
+  const canDockTopRight = toolsBottom + estimatedCardHeight <= heroSafeCeiling
+
+  if (canDockTopRight) {
+    return {
+      compactViewport,
+      storyMode,
+      storyDock: 'top-right',
+      yieldMemory: false,
+      collapseTitle: false,
+      suppressPostcard: false,
+    }
+  }
+
+  if (input.hasQuickActions) {
+    const toolsRowBottom = input.toolsRowBottom ?? (topPad + 56)
+    const quickActionsWidth = input.quickActionsWidth ?? 176
+    const cardWidth = Math.min(input.viewportWidth * 0.34, 320)
+    const narrativeRight = input.narrativeRight ?? input.viewportWidth * 0.48
+    const besideLeftEdge = input.viewportWidth - rightPad - quickActionsWidth - 12 - cardWidth
+    const fitsHorizontally = besideLeftEdge >= narrativeRight + 16
+    const fitsVertically = toolsRowBottom + estimatedCardHeight <= heroSafeCeiling
+    if (fitsHorizontally && fitsVertically) {
+      return {
+        compactViewport,
+        storyMode,
+        storyDock: 'top-right-beside-actions',
+        yieldMemory: false,
+        collapseTitle: false,
+        suppressPostcard: false,
+      }
+    }
+  }
+
+  const fallbackYield = storyMode === 'expanded' && !input.meadow && !input.inHome && !input.hasMandatoryMemoryControls
+  return {
+    compactViewport,
+    storyMode,
+    storyDock: 'reading-slot',
+    yieldMemory: fallbackYield,
+    collapseTitle: false,
+    suppressPostcard: input.meadow && storyMode === 'expanded',
+  }
+}
+
 export interface ScreenPromptLayout {
   interactX: number
   interactY: number
