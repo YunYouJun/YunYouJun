@@ -1235,16 +1235,17 @@ watch(() => props.phase, (next) => {
 
 .intro-choice-btn {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: center;
   gap: 7px;
   min-height: 42px;
-  padding: 0 20px;
+  padding: 8px 20px;
   border-radius: 999px;
   border: 1px solid #3686d366;
   background: #ffffffd8;
   color: var(--flight-ink);
   font-size: 14.5px;
+  line-height: 1.2;
   transition:
     background-color 160ms ease,
     border-color 160ms ease,
